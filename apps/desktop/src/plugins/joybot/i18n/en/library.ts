@@ -47,10 +47,12 @@ export const library = {
     changed: () => 'No Agent uses it: it was changed after it was added.',
     unreadable: () => 'No Agent uses it: the skills here cannot be checked.',
     others: () => 'No Agent uses it: other skills are in this folder too.',
-    neighbour: () => 'No Agent uses it: another skill here was changed.',
+    neighbour: () => 'No Agent uses it: another skill here was changed or removed.',
     'not-added': () => 'No Agent uses its skill: it is not in this folder.',
     'no-members': (workspace: string) => `No Agent uses it yet: ${workspace} has no Agents.`,
-    'no-history': () => 'No Agent uses it yet: this folder keeps no history.'
+    'no-history': () => 'No Agent uses it yet: this folder keeps no history.',
+    'inside-history': () => 'No Agent uses it: this folder is inside a larger one that has its own history.',
+    'prompt-gone': () => 'Its saved prompt is not there any more.'
   },
   /** On the item's page: the reason, and what the person can do. */
   why: {
@@ -62,13 +64,16 @@ export const library = {
     others: (_workspace: string, names: readonly string[], more: number) =>
       `Agents use a skill from the Library only when the folder holds no other skills. This one also holds ${list(names, more)}. Move ${them(names.length + more)} out of the folder, and Agents use this skill from their next conversation.`,
     neighbour: (_workspace: string, names: readonly string[], more: number) =>
-      `Agents use the Library's skills only while all of them are as they were added. ${list(names, more)} ${names.length + more === 1 ? 'was' : 'were'} changed. Remove ${them(names.length + more)}, and add ${them(names.length + more)} again if you want.`,
+      `Agents use the Library's skills only while all of them are as they were added. ${list(names, more)} ${names.length + more === 1 ? 'was' : 'were'} changed or removed. Remove ${them(names.length + more)} on ${names.length + more === 1 ? 'its own card' : 'their own cards'}, and add ${them(names.length + more)} again if you want.`,
     'not-added': (_workspace: string, names: readonly string[]) =>
       `The skill ${list(names)} is not in this folder as the Library wrote it, so no Agent uses it. Add it on its own card.`,
     'no-members': (workspace: string) =>
       `${workspace} has no Agents yet. Add one to the Workspace, and it uses this skill from its next conversation.`,
     'no-history': () =>
-      `Agents find skills only in a folder that keeps its history. Open a Session, and in the ${shell.panel.files.title} tool press “${shell.panel.files.seeWhatChanged}”, then “${shell.panel.files.saves.start}”.`
+      `Agents find skills only in a folder that keeps its history. Open a Session, and in the ${shell.panel.files.title} tool press “${shell.panel.files.seeWhatChanged}”, then “${shell.panel.files.saves.start}”.`,
+    'inside-history': () =>
+      'Agents find skills only in a folder that keeps its history. This folder is inside a larger one that has its own history, so Joyfillia cannot keep one for this folder, and no Agent uses the skill here. Give the Workspace a folder that is not inside that larger one.',
+    'prompt-gone': (workspace: string) => `Its saved prompt is not there any more. “Add to ${workspace}” saves it again.`
   },
   addTo: (workspace: string) => `Add to ${workspace}`,
   startSession: 'Start a Session with it',
@@ -118,7 +123,7 @@ export const library = {
     changed: 'It was changed after it was added. The changes go too, and cannot be brought back.',
     gone: 'Its folder is not there any more. Only the mark “Added” goes.',
     kit: (skills: readonly string[], prompts: boolean) =>
-      `Nothing leaves the folder: its files stay${skills.length > 0 ? `, and so ${skills.length === 1 ? 'does the skill' : 'do the skills'} ${list(skills)}` : ''}.${prompts ? ' Its saved prompts stay too.' : ''} Only the mark “Added” goes.`,
+      `Nothing leaves the folder: its files stay${skills.length > 0 ? `, and so ${skills.length === 1 ? 'does the skill' : 'do the skills'} ${list(skills)}` : ''}.${prompts ? ' Its saved prompts stay too, except any you have deleted.' : ''} Only the mark “Added” goes.`,
     pack: (path: string) => `The skill that tells Agents to follow it goes: ${path}.`,
     packFiles: 'The files in design-pack stay. A design pack you add later replaces those nobody changed.',
     prompt: (workspace: string) => `The saved prompt stays in ${workspace}’s prompts. Only the mark “Added” goes.`,

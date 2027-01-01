@@ -3356,11 +3356,12 @@ def _library_question(question: Any) -> JSONResponse:
 @router.get("/library")
 def library_shelf(workspace_id: int | None = None) -> dict:
     """Every item on the shelf, and, given a Workspace, the ids of what is added to it and the state of each: who
-    uses its skill, or why nobody does (`library_state`)."""
+    uses its skill, why nobody does, or that its saved prompt is gone (`library_state`)."""
     with _store() as store, _refusals():
         library = _library(store)
         states = library.states(workspace_id) if workspace_id is not None else {}
-        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": list(states), "states": states}
+        added = library.added(workspace_id) if workspace_id is not None else []
+        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added, "states": states}
 
 
 @router.get("/library/{item_id}")

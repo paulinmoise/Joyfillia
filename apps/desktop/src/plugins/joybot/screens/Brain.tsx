@@ -214,9 +214,6 @@ export function Brain() {
 function Frame({ children }: { children: ReactNode }) {
   return (
     <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
-      <header className="flex shrink-0 flex-col gap-0.5 px-2 pt-1">
-        <h1 className="font-display text-page font-semibold tracking-display">{text.title}</h1>
-      </header>
       {children}
     </div>
   )

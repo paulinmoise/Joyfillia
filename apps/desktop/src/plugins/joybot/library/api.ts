@@ -74,8 +74,20 @@ export interface Trust {
   failed: { agent: string; reason: string }[]
 }
 
-/** Why no Agent uses an added item's skill. The add-on decides (`library_state.py`, `WHYS`); each has its words. */
-export const WHYS = ['no-folder', 'gone', 'changed', 'unreadable', 'others', 'neighbour', 'not-added', 'no-members', 'no-history'] as const
+/** Why no Agent uses an added item's skill, or that its saved prompt is gone. The add-on decides (`library_state.py`, `WHYS`); each has its words. */
+export const WHYS = [
+  'no-folder',
+  'gone',
+  'changed',
+  'unreadable',
+  'others',
+  'neighbour',
+  'not-added',
+  'no-members',
+  'no-history',
+  'inside-history',
+  'prompt-gone'
+] as const
 export type Why = (typeof WHYS)[number]
 
 /** What is so about one added item: who uses its skill, or why nobody does. */

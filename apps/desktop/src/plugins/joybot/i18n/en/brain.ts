@@ -2,7 +2,6 @@ const listed = (names: string[]) =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
 export const brain = {
-  title: 'Brain',
   /** Beside the title in the bar (JF-13): the Workspace on screen, else the Company. */
   knows: (name: string | undefined) => (name ? `What ${name} knows` : 'What your Company knows'),
   search: {
@@ -140,7 +139,8 @@ export const brain = {
       keepBoth: 'Keep both',
       move: 'Move to Company memory',
       leave: 'Leave it',
-      again: 'A Memory in this question changed since it was shown. Nothing was done. Look at it again.'
+      again: 'A Memory in this question changed since it was shown. Nothing was done. Look at it again.',
+      gone: 'A Memory in that question is gone, so it is not asked any more. Nothing was done.'
     },
     change: {
       title: 'A note was changed in the folder',

@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const hermes = vi.hoisted(() => ({ goTo: vi.fn() }))
 
+const where = vi.hoisted(() => ({ place: 'home' as 'home' | number }))
+
 vi.mock('../hermes', () => hermes)
+vi.mock('./place', () => ({ usePlace: () => where.place }))
+vi.mock('./workspaces', () => ({ useAllWorkspaces: () => [{ id: 1, name: 'MenyaAI' }] }))
 vi.mock('../face', () => ({ AgentFace: ({ id }: { id: string }) => <span data-testid="face">{id}</span> }))
 
 import { setSpeakers } from '../conversations'
@@ -51,6 +55,19 @@ describe('the bar over the work', () => {
 
     rerender(<Bar conversationId={null} knows="MenyaAI" path="/home" waiting={0} />)
     expect(screen.queryByText('What MenyaAI knows')).toBeNull()
+  })
+
+  it('names on the Library the Workspace it is in, and no Workspace on Home (JF-15)', () => {
+    where.place = 1
+    render(<Bar conversationId={null} knows="MenyaAI" path="/library" waiting={0} />)
+
+    expect(screen.getByText('Ready-made things to add to MenyaAI')).toBeTruthy()
+
+    cleanup()
+    where.place = 'home'
+    render(<Bar conversationId={null} knows="Moses & Co." path="/library" waiting={0} />)
+
+    expect(screen.getByText('Ready-made things to add to a Workspace')).toBeTruthy()
   })
 
   it("names an Agent's standing conversation after the Agent, with its face", () => {
