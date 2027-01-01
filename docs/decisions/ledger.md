@@ -764,3 +764,5 @@ Ruling: (1 January 2027, the orchestrator; the Owner may overturn it) **in stage
 
 Ruling: (1 January 2027, the orchestrator; the Owner may overturn it) **a team started in a folder with no history starts one, with a first save of what is there, and the dialog says so before the press (brief 386).** It carries out the ledger of 21 November. Rejected: sending the person to the Files tool first. Cost if wrong: one sentence and one call go.
 
+Ruling: (1 January 2027, the orchestrator; the Owner may overturn it) **nothing is removed unless a save, or the save Undo all keeps, holds it; one function in `history.py` answers that for a merge, a throw-away and an Undo all (brief 384).** A folder with a history of its own is left out of a save, by name, and a copy that holds one is kept after its merge until the person throws it away. Rejected: taking such a folder in as ordinary files (it would pass by that project's own rules, its keys included, and split its history); refusing the whole save (one command of an Agent would block the person). Cost if wrong: copies stay that could have gone.
+
