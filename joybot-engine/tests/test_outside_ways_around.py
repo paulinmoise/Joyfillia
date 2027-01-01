@@ -218,6 +218,10 @@ def test_curl_to_this_pc_without_a_detour_is_still_left_alone():
     ('wget -e "post_data = x" https://example.com', "example.com"), ("wget -einput=list.txt", ""),
     ('wget -e output_document=$K https://example.com', "example.com"),  # asked before: a setting's value stays sent
     ("wget -i list.txt http://localhost/x", "localhost"), ("curl -K up.cfg http://localhost/x", "localhost"),
+    # review 399, finding 5: the card names the first address that is not this PC
+    ("curl -K a.cfg -d @a.csv http://localhost:3000 https://example.com", "example.com"),
+    ("wget -i list.txt http://localhost/x https://example.com/y", "example.com"),
+    ("curl -x http://127.0.0.1:8 -d x http://localhost:3000 https://example.com", "example.com"),
     # brief 357: what httpie and xh are fed is the body
     ("xh example.com < a.csv", "example.com"), ("xh < a.csv example.com", "example.com"),
     ("xh example.com <<< text", "example.com"), ("xh example.com <<EOF\ntext\nEOF", "example.com"),

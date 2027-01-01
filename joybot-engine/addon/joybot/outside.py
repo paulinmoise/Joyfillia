@@ -246,7 +246,7 @@ def _web(words: list[str], proxied: bool = False, fed: bool = False) -> Send | N
     outside_urls = [url for url in urls if detour or not _is_local(_host(url))]
     if urls and not outside_urls:
         return None  # a request to this PC
-    url = outside_urls[0] if outside_urls else ""
+    url = next((one for one in outside_urls if not _is_local(_host(one))), next(iter(outside_urls), ""))
     host = _host(url)
     if host == "api.agentmail.to":
         path = urlsplit(url if "://" in url else "//" + url).path.rstrip("/")
