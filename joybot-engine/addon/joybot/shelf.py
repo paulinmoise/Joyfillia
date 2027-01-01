@@ -504,10 +504,11 @@ def look(
             shutil.rmtree(place, ignore_errors=True)
 
 
-def add(store, folder: Path, staged: Any, workspace_id: int, *, replace: bool = False) -> library.Added:
+def add(store, folder: Path, staged: Any, workspace_id: int, *, replace: bool | str = False,
+        first_save: Callable[[], bool] | None = None) -> library.Added:
     """The Owner's press "Add to" a Workspace, for a Library item `look` staged: added by `library.py`
-    exactly as it was looked at. `library.AskFirst` keeps it staged for the question; anything else,
-    the add included, ends it."""
+    exactly as it was looked at, with its questions. `library.AskFirst` keeps it staged for the question; anything
+    else, the add included, ends it."""
     if not isinstance(staged, str) or not _TOKEN.fullmatch(staged):
         raise LookupError("That item was not looked at. Look at it again.")
     place = Path(folder) / STORE / STAGED / staged
@@ -522,7 +523,7 @@ def add(store, folder: Path, staged: Any, workspace_id: int, *, replace: bool = 
         shelf = library.read_shelf(place / "shelf")
         if ident not in shelf.items:
             raise Refused("changed", _CHANGED)
-        result = library.Library(store, shelf).add(workspace_id, ident, replace=replace)
+        result = library.Library(store, shelf).add(workspace_id, ident, replace=replace, first_save=first_save)
     except library.AskFirst:
         raise
     except BaseException:

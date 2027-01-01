@@ -23,7 +23,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -773,17 +773,24 @@ def star_a_file(payload: dict = Body(...)) -> dict:
         return {"starred": now}
 
 
-@router.post("/folders/history/start")
-def start_a_folders_history(payload: dict = Body(...)) -> dict:
-    """Give a Workspace's folder a history if it has none, with a first save of what is there."""
-    with _store() as store, _refusals():
-        folder = _folder_of(store, payload.get("workspace_id"))
+def _give_history(store: Any, workspace_id: Any) -> bool:
+    """Give a Workspace's folder a history if it has none, with a first save of what is there, while nothing else
+    changes the folder. Whether the save was made now."""
+    folder = _folder_of(store, workspace_id)
+    with _part("history_copies").one_at_a_time(folder):
         fresh = not os.path.lexists(os.path.join(folder, ".git"))
         made = _part("history").ensure_history(folder)
         if fresh:
             # Joyfillia made this history itself: the watch takes in what is in it, and holds none of it.
-            _part("history_watch").taken_in(_part("books").Books(store), payload.get("workspace_id"))
-        return {"made": made}
+            _part("history_watch").taken_in(_part("books").Books(store), workspace_id)
+    return made
+
+
+@router.post("/folders/history/start")
+def start_a_folders_history(payload: dict = Body(...)) -> dict:
+    """Give a Workspace's folder a history if it has none, with a first save of what is there."""
+    with _store() as store, _refusals():
+        return {"made": _give_history(store, payload.get("workspace_id"))}
 
 
 @router.post("/folders/history/changes")
@@ -3039,15 +3046,16 @@ def store_look(payload: dict = Body(...)) -> dict:
 @router.post("/online/store/add")
 def store_add(payload: dict = Body(...)) -> dict:
     """The Owner's press "Add to" a Workspace for a Library item from the store he looked at. 409 with the
-    question when it would replace a design pack; asked again with `replace`, it does."""
-    payload = _only(payload, ("staged", "workspace_id"), ("replace", "seen"))
+    question when it would replace a design pack; asked again with `replace`, it does. 409 too before the folder's
+    history is started (`library_add`)."""
+    payload = _only(payload, ("staged", "workspace_id"), ("replace", "seen", "first_save"))
     workspace_id = payload["workspace_id"]
     if type(workspace_id) is not int or not isinstance(payload.get("replace", False), bool):
         raise HTTPException(status_code=422, detail="Say which Workspace to add it to.")
     with _store() as store, _store_refusals(), _refusals():
         try:
             added = _part("shelf").add(store, _folder(), payload["staged"], workspace_id,
-                                       replace=_library_yes(payload))
+                                       replace=_library_yes(payload), first_save=_library_first_save(store, payload))
         except _part("library").AskFirst as question:
             return _library_question(question)
         finally:
@@ -3419,20 +3427,30 @@ def _library_yes(payload: dict) -> bool | str:
     return payload.get("replace") is True and (seen or True)
 
 
+def _library_first_save(store: Any, payload: dict) -> Callable[[], bool] | None:
+    """What starts the folder's history, with a first save of the person's files. Only `true` itself is the yes: the
+    screen that sends it has said what is saved."""
+    return (lambda: _give_history(store, payload["workspace_id"])) if payload.get("first_save") is True else None
+
+
 def _library_question(question: Any) -> JSONResponse:
-    """409 with the question, and the hash a yes to it must bring back."""
-    return JSONResponse(status_code=409, content={"detail": str(question), "seen": question.seen})
+    """409 with the question, and the hash a yes to it must bring back. `asks`: "history" when the yes it needs is
+    `first_save`; left out for a design pack's."""
+    asks = {"asks": question.asks} if question.asks else {}
+    return JSONResponse(status_code=409, content={"detail": str(question), "seen": question.seen, **asks})
 
 
 @router.get("/library")
 def library_shelf(workspace_id: int | None = None) -> dict:
     """Every item on the shelf, and, given a Workspace, the ids of what is added to it and the state of each: who
-    uses its skill, why nobody does, or that its saved prompt is gone (`library_state`)."""
+    uses its skill, why nobody does, or that its saved prompt is gone (`library_state`). `history`: why its folder
+    keeps none, where that is so."""
     with _store() as store, _refusals():
         library = _library(store)
         states = library.states(workspace_id) if workspace_id is not None else {}
         added = library.added(workspace_id) if workspace_id is not None else []
-        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added, "states": states}
+        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added, "states": states,
+                "history": library.why_no_history(workspace_id) if workspace_id is not None else None}
 
 
 @router.get("/library/{item_id}")
@@ -3443,12 +3461,14 @@ def library_item(item_id: str) -> dict:
 
 @router.post("/library/add")
 def library_add(payload: dict = Body(...)) -> dict:
-    """Add an item to a Workspace. 409 with the question when it would replace a design pack."""
+    """Add an item to a Workspace. 409 with the question when it would replace a design pack, or when it brings a skill
+    and the folder keeps no history: asked again with `first_save`, one is started and the item added."""
     workspace_id, item_id = _library_payload(payload)
     with _store() as store, _refusals():
         library = _library(store)
         try:
-            added = library.add(workspace_id, item_id, replace=_library_yes(payload))
+            added = library.add(workspace_id, item_id, replace=_library_yes(payload),
+                                first_save=_library_first_save(store, payload))
         except _part("library").AskFirst as question:
             return _library_question(question)
         finally:

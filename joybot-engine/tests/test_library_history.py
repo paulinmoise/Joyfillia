@@ -6,10 +6,10 @@ Against real git, on temporary folders, with git's settings for the whole comput
 
 from __future__ import annotations
 
+import importlib
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -26,7 +26,9 @@ from test_library import (  # fixtures; `workspace_folder` is this file's own
     store,
 )
 
+books = part("books")
 history = part("history")
+history_watch = part("history_watch")
 library = part("library")
 prompts_part = part("prompts")
 teams = part("teams")
@@ -189,3 +191,71 @@ def test_a_question_that_comes_after_the_first_save_tells_that_too(lib, workspac
         lib.add(BAKERY, "calm", replace=True, first_save=saves_while_an_agent_writes)
     assert str(asked.value).endswith(teams.HISTORY_STAYS) and asked.value.seen and asked.value.asks is None
     assert lib.add(BAKERY, "calm", replace=asked.value.seen).replaced == "warm"
+
+
+# ── the door ─────────────────────────────────────────────────────────────────
+
+BODY = {"workspace_id": BAKERY, "item_id": "plain"}
+
+
+def the_engine_finds(monkeypatch, home: Path, agent: str, folder: Path) -> list[str]:
+    """The skills the engine finds for that Agent in a Session standing in `folder`, by its own function."""
+    from agent.skill_utils import get_project_skills_dirs
+
+    with monkeypatch.context() as there:
+        there.setenv("HERMES_HOME", str(home / "profiles" / agent))
+        there.setenv("TERMINAL_CWD", str(folder))
+        return sorted(skill.name for place in get_project_skills_dirs() for skill in place.iterdir())
+
+
+def why(client) -> str | None:
+    return client.get("/library", params={"workspace_id": BAKERY}).json()["history"]
+
+
+@pytest.mark.parametrize("said", [{}, {"first_save": False}, {"first_save": 1}, {"first_save": "true"}, {"replace": True}])
+def test_the_door_saves_nothing_without_the_yes_itself(client, store, lib, workspace_folder, said):
+    before = everything(workspace_folder)
+    asked = client.post("/library/add", json={**BODY, **said})
+    assert asked.status_code == 409 and asked.json()["asks"] == "history"
+    nothing_was_added(lib, store, workspace_folder, before)
+    assert why(client) == "no-history"
+
+
+def test_one_yes_gives_the_folder_its_history_and_the_members_the_skill(client, home, workspace_folder, monkeypatch):
+    assert the_engine_finds(monkeypatch, home, "frank", workspace_folder) == []
+    added = client.post("/library/add", json={**BODY, "first_save": True})
+    assert added.status_code == 200, added.text
+    assert added.json()["added"]["history"] is True and added.json()["added"]["skills"] == ["plain"]
+    assert added.json()["state"]["used_by"] == ["frank", "shema"] and why(client) is None
+    assert [the_engine_finds(monkeypatch, home, agent, workspace_folder) for agent in ("frank", "shema", "teta")] == [
+        ["plain"], ["plain"], []]
+
+
+def test_the_history_it_starts_is_joyfillias_own_and_holds_nothing(client, store, tmp_path, workspace_folder, monkeypatch):
+    template = tmp_path / "template"
+    (template / "hooks").mkdir(parents=True)
+    (template / "hooks" / "post-commit").write_bytes(b"#!/bin/sh\nexit 0\n")
+    monkeypatch.setenv("GIT_TEMPLATE_DIR", str(template))
+
+    def held() -> list[int]:
+        return history_watch.before(books.Books(store), agent="frank", tool="terminal", unwatched=False,
+                                    redact=lambda text: text, note=lambda *_: None)
+
+    assert held() == []
+    assert client.post("/library/add", json={**BODY, "first_save": True}).status_code == 200
+    assert held() == [] and (workspace_folder / ".git" / "hooks" / "post-commit").exists()
+
+
+@pytest.mark.parametrize("door", ["/library/add", "/folders/history/start"])
+def test_a_press_while_another_call_changes_the_folder_is_refused_and_saves_nothing(client, workspace_folder, door):
+    copies = importlib.import_module("joybot_owner_api.history_copies")
+    with copies.one_at_a_time(str(workspace_folder)):
+        refused = client.post(door, json={**BODY, "first_save": True})
+    assert refused.status_code == 422 and copies._BUSY in refused.json()["detail"]
+    assert not (workspace_folder / ".git").exists() and not (workspace_folder / ".agents").exists()
+
+
+def test_the_shelf_says_why_a_folder_keeps_no_history(client, workspace_folder):
+    assert client.get("/library").json()["history"] is None
+    (workspace_folder.parent / ".git").mkdir()
+    assert why(client) == "inside-history"
