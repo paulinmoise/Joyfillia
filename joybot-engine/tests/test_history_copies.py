@@ -587,6 +587,53 @@ def test_the_copy_doors_refuse_what_is_not_a_workspaces_folder_or_not_a_good_nam
     assert not (kept / ".worktrees").exists()
 
 
+@pytest.fixture
+def half_removed(monkeypatch):
+    """The next removal of a copy's folder stops half-way: its `.git` file and the prices are gone, the rest is not."""
+    whole = copies.system.remove_tree
+
+    def stops(folder):
+        monkeypatch.setattr(copies.system, "remove_tree", whole)
+        os.unlink(Path(folder, ".git"))
+        os.unlink(Path(folder, "prices.md"))
+        stops.meanwhile()
+        raise PermissionError("held open")
+
+    stops.meanwhile = lambda: None
+    monkeypatch.setattr(copies.system, "remove_tree", stops)
+    return stops
+
+
+def test_a_merged_copy_whose_removal_stops_half_way_is_whole_and_the_folder_keeps_what_was_typed_meanwhile(kept, half_removed):
+    """Review 399: without the copy's `.git` file, git found the Workspace's history from there and reset the Workspace."""
+    made = Path(copies.make_copy(str(kept), "pricing")["path"])
+    work_in(str(made), "site/menu.html", "<p>Menu</p>\n", "The menu")
+    half_removed.meanwhile = lambda: (kept / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+
+    done = copies.merge_copy(str(kept), "pricing")
+
+    assert done["merged"] and not done["removed"] and "using its files" in done["note"]
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert (made / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
+    assert copies._admin(str(kept), str(made)) is not None and names(kept) == ["pricing"]
+    history.save(str(kept), "New prices")
+    assert copies.merge_copy(str(kept), "pricing")["removed"] and not made.exists()
+
+
+def test_a_copy_half_thrown_away_misses_no_file_and_can_be_thrown_away_again(kept, half_removed):
+    """A file left missing would be a deletion, which a merge of the copy takes into the Workspace (review 399)."""
+    made = Path(copies.make_copy(str(kept), "pricing")["path"])
+    (made / "site" / "index.html").write_text("<h1>Not saved</h1>\n", encoding="utf-8")
+    (kept / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="using its files"):
+        copies.throw_away(str(kept), "pricing", True)
+    assert (made / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
+    assert (made / "site" / "index.html").read_text(encoding="utf-8") == "<h1>Not saved</h1>\n"
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    copies.throw_away(str(kept), "pricing", True)
+    assert not made.exists() and names(kept) == []
+
+
 @pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file in use from being removed")
 def test_a_copy_in_use_is_not_thrown_away_and_stays_whole(kept):
     one = copies.make_copy(str(kept), "pricing")["path"]
