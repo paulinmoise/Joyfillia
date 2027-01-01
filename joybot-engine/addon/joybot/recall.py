@@ -12,6 +12,7 @@ the line, and the Memory's words follow in quotes that they cannot end (`recall_
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 
 from . import shown
@@ -29,6 +30,12 @@ _HEADER = (
 )
 _QUOTE_SIGNS = str.maketrans(dict.fromkeys("\u201c\u201d\u201e\u201f\u2033\uff02", '"'))
 """Signs a reader could take for the quote sign that ends a Memory's words."""
+_ENGINE_CUTS = re.compile(
+    r"<(?=/?\s*memory-context\s*>)|\[(?=System note:\s*The following is recalled memory context)", re.IGNORECASE
+)
+"""The first sign of what the engine cuts out of what an Agent is given: its memory tags and its own system note
+(`sanitize_context`, `agent/memory_context.py`). It cuts from one line to a later one, so two Memories could take out
+every line between them, an Owner's correction too."""
 
 COMPANY = "Company memory"
 
@@ -90,6 +97,9 @@ def who_label(memory: Memory) -> str:
     if memory.stated_by_owner:
         # An Agent that met the old version earlier must see that this one replaces it.
         return "the Owner corrected this" if memory.edited_at else "the Owner said"
+    # Told by the kind of source, as `notes.who_label` tells it: an Agent may be called "folder".
+    if memory.source_kind == "folder":
+        return "changed in the folder" if memory.edited_at else "taken from the folder"
     recorder = "the Chief of Staff" if memory.recorded_by == CHIEF_OF_STAFF else memory.recorded_by
     return f"{recorder} noted, as said by the Owner" if memory.owner_reported else f"{recorder} noted"
 
@@ -110,7 +120,9 @@ def recall_line(memory: Memory, names: Mapping[int, str]) -> str:
         text = text[:_MAX_LINE_TEXT].rstrip() + "…"
     # Quoted as JSON quotes it, after the cut, so that no quote sign or backslash in the words can end the quotes.
     quoted = json.dumps(text.translate(_QUOTE_SIGNS), ensure_ascii=False)
-    return f"- {who[:1].upper()}{who[1:]} ({where}, {date_label(memory)}): {quoted}"
+    line = f"- {who[:1].upper()}{who[1:]} ({where}, {date_label(memory)}): {quoted}"
+    # Written by its code, which the words' own reader gives back and the engine does not see; in a name as well.
+    return _ENGINE_CUTS.sub(lambda found: f"\\u{ord(found.group()):04x}", line)
 
 
 def recall_block(memories: Sequence[Memory], names: Mapping[int, str]) -> str:
