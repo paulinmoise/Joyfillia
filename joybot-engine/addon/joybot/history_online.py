@@ -114,9 +114,11 @@ def _addresses(folder: str, remote: str, key: str) -> list[str]:
     return _text(_run(folder, "config", "--local", "--get-all", f"remote.{remote}.{key}", check=False)).splitlines()
 
 
-def _refuse_elsewhere(folder: str, remote: str) -> None:
-    """Refused in words when the folder's own settings could send it elsewhere (see the top)."""
-    for key, _ in _own_settings(folder):  # the folder's own, `config.worktree` and includes among them
+def _refuse_elsewhere(folder: str, remote: str) -> str:
+    """Refused in words when the folder's own settings could send it elsewhere (see the top); else the one address
+    git pushes to on that remote: `pushurl` first, then `url`."""
+    own = _own_settings(folder)  # the folder's own, `config.worktree` and includes among them
+    for key, _ in own:
         if any(fnmatch.fnmatchcase(key, refused) for refused in _REFUSED):
             raise ValueError(_elsewhere(key))
     urls, pushurls = _addresses(folder, remote, "url"), _addresses(folder, remote, "pushurl")
@@ -124,6 +126,10 @@ def _refuse_elsewhere(folder: str, remote: str) -> None:
         raise ValueError(_ONE_ADDRESS)
     if not all(_is_online_address(address) for address in urls + pushurls):
         raise ValueError(_NOT_AN_ONLINE_ADDRESS)
+    address = (pushurls or urls)[0]
+    if any(key == f"remote.{address}.url".lower() for key, _ in own):
+        raise ValueError(_elsewhere("remote.<address>.url"))  # a remote named like the address is asked instead of it
+    return address
 
 
 def _is_online_address(address: str) -> bool:
@@ -133,15 +139,14 @@ def _is_online_address(address: str) -> bool:
     return "://" not in address and "::" not in address and bool(_SCP_ADDRESS.fullmatch(address))
 
 
-def _online_folder(folder: object) -> tuple[str, str, str, str]:
-    """The folder and its online copy (branch, remote, remote's branch), refused in words when it has
+def _online_folder(folder: object) -> tuple[str, str, str, str, str]:
+    """The folder and its online copy (branch, remote, remote's branch, and the address pushed to), refused in words when it has
     none or when its settings could send it elsewhere."""
     whole = _history._with_history(folder)
     followed = _followed(whole)
     if followed is None:
         raise ValueError("This folder has no online copy.")
-    _refuse_elsewhere(whole, followed[1])
-    return (whole, *followed)
+    return (whole, *followed, _refuse_elsewhere(whole, followed[1]))
 
 
 def _owners_setting(key: str) -> str:
@@ -226,8 +231,6 @@ def _pushed_to(folder: str, name: str, remote: str) -> str:
 def _online_now(folder: str, address: str) -> dict[str, str]:
     """The branches the online copy at this address has now, each with the id of its last save, as it says itself: what
     this computer remembers of it can be old, of another place, or written by an Agent."""
-    if _addresses(folder, address, "url"):  # a remote named like the address would be asked instead of it
-        raise ValueError(_elsewhere("remote.<address>.url"))
     listed = _text(_reach(folder, "ls-remote", "--heads", "--", address, within=_ASK))
     pairs = (line.split("\t", 1) for line in listed.splitlines() if "\t" in line)
     return {name.removeprefix("refs/heads/"): one for one, name in pairs if _history._AN_ID.fullmatch(one)}
@@ -266,7 +269,7 @@ def share(folder: object, yes: object = None) -> dict:
     was asked about. `shared`: how many saves were on no online copy this computer remembers, as the list of saves counts
     them; the online copy may have lacked more, and the question's `saves` says how many go."""
     began = time.monotonic()
-    whole, name, remote, merge = _online_folder(folder)
+    whole, name, remote, merge, address = _online_folder(folder)
     followed = merge[len("refs/heads/"):]
     if followed != name:
         raise ValueError(
@@ -275,19 +278,16 @@ def share(folder: object, yes: object = None) -> dict:
         )
     target = _pushed_to(whole, name, remote)
     if target != remote:
-        _refuse_elsewhere(whole, target)
+        address = _refuse_elsewhere(whole, target)
     with one_at_a_time(whole):
-        count = int(_text(_run(whole, "rev-list", "--count", "HEAD", "--not", "--remotes")).strip() or 0)
-        if count == 0:
+        only_here = _text(_run(whole, "rev-list", f"refs/heads/{name}", "--not", "--remotes")).split()
+        if not only_here:
             return {"shared": 0}
-        last, seen = _commit(whole, f"refs/heads/{name}"), _commit(whole, _seen(target, f"refs/heads/{name}"))
-        if last is None:
-            raise ValueError(_history._TRY_AGAIN)
+        last, seen = only_here[0], _commit(whole, _seen(target, f"refs/heads/{name}"))  # the branch's last comes first
         # What was last seen online must be within this computer's saves. When nothing was seen
         # yet, the online copy itself says what it has.
         if seen is not None and not _within(whole, seen, last):
             raise ValueError(_GET_THE_LATEST_FIRST)
-        address = (_addresses(whole, target, "pushurl") or _addresses(whole, target, "url"))[0]
         about = (whole, target, address, name, last)
         if not _look.answered(yes, about):
             has = _online_now(whole, address)
@@ -304,7 +304,7 @@ def share(folder: object, yes: object = None) -> dict:
             "--no-signed", "--", target, f"{last}:refs/heads/{name}", rejected=_GET_THE_LATEST_FIRST,
             within=_PRESS - (time.monotonic() - began),
         )
-        return {"shared": count}
+        return {"shared": len(only_here)}
 
 
 _REVIEW_SITES = ("github.com", "gitlab.com")
@@ -353,7 +353,7 @@ def review_address(folder: object) -> dict:
     copy, a branch that follows another name, a setting that could send it elsewhere, or any address
     that is not a known site's: the button is then not shown."""
     try:
-        whole, name, remote, merge = _online_folder(folder)
+        whole, name, remote, merge, _ = _online_folder(folder)
         if merge[len("refs/heads/"):] != name:
             return {"address": None}
         target = _pushed_to(whole, name, remote)
@@ -394,7 +394,7 @@ def get_latest(folder: object) -> dict:
     while anything is unsaved; on a clash nothing is written and both versions of each clashing file
     come back; if writing fails part-way the folder is put back. Moving forward makes no save;
     joining two lines of work makes one, with a plain line."""
-    whole, _, remote, merge = _online_folder(folder)
+    whole, _, remote, merge, _ = _online_folder(folder)
     with one_at_a_time(whole):
         seen = _seen(remote, merge)
         _reach(
