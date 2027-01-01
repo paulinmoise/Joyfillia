@@ -65,6 +65,69 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
+**Read and probed on the base** (`e00cf18599`; Linux, Python 3.14, git 2.56, throwaway folders). Base tests: add-on 787 passed, 1 skipped (`test_team_api`, `test_history`, `test_team_report_doors`, `test_team_reports`, `test_session_copies`, `test_teams`, `test_long_acts`, `test_shown`, `test_task_work`); screens 319 passed (the dialog, `chat/`, `team/`, the thread's own-lines test).
+
+- **S4 holds.** `words()` lets U+202E, U+2066, tag letters and zero-width signs through in the Agent's name, the job's title, the summary and the file names.
+- **A worker's pane (brief 363) does not have the fault:** `task_work._seen` already draws commands and output by `shown.visible(lines=True)`, and that keeps Arabic, Hebrew, Hindi, Persian and emoji readable.
+- **S5:** one merge can run several git calls of up to 120 s each, so a longer fixed wait only moves the false sentence. "Merge what is done" and "Save, merge and close all" do not wait longer: they go through `long_acts.py` and the screen asks again.
+- **S6:** an empty folder works already. **A failed first save leaves a half-made `.git`**, for Save and share and "On a copy" too: seen with a link that leads out, with an inner folder whose own history has no save, and when git is too slow. After the slow one an `index.lock` stays and the next try is refused as well.
+- **The first save today** takes in everything that is not ignored, `.env` and `id_rsa` too, and no screen says so. It has no size limit, only git's 120 s (500 MB took 12.5 s here). The words are then "took too long … try again", which does not help.
+- **The press of "Start N workers" also gives up at 30 s**, and a first save makes that likelier.
+
+**Slices, each with its failing test first**
+
+1. **S4, `reports.py` by `shown.py`.** `task_work._seen` (line by line, tabs kept) moves to `shown.py` as the public `visible_lines`, and `task_work.py` calls it, so there is one way. `words()` draws the name, title, summary and each file name once, there. The summary is cut again after drawing (4,000 letters), since one sign becomes up to ten. Fails first: each kind of sign in each of the four parts; the scripts above and emoji unchanged; a summary of only hidden letters stays short; the fence still stands twice.
+2. **S6, `history.py` (`ensure_history` only).** When this call made the `.git` and the first save fails, that `.git` is removed, only while it holds no save, and the refusal says why in words: too large, or cannot be kept. A `.git` that was there before is never touched. Fails first: the three cases above leave no `.git` and every file byte for byte; a second try works once the cause is gone.
+3. **S6, `teams.py` and its door.** `first_save: true` is sent only by the dialog that showed the sentence; without it a folder with no history is refused, so the existing test at `test_team_api.py:226` stays as it is. Everything else is checked first (workers, Budget, board). Then, holding the folder (`one_at_a_time`), the first save is made with the notes folder kept out, the history check takes in what Joyfillia made, and the team starts as today. Fails first: a folder with files, an empty one, a refused one (no Mission, copy, Task or `.git`), a wrong worker (no history made), a second press at the same time.
+4. **S6, `SplitDialog.tsx`, `team/api.ts`, `i18n/en/team.ts`.** In the place of today's two lines: "This folder has no history yet. Starting the workers keeps one from now on, and first saves everything in it, files with keys or passwords too. The history stays on this computer unless you share it." Start is then enabled. If the folder could not be read, or the add-on refuses for no history, the folder is read again and the sentence shown before another press. The start waits 180 s, and no answer is said as no answer ("The workers may still be starting. Look at Missions before you press again."), not as "did not start".
+5. **S5, the doors, `copies.ts`, `OnACopy.tsx`.** The Session's merge goes through `long_acts`: the door answers with its run, a new door gives its state, and `copiesApi.merge` asks each second until it ends, so the strip gets the same answer as today. A strip that is opened while a merge goes on takes it up. If the engine was closed in between, it says it cannot tell, and that pressing again is safe (it is: `merge_copy` goes on from what is there). `make` ("On a copy") gets the 180 s too. Fails first: a merge held past 30 s is "Merging…" and then done; a refusal and a clash arrive in words; a second press starts nothing.
+6. **N3, `i18n/en/shell.ts`.** One sentence, true in both places: "Done. The changes are ready for you to save or merge." Each message is turned into words once and kept, before the add-on has answered whether the Session is on a copy, so two sentences could show the wrong one and keep it. Fails first: the sentence names no place, on a copy and off one.
+
+**Outside the files named, needs your yes:** `dashboard/plugin_api.py` (the doors), `task_work.py` (two lines, slice 1), `OnACopy.tsx`, and `brain/api.ts` for one `LONG_WAIT_MS`, with `history.ts` and `shell/copiesList.ts` using it in place of their own two (same value).
+
+**Existing tests that hold the old fault, to be changed:** `SplitDialog.test.tsx:199` (sent to Save and share, no start); `ownLines.test.ts:156-158` and the third test of `assistant-message.joybot-own-lines.test.tsx` (the untrue sentence); `test_session_copies.py:267` (reads the merge's end from the press itself).
+
+**Risks**
+- Slice 2 deletes a `.git`. It is held to: made by this very call, no save in it, no link followed. On Windows git's files are read only, so it is removed by `system.remove_tree`, which handles that.
+- Briefs 384 and 385 also change `history.py`; I stay inside `ensure_history`.
+- If the first save works and the team then fails, the history stays: it is whole, and deleting a save would be worse. The refusal says so.
+- An inner folder with its own saves is kept only as a pointer, so a worker gets it empty. That is B1, brief 384's; not mended here.
+- "On a copy" makes its first save without keeping the notes folder out (`session_copies.py:373`). Found, not in scope, left alone unless you say so.
+- Only Windows or the real app can show: removing a `.git` with read-only files or one in use, a really long merge, the dialog's look.
+
+**Questions, with what I do if you only say yes**
+1. A size limit for the first save? I add none: git's 120 s decides, and the words say "too large".
+2. Keys in the first save: say it, or leave such files out? I say it. Left out, the workers would lack a file they need, and Save takes them in today.
+3. The merge through `long_acts` (slice 5), or only a 180 s wait? I take `long_acts`.
+4. One sentence for N3, or two? I take one.
+
+**The two questions.** Today's problem: the four faults, and the half-made history behind S6. The next change: easier, since each rule stays with one owner (`shown.py`, `history.py`, `long_acts.py`) and a third long press needs no new way.
+
+**The check:** "Done when" as written, plus `test_session_copies.py`, `test_task_work.py`, `test_shown.py`, `test_history_plants.py` (its count of git calls may not rise). `VERSION` is left to you.
+
 ## Report
 
+- **Built** (`1be6bedd67`; all six slices as approved):
+  - **S4:** every part of a report (name, title, words, file names) is drawn once, in `reports.words`, by `shown.visible_lines`: now the one way, used by a worker's pane too. That pane (brief 363) did not have the fault. Arabic, Hebrew, Hindi, Persian and emoji stay as written.
+  - **S6:** the dialog says it ([picture](../daily/2027-01-01-386-a-folder-with-no-history.png)), the press makes the history and the first save, then the team. Without that sentence on screen the add-on refuses.
+  - **A failed first save** leaves nothing, for all three callers. The `.git` is taken back only if it holds the mark this call wrote and surely has no save; it is moved aside inside the folder, then removed. If the move fails, nothing is removed and the words say so.
+  - **Notes folder:** `ensure_history` itself now keeps it out for all three callers, "On a copy" too. It took a few lines; `notes.kept_out` is gone.
+  - **S5:** "Merge into the folder" goes through `long_acts`. Its state is given only to the Session the copy is bound to. A strip opened again takes up a merge that goes on.
+  - **N3:** one sentence: "Done. The changes are ready for you to save or merge."
+- **Keys and Share: nothing.** `history_online.share` (`:217-245`) pushes the saves as they are. No file is looked at for a key, and nothing is held or asked. So a `.env` in a first save goes online at the first "Share them". (The web page's own publish does check, `publish.py`.) Needs a ruling.
+- **Seen failing first:** on the base 52 of the new or changed add-on tests and 18 of the screens'. Ten rules broken on purpose: nine caught at once; the tenth (our own new history raises no card) had a weak test, now mended and caught.
+- **Run** (Linux, Python 3.14, Node 26.15.1):
+  - `test_team_api` 104 passed, 1 skipped. `test_history`, `test_team_reports`, `test_session_copies`, `test_team_report_doors`, `test_teams`, `test_long_acts`: 238 passed.
+  - `test_history_plants` 1,418 passed, 20 xfailed; its count of git calls is unchanged. `test_shown`, `test_task_work`, `test_notes`, `test_import_cycles`, `test_folder`: 1,291 passed, 19 skipped.
+  - All our screens: 213 files, 2,705 passed. `typecheck` exit 0. eslint on the changed files: no error. `ruff check joybot-engine`: All checks passed. The engine diff prints nothing.
+- **Existing tests changed, beyond the four you approved,** each for the same old fault: `CopyChip.test.tsx:93` and `team/api.test.ts:47` (held the 30 s wait), `copies.test.ts` (read the merge's end from the press), `test_notes.py:533` (the caller named the notes folder).
+- **Files beyond your two lists:** `folder.py` (`kept_out_of_history`), `notes.py` (one function out), `team/merging.ts` (one `export`).
+- **The standard:** owners `shown.py`, `history.py`, `teams.py`, `long_acts.py`. Rules 2, 7, 8, 13, 16, 20, 29, 30 kept. Rule 4 broken: `history.py` grew by 51 lines (1,993), since I was to stay in `ensure_history`. Rule 28: `VERSION` is yours to raise.
+- **The two questions:** today's four faults are solved in tests. The next change is easier: a new part of a report is a line in one table, and a third long press has its way ready.
+- **Not done, not seen:** Windows, the real app, a real team or Agent, the whole add-on suite, the build. Only Windows can show a `.git` with read-only files or one in use; only the real app a merge of minutes.
+- **Left open:** git's own `init` runs a moment before our mark is written, so a history another program makes in that moment would be taken for ours; it is then removed only if it has no save. "Throw it away" and Save and share's "Start keeping its history" still wait only 30 s.
+- **Joining:** tried against the branches as pushed now: 384 and the joint branch give no conflict; 385 gives one, the import lines at the top of `history.py` (keep both).
+
 ## Verification
+
+1 January 2027. Report and whole diff read: built as approved; the four extra existing tests held the same old faults and none is weakened; the removal of a half-made history is held to a mark this call wrote. Joined on `origin/joint-191`. **Share and keys: a real gap, ruled and briefed (388).** Waits for its review by another model, the run on Windows, and the real app.
