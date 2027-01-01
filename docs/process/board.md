@@ -408,7 +408,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 392 | [Review of 388](briefs/392-review-of-388.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_t6dhniz2qe | reported 1 January: **merge with should-fix**, one a hole (brief 394); thread archived |
 | 393 | [What review 390 found](briefs/393-what-review-390-found.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_d7px5hwuxq | reported 1 January; read and joined on `joint-191`; Windows, the review (395) and the real app owed; thread archived |
 | 394 | [What review 392 found](briefs/394-what-review-392-found.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_r3i8i7bqt2 | reported 1 January; read and joined on `joint-191`; Windows, the review (395) and the real app owed; thread archived |
-| 395 | [Review of 391, 393 and 394](briefs/395-review-of-391-393-394.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_dkcwqywv7f | reviewing, 1 January |
+| 395 | [Review of 391, 393 and 394](briefs/395-review-of-391-393-394.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_dkcwqywv7f | reported 1 January: **merge with should-fix**, two narrow points mended by the orchestrator; the mends wait for their run and a second reader; thread archived |
 
 ## Scheduled jobs
 
