@@ -36,6 +36,8 @@ SAVE_FIRST = "Save or undo what changed first, then bring this back."
 NOT_SAVED = "This file holds a change that is not saved, so nothing was changed: {}. Save or undo it, then bring this back."
 NEWER_SAVE = "A newer save was made since you were asked, so nothing was changed. Look again, then bring this back."
 OPEN = "A file is open in another program, so nothing was changed: {}. Close it, then try again."
+OWN_RULES = ("This folder's history has rules in .git/info/attributes that change files as they are written. "
+             "Joyfillia brings nothing back until they are removed.")
 SAVED_AGAIN = "{} of them {} saved again since, so nothing was changed. Look again, then bring this back."
 PART_WAY = ("It stopped part-way. Nothing is lost: what came back is under Not saved yet. "
             "Use Undo all, then bring this back again.")
@@ -238,9 +240,10 @@ def listed(names: list[str]) -> str:
 
 def _still_there(folder: str, given: list[Change]) -> set[str]:
     """The files that were to be taken away and are there all the same: git only warns when it cannot remove one."""
-    written = {os.path.normcase(one.path) for one in given if one.stays}
-    above = {"/".join(parts[:depth]) for parts in (path.split("/") for path in written) for depth in range(1, len(parts))}
-    return {one.path for one in given if not one.stays and os.path.normcase(one.path) not in written | above
+    written = [one.path.split("/") for one in given if one.stays]
+    # Each file written and every folder above it, which may stand where a file was. `normcase` last: on Windows it turns `/`.
+    filled = {os.path.normcase("/".join(parts[:depth])) for parts in written for depth in range(1, len(parts) + 1)}
+    return {one.path for one in given if not one.stays and os.path.normcase(one.path) not in filled
             and os.path.lexists(os.path.join(folder, *one.path.split("/")))}
 
 

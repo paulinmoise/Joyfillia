@@ -114,13 +114,13 @@ def why_not_merged(folder: str, one: dict, admin: Path) -> str | None:
                 f"are in {one['path']}. Copy what you need into the folder, then throw the copy away.")
     made = _size.made(admin)
     if made is None:
-        return (f"{THIS} left the line of saves it began on, and Joyfillia cannot tell when it was made, so nothing was merged. "
+        return (f"{THIS} left the line of saves it began on, and Joyfillia cannot tell when it was made, so it is not merged. "
                 f"Its files are in {one['path']}. Copy what you need into the folder, then throw the copy away.")
     count = _not_its_own(folder, one["head"], int(made), _began(admin))  # git tells the time of a save in whole seconds
     if not count:
         return None
     return (f"{THIS} left the line of saves it began on, and {count} of the saves it would bring in {'was' if count == 1 else 'were'} "
-            "not made in it, so nothing was merged. Ask its Agent to put its work back where the copy began, then merge again; "
+            "not made in it, so it is not merged. Ask its Agent to put its work back where the copy began, then merge again; "
             "or throw the copy away.")
 
 
@@ -142,13 +142,14 @@ def _not_its_own(folder: str, head: str, made: int, began: str | None) -> int:
 
 
 def _began(admin: Path) -> str | None:
-    """The save the copy was made at, by the first line git wrote of where it stood; None when it wrote none."""
+    """The save the copy was made at, by the first line git wrote of where it stood: the one that comes from no save. None
+    when that line is not there: git drops old lines, and an emptied list begins again at whatever came next."""
     try:
         with open(admin / "logs" / "HEAD", encoding="utf-8", errors="replace") as opened:
             words = opened.readline(1000).split(" ")
     except OSError:
         return None
-    return words[1] if len(words) > 1 and _AN_ID.fullmatch(words[1]) else None
+    return words[1] if len(words) > 1 and not words[0].strip("0") and _AN_ID.fullmatch(words[1]) else None
 
 
 def _admin(folder: str, where: str) -> Path | None:

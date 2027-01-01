@@ -314,7 +314,7 @@ def test_undo_all_leaves_a_file_that_stands_where_the_last_save_has_a_pointer(tm
     git(folder / "app", "commit", "-q", "-m", "its own")
     git(folder, "add", "-A")
     git(folder, "commit", "-q", "-m", "a pointer, as Save made one before brief 384")
-    shutil.rmtree(folder / "app")
+    shutil.rmtree(folder / "app", onexc=lambda func, path, _exc: (os.chmod(path, 0o666), func(path)))
     write(folder, {"app": "the work\n", "prices.md": "Sponge 11\n"})
     kept = history.undo_all(str(folder))["kept"]
     assert (folder / "app").read_bytes() == b"the work\n" and taken(folder, kept) == {"prices.md"}

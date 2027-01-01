@@ -142,6 +142,25 @@ def test_undo_all_ends_clean_and_what_it_took_comes_back_byte_for_byte(tmp_path,
     assert everything(folder) == before
 
 
+def test_nothing_is_brought_back_while_the_historys_own_rules_would_change_its_bytes(tmp_path, settings):
+    folder = begun(tmp_path, settings)
+    write(folder, WORK)
+    before = everything(folder)
+    kept = history.undo_all(str(folder))["kept"]
+    clean = everything(folder)
+    rules = folder / ".git" / "info" / "attributes"
+    rules.parent.mkdir(exist_ok=True)
+    rules.write_bytes(b"* text eol=crlf\n")
+
+    with pytest.raises(ValueError, match="brings nothing back until they are removed"):
+        history.bring_back(str(folder), kept)
+    assert everything(folder) == clean and [one["kept"] for one in history.undone(str(folder))["undone"]] == [kept]
+
+    rules.write_bytes(b"# nothing\n")
+    history.bring_back(str(folder), kept)
+    assert everything(folder) == before
+
+
 def test_only_line_ends_changed_is_no_work_and_ends_clean(tmp_path, settings):
     folder = begun(tmp_path, settings)
     write(folder, {"ends only.md": WORK["ends only.md"]})

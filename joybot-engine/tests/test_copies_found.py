@@ -165,7 +165,7 @@ def refused(folder: Path, line: str = "The work of a worker") -> str:
 
 
 def not_its_own(count: str) -> str:
-    return (f"This copy left the line of saves it began on, and {count} not made in it, so nothing was merged. Ask its Agent to put "
+    return (f"This copy left the line of saves it began on, and {count} not made in it, so it is not merged. Ask its Agent to put "
             "its work back where the copy began, then merge again; or throw the copy away.")
 
 
@@ -196,6 +196,23 @@ def test_one_save_of_another_line_taken_into_its_own_new_branch_stops_the_merge(
     git(copy, "switch", "-q", "-c", "feature")
     git(copy, "merge", "-q", "--no-ff", "--no-edit", "draft~1")
     assert refused(draft) == not_its_own("1 of the saves it would bring in was")
+
+
+@pytest.mark.parametrize("how", ["emptied", "never written"])
+def test_a_copy_with_no_record_of_where_it_began_does_not_take_the_next_line_for_it(draft, how):
+    if how == "never written":
+        git(draft, "config", "core.logAllRefUpdates", "false")
+    copy = a_copy(draft)
+    record = draft / ".git" / "worktrees" / "pricing" / "logs" / "HEAD"
+    if how == "never written":
+        git(draft, "config", "--unset", "core.logAllRefUpdates")
+        assert not record.exists() or not record.read_bytes()
+    record.parent.mkdir(exist_ok=True)
+    record.write_bytes(b"")
+    git(copy, "switch", "-q", "draft")
+    assert record.read_bytes()  # git began the record again, at the person's own branch
+    assert refused(draft) == not_its_own("2 of the saves it would bring in were")
+    assert not (draft / "half.md").exists()
 
 
 @pytest.mark.parametrize("newer", [False, True], ids=["older than the copy", "newer than the copy"])

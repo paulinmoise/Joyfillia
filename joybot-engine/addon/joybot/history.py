@@ -1229,6 +1229,10 @@ def bring_back(folder: object, kept: object, seen: object = None) -> dict:
     when the person was asked. Without it, refused when one of the files was saved again since: nobody was told."""
     whole = _with_history(folder)
     one = _one_undone(whole, kept)
+    # git reads this file whatever `_EXACT` says, and the bytes would not be the ones kept. Asked first: by its rules the
+    # folder may look changed too, and to save or undo that would not help.
+    if one.exact and _sets_attributes(os.path.join(whole, ".git", "info", "attributes")):
+        raise ValueError(_back.OWN_RULES)
     last = _last_save(whole)
     if seen is not None:
         _as_asked(last, seen)
