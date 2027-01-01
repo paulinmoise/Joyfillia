@@ -102,3 +102,6 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 **Not checked:** the whole add-on suite, lint, build, platform tests, any real app, model or Windows (files in use, junctions, case and short names, long merges, a full disk: read only). `history_online.py`, the guard and the screens were read in part. The plan's own program was not run.
 
 ## Verification
+
+1 January 2027. Report read whole. Its diff is this file alone. B1, B2 and S3 read in the code by the orchestrator and as said: `_remove` asks only what git shows; `undo_all` keeps by the new rules and cleans by the old. Both stand on `main` too, so nothing joined today made them. Answered by three briefs: 384 (B1, B2, S1), 385 (S2, S3: built, since the approved JF-11 promises it), 386 (S4, S5, the history a team needs, N3). The Boss merging or sending back is ruled out of the stage (ledger). N1 and N2 and the corrected lines of the record: with the merge.
+
