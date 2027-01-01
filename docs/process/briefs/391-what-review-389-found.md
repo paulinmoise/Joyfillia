@@ -5,7 +5,7 @@ You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for ever
 - **Tier:** 3 (a person's files are written over)
 - **Way of working:** turn-based
 - **Runs on:** Opus 5.6 (`claude-opus-5-6`), high effort, cloud (why: no Windows needed to build; the computer is held by the whole suite)
-- **Base:** `origin/joint-191` (384, 385 and 386 joined, not merged to `main` yet)
+- **Base:** `origin/joint-191` (384, 385, 386 and 388 joined, not merged to `main` yet)
 - **Approach first:** no. The fixes are ruled below; where the code shows one to be wrong, stop and say so
 
 ## Goal
@@ -29,9 +29,11 @@ You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for ever
 7. **The notes that are faults:** one broken hidden ref does not refuse the whole list; "First saves everything in it" and "goes on from where it was" become true sentences; a first save cut off by a killed program is not taken for a folder with unsaved changes when a team starts.
 8. **Tests for the rules the review found unheld,** where one can be written on Linux: `refuse_names` is asked; the 16 MB left free; a hidden ref with two parents; a half-made history with a save is not taken back; the cut of a drawn summary; no first save with no board; the three on screen.
 
+9. **`test_system.py`, two failures of 385's code:** `history_back.py` and one line of `_may_go_to` ask `os.name` by themselves. They ask `system.is_windows()`, as the rest does.
+
 ## Not in scope
 
-`history_online.py`, `secretscan.py`, the question before a share (388 builds it now). The guard. The engine's folders, CI config, "Done when", `VERSION`. Splitting `history.py` (its own brief, next).
+`history_online.py`, `secretscan.py`, the question before a share (388, under review now). The guard. The engine's folders, CI config, "Done when", `VERSION`. Splitting `history.py` (its own brief, next).
 
 ## Constraints
 
@@ -54,7 +56,7 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 ## Done when
 
 - New tests for 1 to 7, each seen failing first; F1 by many presses with the panel's reading beside it, none of which says "part-way".
-- `test_history`, `test_history_back`, `test_history_undo`, `test_history_holds`, `test_history_lock`, `test_history_plants`, `test_history_copies`, `test_session_copies`, `test_team_api`, `test_team_reports`, `test_api` pass but for what fails on the base; the screens' tests under `src/plugins/joybot/shell`, `chat`, `screens` and `history.test.ts` pass.
+- `test_history`, `test_history_back`, `test_history_undo`, `test_history_holds`, `test_history_lock`, `test_history_plants`, `test_history_copies`, `test_session_copies`, `test_team_api`, `test_team_reports`, `test_api`, `test_system` pass but for what fails on the base; the screens' tests under `src/plugins/joybot/shell`, `chat`, `screens` and `history.test.ts` pass.
 - `ruff check joybot-engine`, `pnpm run typecheck` and eslint on the changed files give no error; `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
 - "Report", 30 lines at most: what was built, the two questions, what was run with counts, what was not done or not seen. Push your own branch; never `main`.
 
