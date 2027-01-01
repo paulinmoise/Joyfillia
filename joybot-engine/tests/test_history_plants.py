@@ -875,7 +875,7 @@ def test_control(world: World, plant_name: str) -> None:
 # ── one door ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 _ONE_DOOR = {"history.py": {"_run", "_end_all"}, "history_online.py": {"_owners_setting"}, "history_copies.py": set(),
-             "merge_writes.py": set()}
+             "merge_writes.py": set(), "history_holds.py": set()}
 """Where each history module may start a program itself. `history._run` is the door every git on a folder passes
 (brief 279). `history._end_all` starts Windows' `taskkill` to end a call that took too long, never git.
 `history_online._owners_setting` reads only the Owner's own settings for the whole computer (`--global`,
@@ -1035,11 +1035,11 @@ def test_the_two_lists_agree():
 # ── what each call costs in git calls (brief 279, S5) ───────────────────────────────────────────────────────────
 
 GIT_CALLS: dict[str, int] = {
-    "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 1, "changes": 3, "save": 12, "undo_all": 14,
+    "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 15,
     "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
-    "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 17,
-    "merge_copy": 39, "changed_files": 10, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
-    "get_latest": 11, "review_address": 12, "bring_back_copy": 33,
+    "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 18,
+    "merge_copy": 40, "changed_files": 10, "throw_away": 8, "kept_files": 9, "keep_folders_version": 33, "online_status": 5, "share": 16,
+    "get_latest": 11, "review_address": 12, "bring_back_copy": 34,
 }
 """Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
 must cost the public calls (24 then; 25 since brief 326's `changed_files`) nothing more (brief 279, S5). `merge_copy` has one
@@ -1047,7 +1047,9 @@ more since brief 326: it brings git's list of files up to date before it writes.
 reads the settings `init` left, once (finding 8, send-back 1). `copies` has two more since brief 365: a `status` for
 the files a copy's history leaves out, and `for-each-ref` for the copies the engine archived (`copies_archive.listed`).
 `bring_back_copy` is new with that brief: most of its calls
-read the archive's lists of names, one level at a time, before a file is written."""
+read the archive's lists of names, one level at a time, before a file is written. Since brief 384 each `add` asks once more, for the
+new folders with a history of their own it leaves out, and each look at what changed or what a copy holds reads git's list of files once
+(`history.look`), for the pointers and the files git was told not to look at; `copies` asks one `status` where it asked two."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 
@@ -1083,9 +1085,9 @@ def test_the_git_calls_of_the_hidden_save_are_counted(world: World, monkeypatch)
     assert tuple(counted) == KEEP_UNSAVED_CALLS
 
 
-MERGE_CHANGING_A_SAVED_FILE_CALLS = 40
+MERGE_CHANGING_A_SAVED_FILE_CALLS = 41
 """`merge_copy` of a copy that changed a file the folder has saved (`CALLS`' copy only adds one): 39 until brief 337,
-which keeps the bytes of each file the merge changes before it writes, in one more git call (`_keep_bytes`)."""
+which keeps the bytes of each file the merge changes before it writes, in one more git call (`_keep_bytes`); 40 until brief 384, as `merge_copy`."""
 
 
 def test_the_git_calls_of_a_merge_that_changes_a_saved_file_are_counted(world: World, monkeypatch):
@@ -1234,8 +1236,9 @@ def test_every_public_call_of_the_history_enters_one_call():
     public = sorted(key for key in reach if not key.split(".")[1].startswith("_"))
     # 25 before brief 365, which adds six: `history_copies.bring_back_copy`, and of `copies_archive`: `listed` (the
     # archived copies with work), `find` (the one asked for), `check` (refused before a file is written), `unpack` (its
-    # files) and `brought_back` (not offered again).
-    assert len(public) == 31, public
+    # files) and `brought_back` (not offered again). Brief 384 adds three, what no save keeps: `history.look` and
+    # `history.at_stake`, and `history_copies.held`, which asks it of a copy.
+    assert len(public) == 34, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 

@@ -1,0 +1,163 @@
+"""What a folder holds that no save keeps, read from git's own lists, and the one sentence that says it (brief 384).
+
+`history.look` and `history.at_stake` ask git and the disk, and hand their answers in here: nothing in this file starts a
+program or opens a file. The answer (`Held`) is what Save leaves out by name, and why a copy is not removed
+(`history_copies`, `session_copies`, `teams`, which pass it on and decide nothing).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from .shown import visible
+
+MOST_NAMED = 20
+"""The most names said in one part of the sentence; the rest are counted."""
+
+
+@dataclass(frozen=True)
+class Held:
+    """What a folder holds that no save keeps: false when there is nothing."""
+
+    changes: bool = False  # changes that are not saved yet
+    own: tuple[str, ...] = ()  # folders with a history of their own, and those where a save holds only a pointer to one
+    ignored: tuple[str, ...] = ()  # files its history leaves out
+    marked: tuple[str, ...] = ()  # changed files git was told not to look at (`update-index --assume-unchanged`)
+    unread: tuple[str, ...] = ()  # folders that could not be looked into
+    untold: bool = False  # the look itself failed: it may hold anything
+    in_use: bool = False  # nothing of these, but a program uses its files
+
+    def __bool__(self) -> bool:
+        return self != Held()
+
+    def names(self) -> list[str]:
+        """Every name of it, a folder with a `/` at its end."""
+        return [*(f"{name}/" for name in self.own), *self.ignored, *self.marked, *(f"{name}/" for name in self.unread)]
+
+    def why(self) -> str:
+        """Why what holds this is not removed, to stand after "because"."""
+        one = len(self.own) == 1
+        said = [
+            (self.changes, "it holds changes that are not saved yet"),
+            (self.own, f"{_and(self.own)} {'has' if one else 'have'} a history of {'its' if one else 'their'} own, and "
+                       f"what is in {'it' if one else 'them'} is not in the folder"),
+            (self.ignored, f"it holds files its history leaves out, which would be lost: {_listed(self.ignored)}"),
+            (self.marked, "it holds changed files that git was told not to look at: " + _listed(self.marked)),
+            (self.unread, f"these folders could not be looked into: {_listed(self.unread)}"),
+            (self.untold, "Joyfillia could not tell all that it holds"),
+            (self.in_use, "something on this computer is using its files"),
+        ]
+        return "; ".join(words for there, words in said if there)
+
+    def not_in_saves(self) -> str:
+        """Which folders a save does not hold, as a sentence of its own; '' for none."""
+        if not self.own:
+            return ""
+        return (f"{_and(self.own)} has a history of its own, so its files are not in your saves." if len(self.own) == 1
+                else f"{_and(self.own)} have a history of their own, so their files are not in your saves.")
+
+
+def _shown(names: tuple[str, ...]) -> tuple[list[str], str]:
+    left = len(names) - MOST_NAMED
+    return [visible(name) for name in names[:MOST_NAMED]], f"{left} more" if left > 0 else ""
+
+
+def _listed(names: tuple[str, ...]) -> str:
+    said, more = _shown(names)
+    return ", ".join(said) + (f" and {more}" if more else "")
+
+
+def _and(names: tuple[str, ...]) -> str:
+    said, more = _shown(names)
+    said += [more] if more else []
+    return said[0] if len(said) == 1 else f"{', '.join(said[:-1])} and {said[-1]}" if said else ""
+
+
+# ── git's answers, read ───────────────────────────────────────────────────────
+
+
+@dataclass
+class Status:
+    """What one `git status` says."""
+
+    changes: list[dict] = field(default_factory=list)
+    own: list[str] = field(default_factory=list)  # new folders with a history of their own: git lists only their name
+    ignored: list[str] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)
+
+
+_SHUT = re.compile(r"^warning: could not open directory '(.*?)/?': ", re.MULTILINE)
+
+
+def read_status(listed: str, warned: str = "") -> Status:
+    """`git status --porcelain=v1 -z`, with what it wrote beside it: a folder git may not read is only warned of."""
+    found = Status(unread=_SHUT.findall(warned))
+    parts = listed.split("\0")
+    at = 0
+    while at < len(parts):
+        entry = parts[at]
+        at += 1
+        if len(entry) < 4:
+            continue
+        code, path = entry[:2], entry[3:]
+        if code == "!!":
+            found.ignored.append(path)
+        elif code == "??" and path.endswith("/"):  # with `--untracked-files=all`, only a folder git does not go into
+            found.own.append(path.rstrip("/"))
+        elif "R" in code or "C" in code:
+            found.changes.append({"path": path, "kind": "renamed", "was": parts[at] if at < len(parts) else ""})
+            at += 1
+        elif code == "??" or "A" in code:
+            found.changes.append({"path": path, "kind": "new"})
+        elif "D" in code:
+            found.changes.append({"path": path, "kind": "removed"})
+        else:
+            found.changes.append({"path": path, "kind": "changed"})
+    found.ignored.sort()
+    return found
+
+
+@dataclass
+class Index:
+    """What git's own list of files says (`git ls-files -v -s -z`)."""
+
+    pointers: list[str] = field(default_factory=list)  # folders it holds only as a pointer to another history's save
+    marked: list[tuple[str, str, str]] = field(default_factory=list)  # (path, mode, id) of files not to be looked at
+    paths: list[str] = field(default_factory=list)
+
+
+_POINTER = "160000"
+
+
+def read_index(listed: str) -> Index:
+    found = Index()
+    for entry in listed.split("\0"):
+        about, tab, path = entry.partition("\t")
+        fields = about.split(" ")
+        if not tab or len(fields) != 4:
+            continue
+        found.paths.append(path)
+        if fields[1] == _POINTER:
+            found.pointers.append(path)
+        elif fields[0].islower() or fields[0] == "S":  # small: `--assume-unchanged`; S: `--skip-worktree`
+            found.marked.append((path, fields[1], fields[2]))
+    return found
+
+
+def folders_of(paths: Iterable[str]) -> set[str]:
+    """Every folder these paths lie in, at any depth; the top itself is not one."""
+    found: set[str] = set()
+    for path in paths:
+        above = path.rpartition("/")[0]
+        while above and above not in found:
+            found.add(above)
+            above = above.rpartition("/")[0]
+    return found
+
+
+def is_a_history(name: str) -> bool:
+    """Whether an entry's name is one Windows or git could take for `.git`: in any capitals, with a dot or a space at
+    its end, or by the short name Windows gives it."""
+    return name.rstrip(" .").casefold() in (".git", "git~1")

@@ -286,7 +286,9 @@ def _take_back(mission_id: int, ids: list[str], made: list[str], *, folder: str,
     kept = []
     for name in made:
         one = listed.get(name)
-        if one is None or one.get("unmerged") or one.get("unsaved") is not False:
+        nothing = one is not None and (one.get("unmerged"), one.get("unsaved"), one.get("left_out"), one.get("own_history")) == (
+            0, False, False, [])
+        if not nothing:
             kept.append(name)  # work in it, or it cannot be told: kept, listed, for the Owner
             continue
         try:
@@ -343,7 +345,7 @@ def merge_done(
         merged.append(kept.position)
         if answer.get("note"):
             if stop_at_kept:
-                return {"merged": merged, "clash": None, "notes": notes, "refused": _kept(name, answer.get("kept_files"))}
+                return {"merged": merged, "clash": None, "notes": notes, "refused": _kept(name, answer.get("why"))}
             notes.append(answer["note"])
     return {"merged": merged, "clash": None, "notes": notes}
 
@@ -384,11 +386,12 @@ def _still_on_it(name: str) -> str:
     return f"{name} is still working, or may be set going again. Wait until it is done, or stop the team."
 
 
-def _kept(name: str, files: Collection[str] | None) -> str:
-    """A worker's work is in, and its copy is still there: for files the history leaves out, or files in use."""
-    if files:
-        return (f"{name}'s work was merged, but its copy holds files its history leaves out, which would be lost: "
-                f"{', '.join(files)}. Keep what you need, then throw the copy away in the Terminal tool.")
+def _kept(name: str, why: str | None) -> str:
+    """A worker's work is in, and its copy is still there: for what it holds that no save keeps (`why`, the history's
+    own words, `history_holds.Held.why`), or for files in use."""
+    if why:
+        still = f"its copy {why[3:]}" if why.startswith("it ") else f"its copy is still there, because {why}"
+        return f"{name}'s work was merged, but {still}. Keep what you need, then throw the copy away in the Terminal tool."
     return (f"{name}'s work was merged, but something on this computer is using the files of its copy, so the copy "
             "is still there. Close what uses them.")
 
@@ -396,12 +399,12 @@ def _kept(name: str, files: Collection[str] | None) -> str:
 def _copy_in_the_way(kept: Any, name: str, *, folder: str, copies: Any) -> str | None:
     """Why a copy whose work was merged is still there, or None once it is gone. One that was only in use is
     tried again: its work is in the folder already, so this merge only removes it."""
-    files = copies.kept_files(folder, kept.copy)
-    if files is None:
+    held = copies.held(folder, kept.copy)
+    if held is None:
         return None
-    if not files and copies.merge_copy(folder, kept.copy).get("removed"):
+    if not held and copies.merge_copy(folder, kept.copy).get("removed"):
         return None
-    return _kept(name, files)
+    return _kept(name, held.why())
 
 
 def _not_in(seen: Any, *, folder: str, copies: Any, history: Any, names: Mapping[str, str]) -> str | None:

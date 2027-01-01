@@ -9,7 +9,7 @@ folder and a save never takes it in.
 What is a copy, and what it holds, is read from git each time, never kept in memory: a copy with
 unmerged work survives the add-on being loaded again and the app being closed. Only the Owner's own
 "Throw this away", with his yes, removes a copy whose work is not merged. A copy is unregistered
-only after its folder is gone, and a copy with files its history leaves out is kept.
+only after its folder is gone.
 
 A merge is worked out without touching the folder (`merge-tree`), with no attributes read, so a
 setting in the folder cannot make git settle a clash by itself. On a clash nothing in the folder
@@ -17,6 +17,9 @@ was written: its files, its list of staged files and `git status` are as they we
 versions of each clashing file are given back to be shown. A clean merge is written to the folder
 only when no file is in the way, none is open in another program and no path leads through a link
 out of the folder; if writing still fails part-way, the folder is put back as it was.
+
+What a copy holds that no save keeps is `history`'s answer (`look`, `at_stake`), never decided here: it is asked before
+a copy is removed, and a copy that holds any of it stays, with the sentence that says why (brief 384).
 
 Every git call goes through `history._run`, with its careful settings, and every call that touches
 a copy first refuses a copy whose own settings could start a program. One call at a time changes a
@@ -41,6 +44,7 @@ from . import copies_size as _size
 from . import history as _history
 from . import merge_writes as _writes
 from .history import _changes, _has_a_save, _identity, _kept, _refuse_unsafe_settings, _run, _text
+from .history_holds import Held
 
 COPIES = ".worktrees"
 """The hidden folder, inside a Workspace's folder, where the engine and Joyfillia keep copies."""
@@ -222,18 +226,24 @@ def _copy(folder: str, name: str) -> dict:
 
 def _described(folder: str, one: dict, *, wholly: bool = False) -> dict:
     """A copy as listed. One that no longer belongs to the folder's history is listed as not usable,
-    and nothing is run inside it. `wholly`: also whether it holds files its history leaves out, and when it was made."""
+    and nothing is run inside it. `wholly`: also whether it holds anything its history leaves out, which folders in it have a
+    history of their own (left out too), and when it was made. What could not be looked into is None, not known: never "nothing"."""
     unmerged = int(_text(_run(folder, "rev-list", "--count", f"HEAD..{one['branch']}")).strip() or 0)
     told = {"name": one["name"], "path": one["path"], "unmerged": unmerged, "unsaved": None, "usable": False,
-            **({"left_out": None, "made_at": None} if wholly else {})}
+            **({"left_out": None, "own_history": None, "made_at": None} if wholly else {})}
     admin = _admin(folder, one["path"])
     if admin is None:
         return told
     _refuse_unsafe_settings(one["path"])
     _archive.lock_again(admin)
-    told.update(unsaved=bool(_changes(one["path"])), usable=True)
+    told.update(usable=True, **({"made_at": _size.made_at(admin)} if wholly else {}))
+    try:
+        changed, held = _history.look(one["path"], wholly=wholly)
+    except (ValueError, OSError):
+        return told
+    told.update(unsaved=bool(changed or held.marked))
     if wholly:
-        told.update(left_out=bool(_kept_out(one["path"], each=False)), made_at=_size.made_at(admin))
+        told.update(left_out=bool(held.ignored or held.unread or held.own), own_history=list(held.own))
     return told
 
 
@@ -405,25 +415,24 @@ def _clashes(folder: str, listed: str) -> list[dict]:
     return found
 
 
-def _kept_out(where: str, *, each: bool = True) -> list[str]:
-    """Files in a copy that its history leaves out (ignored ones). Removing the copy would lose them. Without `each`, a
-    folder with nothing else in it is named once, however much it holds."""
-    listed = _text(_run(where, "status", "--porcelain=v1", "-z", "--ignored",
-                        f"--untracked-files={'all' if each else 'normal'}", "--", "."))
-    return sorted(entry[3:] for entry in listed.split("\0") if entry.startswith("!! "))
-
-
 @_history.one_call()
-def kept_files(folder: object, name: object) -> list[str] | None:
-    """The files a copy still holds that its history leaves out, when the copy is still there: why a
-    merged copy was kept (review 018). None when there is no such copy. Nothing is changed."""
+def held(folder: object, name: object) -> Held | None:
+    """What a copy still holds that no save keeps, when the copy is still there: why a merged copy was kept (review
+    018). None when there is no such copy. Nothing is changed."""
     name = _name(name)
     whole = _main_folder(folder)
     try:
         one = _copy(whole, name)
     except LookupError:
         return None
-    return _kept_out(one["path"])[:_writes.MOST_NAMED]
+    return _history.at_stake(one["path"])
+
+
+@_history.one_call()
+def kept_files(folder: object, name: object) -> list[str] | None:
+    """The names of what such a copy was kept for (`held`), a folder with a `/` at its end. None when it is gone."""
+    found = held(folder, name)
+    return None if found is None else found.names()[:_writes.MOST_NAMED]
 
 
 @_history.one_call()
@@ -442,27 +451,29 @@ def changed_files(folder: object, name: object) -> list[str] | None:
     return sorted({path for path in saved if path} | {change["path"] for change in _changes(one["path"])})
 
 
-def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> bool:
+def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> Held | None:
     """Remove a copy, then its place in the history, then its branch: never unregistered before its
     folder is gone. The folder is first moved aside, which Windows refuses while a file in it is in
-    use: then nothing is touched, and the copy stays listed and locked. Whether the copy is gone."""
+    use: then nothing is touched, and the copy stays listed and locked. None once the copy is gone; else what keeps it:
+    what it holds that no save does, asked at this moment, or a program that uses its files."""
     where = one["path"]
-    if not with_its_work and (_changes(where) or _kept_out(where)):
-        return False
+    at_stake = None if with_its_work else _history.at_stake(where)
+    if at_stake:
+        return at_stake
     aside = os.path.join(os.path.dirname(where), f".{one['name']}.removing")
     if os.path.lexists(aside) or not _writes._move(where, aside, tries=1):
-        return False
+        return Held(in_use=True)
     try:
         shutil.rmtree(aside)
     except OSError:
         if _writes._move(aside, where) and not with_its_work:
             _run(where, "read-tree", "--reset", "-u", "HEAD", slow=True, check=False)  # what was deleted, back
-        return False
+        return Held(in_use=True)
     admin = Path(one["admin"])
     if _same(admin.parent, Path(folder) / ".git" / "worktrees"):
         shutil.rmtree(admin, ignore_errors=True)
     _run(folder, "branch", "-q", "-D" if with_its_work else "-d", one["branch"][len("refs/heads/"):], check=False)
-    return True
+    return None
 
 
 def _merge_tree(whole: str, old: str, tip: str):
@@ -496,7 +507,8 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
             _history.save(one["path"], line, admin=one["admin"])
         old = _text(_run(whole, "rev-parse", "--verify", "HEAD^{commit}")).strip()
         tip = _text(_run(whole, "rev-parse", "--verify", f"{one['branch']}^{{commit}}")).strip()
-        if _run(whole, "merge-base", "--is-ancestor", tip, old, check=False).returncode != 0:
+        new = _run(whole, "merge-base", "--is-ancestor", tip, old, check=False).returncode != 0
+        if new:
             done = _merge_tree(whole, old, tip)
             if done.returncode == 1:
                 return {"merged": False, "removed": False, "clash": _clashes(whole, _text(done))}
@@ -517,19 +529,20 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
             if _run(whole, "update-ref", "-m", f"Merged the copy {name}", "HEAD", merged, old, check=False).returncode != 0:
                 _writes._put_back(whole, old, merged, changing, [])
                 raise ValueError("Something else changed this folder's history during the merge. Nothing was merged; try again.")
-        kept_out = _kept_out(one["path"])
-        if kept_out:
-            return {
-                "merged": True, "removed": False, "clash": [], "kept_files": kept_out,
-                "note": "Merged. The copy is kept, because it holds files its history leaves out, which would be lost: "
-                        f"{', '.join(kept_out[:_writes.MOST_NAMED])}. Throw it away when they are no longer needed.",
-            }
-        if _remove(whole, one):
+        kept = _remove(whole, one)
+        if kept is None:
             return {"merged": True, "removed": True, "clash": []}
+        came = "Merged." if new else "There was nothing new to merge."
+        if kept.in_use:
+            return {
+                "merged": True, "removed": False, "clash": [],
+                "note": f"{came} The copy could not be removed yet: something on this computer is using its files. "
+                        "It is kept, still listed; merge it again later to remove it.",
+            }
         return {
-            "merged": True, "removed": False, "clash": [],
-            "note": "Merged. The copy could not be removed yet: something on this computer is using its files. "
-                    "It is kept, still listed; merge it again later to remove it.",
+            "merged": True, "removed": False, "clash": [], "kept_files": kept.names(), "why": kept.why(),
+            "note": f"{came} The copy is kept, because {kept.why()}. Move what you need into the folder, then throw the "
+                    "copy away.",
         }
 
 
@@ -543,7 +556,7 @@ def throw_away(folder: object, name: object, yes: object) -> dict:
     whole = _main_folder(folder)
     with one_at_a_time(whole):
         one = _copy(whole, name)
-        if not _remove(whole, one, with_its_work=True):
+        if _remove(whole, one, with_its_work=True) is not None:
             raise ValueError("The copy could not be removed: something on this computer is using its files. Close it, then try again.")
         return {"thrown_away": name}
 

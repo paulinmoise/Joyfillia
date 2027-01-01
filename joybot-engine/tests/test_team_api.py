@@ -1297,3 +1297,41 @@ def test_merge_what_is_done_still_goes_on_past_a_kept_copy_and_answers_as_before
     assert set(result) == {"merged", "clash", "notes"} and result["merged"] == [1, 2, 3] and result["clash"] is None
     [note] = result["notes"]
     assert note.startswith("Merged. The copy is kept")
+
+
+# ── what no save keeps is never lost with a worker's copy (brief 384) ─────────
+
+
+def test_save_merge_and_close_all_stops_at_a_copy_with_a_sub_project_and_names_it(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    inner = in_copy(cakes, 2) / "app"
+    inner.mkdir()
+    git(inner, "init", "-q")
+    (inner / "work.txt").write_text("the work\n", encoding="utf-8")
+
+    first = closing(client)["result"]
+
+    assert first["merged"] == [1, 2] and first["ready"] is False
+    assert first["stopped"] == ("Shema's work was merged, but its copy is still there, because app has a history of its own, "
+                                "and what is in it is not in the folder. Keep what you need, then throw the copy away in "
+                                "the Terminal tool.")
+    assert closing(client, None)["result"]["stopped"] == first["stopped"]
+    assert (inner / "work.txt").read_text(encoding="utf-8") == "the work\n"
+    assert team_of(client)["workers"][1]["kept_files"] == ["app/"]
+
+    assert client.post("/teams/1/throw-away", json={"position": 2, "yes": True}).status_code == 200
+    assert closing(client, None)["result"]["ready"] is True
+
+
+def test_a_start_that_fails_keeps_a_copy_that_holds_a_sub_project(client, home, cakes, monkeypatch):
+    def fail(*_args, **_more):
+        inner = in_copy(cakes, 1) / "app"
+        inner.mkdir()
+        git(inner, "init", "-q")
+        (inner / "work.txt").write_text("the work\n", encoding="utf-8")
+    monkeypatch.setattr(doors_board(), "create_team", fail)
+
+    refused = client.post("/teams", json=asked())
+
+    assert refused.status_code >= 400 and "mission-1-1" in refused.json()["detail"]
+    assert (in_copy(cakes, 1) / "app" / "work.txt").exists()

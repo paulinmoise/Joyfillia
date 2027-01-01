@@ -443,3 +443,32 @@ def test_the_bring_back_door_takes_only_what_the_list_gave(client, cakes, asked)
     refused = client.post("/folders/history/copies/bring-back", json={**ask, "id": asked})
     assert refused.status_code == 404 and refused.json()["detail"] == "There is no such copy to bring back."
     assert client.post("/folders/history/copies/bring-back", json={"workspace_id": 999, "id": asked}).status_code == 404
+
+
+# ── what no save keeps is never lost with a Session's copy (brief 384) ────────
+
+
+def a_sub_project(copy: str) -> Path:
+    place = Path(copy) / "app"
+    place.mkdir()
+    git(place, "init", "-q")
+    (place / "work.txt").write_text("the work\n", encoding="utf-8")
+    return place / "work.txt"
+
+
+def test_a_sessions_merge_keeps_a_copy_that_holds_a_sub_project(cakes, books):
+    one = made(cakes, books)
+    work = a_sub_project(one["path"])
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+
+    done = sessions.merge(str(cakes), one["name"], books=books)
+
+    assert done["merged"] is True and done["removed"] is False and "app has a history of its own" in done["note"]
+    assert work.read_text(encoding="utf-8") == "the work\n"
+
+
+def test_a_copy_with_only_a_sub_project_in_it_is_not_dropped_as_unused(cakes, books):
+    one = made(cakes, books)
+    work = a_sub_project(one["path"])
+    assert sessions.drop_unused(str(cakes), one["name"], books=books) == {"dropped": False}
+    assert work.exists()
