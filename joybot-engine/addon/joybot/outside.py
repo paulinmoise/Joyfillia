@@ -326,7 +326,7 @@ def _road(words: list[str]) -> Send | None:
     """A program of `send_roads.ROADS` that always sends (`telnet`, `nc`, an upload): to the host its row reads."""
     args = [word for before, word in pairwise(words) if not before.endswith(("<", ">"))]  # no arrow's file
     road = next((one for one in roads.ROADS.get(_program(words[0]), ()) if one.sends == roads.ALWAYS
-                 and (not one.form or program_words.has_switch(args, one.form, one.takes))), None)
+                 and (not one.form or program_words.has_switch(args, one.form, one.takes, one.value))), None)
     if road is None or any(re.match(road.unless, word) for word in args):
         return None
     hosts = [_host(found.group(1)) for word in args if (found := re.search(road.host, word))]

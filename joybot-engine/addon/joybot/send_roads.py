@@ -35,6 +35,7 @@ class Road(NamedTuple):
     address: int | None = None   # MADE: which plain word after the form is the address; None: every word
     takes: tuple[str, ...] = ()  # the switches with a value. MADE: the next word, which is not the address; ALWAYS:
     #                              stuck to a short one, so its letters are not the form (`-oindex.iso` is no `-i`)
+    value: str = ""              # ALWAYS: a pattern the value of its form must match; "": any, or none
     saved: tuple[str, ...] = ()  # MADE, no fixed address: the switches whose value only names where output is kept
 
 
@@ -45,7 +46,10 @@ ROADS: dict[str, tuple[Road, ...]] = {
     "socat": (Road(ALWAYS, host=SOCAT),),
     "openssl": (Road(ALWAYS, form=("s_client",), host=CONNECT, blind=True),),
     "bitsadmin": (Road(ALWAYS, form=("/upload", "-upload"), host=URL, blind=True),),
-    "start-bitstransfer": (Road(ALWAYS, form=("upload", "-transfertype:upload"), host=URL, blind=True),),
+    "start-bitstransfer": (  # the word alone; and any kind of transfer but a download, by its name or its number
+        Road(ALWAYS, form=("upload",), host=URL, blind=True),
+        Road(ALWAYS, form=("-transfertype", "-transfertyp", "-transferty", "-transfert"), host=URL, blind=True,
+             value=r"(?i)(?!(?:download|0)$)")),
     **dict.fromkeys(("awk", "gawk"), (Road(ALWAYS, host=INET, unless=r"(?s).*/inet[46]?/\w+/[^/\s]*/0/"),)),
     "aria2c": (Road(MADE, saved=("-d", "--dir", "-o", "--out", "-l", "--log")),
                Road(ALWAYS, form=("-i", "--input-file"), host=r"(?!)", blind=True,

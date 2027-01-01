@@ -48,10 +48,15 @@ def stuck(word: str, taking: Collection[str]) -> tuple[str, str | None]:
     return name, value if equals else None
 
 
-def has_switch(words: list[str], names: Collection[str], takes: Collection[str]) -> bool:
+def has_switch(words: list[str], names: Collection[str], takes: Collection[str], wanted: str = "") -> bool:
     """Whether one of `names` (small letters) stands among the words, in any case, alone or with its value stuck to
-    it. `takes`: the program's other switches with a value, which may hold any letter (`-oindex.iso` is no `-i`)."""
-    return any(stuck(word, {*names, *takes})[0].lower() in names for word in words)
+    it, also by PowerShell's `:`. `takes`: the program's other switches with a value, which may hold any letter
+    (`-oindex.iso` is no `-i`). `wanted`: a pattern its value, stuck or the next word, must match."""
+    for word, after in itertools.pairwise([*words, ""]):
+        name, value = stuck(re.sub(r"^(-\w+):", r"\1=", word), {*names, *takes})
+        if name.lower() in names and re.match(wanted, after if value is None else value):
+            return True
+    return False
 
 
 def setting(given: str, taking: Collection[str]) -> tuple[str, str]:
