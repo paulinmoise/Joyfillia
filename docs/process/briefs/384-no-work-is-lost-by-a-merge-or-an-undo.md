@@ -215,3 +215,11 @@ Today's problem: yes, each road is shut before anything is removed. The next cha
 - **Branch and commits:** `room/384-no-work-is-lost-by-a-merge-or-an-und-agnx`. Slice 1 `b911047051`, 4 `23ea7e7ebf`, 3 `0679ef06a6`, 6 `b263a065f0`, 7 `e2e939ce08` and `591be9951c`, 5 `6614108e92`, `79f634e20f` and `6230e2a1dd`. **Surprising:** nothing.
 
 ## Verification
+
+1 January 2027, the Boss.
+
+- Read, whole: the add-on's diff, the screen's, and what came with the join (the folder with its own history that stands where an older save had files). In scope. No new dependency, no key, no test loosened; the raised counts in `test_history_plants.py` are the new git calls, named.
+- The lock: removed without asking, by the four conditions, as ruled; the log line names the Workspace's folder only.
+- Joined on `joint-191` (`2745640a21c`) with 385, 386 and 388; no conflict left.
+- **Not run here:** every test, types, screens, the real app (the computer is held by the whole suite of 190).
+- The two failures in `test_system.py` are 385's, and go to brief 391. Waits for: review by another model (390).

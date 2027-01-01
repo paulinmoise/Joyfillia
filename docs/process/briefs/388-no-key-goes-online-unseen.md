@@ -65,7 +65,7 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
-**State: approved on 1 January 2027, with the Boss's eight conditions (see Report).** Written 1 January 2027 on `90d0e9d078` (`joint-191`). Picture beside JF-11: [the proposal](../daily/2027-01-01-388-proposal.png). "Seen" was run here (Linux, git 2.56, Python 3.14) in throwaway folders; no product code is written.
+**State: approved 1 January 2027, with eight conditions (below).** Written 1 January 2027 on `90d0e9d078` (`joint-191`). Picture beside JF-11: [the proposal](../daily/2027-01-01-388-proposal.png). "Seen" was run here (Linux, git 2.56, Python 3.14) in throwaway folders; no product code is written.
 
 **What I found**
 
@@ -121,6 +121,10 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 **To approve:** the new function in `secretscan.py`; the question and its words as drawn; the known-issues words in place of the card.
 
+### Conditions of the approval (the Boss, 1 January 2027)
+
+1. `origin/joint-191` merged in first (385 changed the same panel). 2. Everyday kinds (pictures, films, fonts, documents) with no key share without a question; packed things that stay unread are said. 3. `.env.example` and its kin, and `*.pub`, are not said for the name alone when read and clean. 4. After a push by id the folder stands as after a push by name. 5. The number told is the number that went. 6. "No key was found in the rest" only when the rest was read. 7. A long list must be opened before "Share anyway". 8. The yes's id is never logged and is dropped once used or old.
+
 ## Report
 
 - **Built:** "Share them" looks at every save the online copy lacks (each version of each file, file names, the saves' own text, a new branch's name). Nothing found: it shares, no question. Else nothing goes and it asks; "Share anyway" sends exactly the saves looked at, by id, once. Pictures of the real component: [built](../daily/2027-01-01-388-built.png).
@@ -145,3 +149,12 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 - **Branch and commit:** `room/388-no-key-goes-online-unseen-bydv`, code up to `d5d0a5271b`; the last slice `0b7749a451`, on `origin/joint-191`.
 
 ## Verification
+
+1 January 2027, the Boss.
+
+- Read, whole: the add-on's diff, the screen's code, the Report, the picture of the built question. In scope; no new dependency, no key, no test changed. What goes is asked of the online copy itself; the saves sent are the ones looked at, by id; the yes is used up by one press; no row can hold a key's value. The eight conditions are met.
+- Joined on `joint-191` (`09ac011d914`), no conflict.
+- Sent on, in the same brief: the false alarm on "desk-…" in `secretscan.py`.
+- **Not run here:** every test, types, screens, the real app (the computer is held by the whole suite of 190). Owed: my Windows run, a share to a real online copy on the walk.
+- Waits for: review by another model (392).
+- The last slice read and joined (`2745640a21c`). The old PDF test's made-up key ended in four noughts, so by the new rule it was a name; I gave it a fifth. What the test checks is the same.
