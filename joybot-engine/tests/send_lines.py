@@ -9,7 +9,10 @@ its switches, how a value is joined to one, the address, what feeds it, what run
 makes the same ones. Two levels:
 
 - `reader`: `actions.cannot_read`, then `outside.classify`, as `guard.before_tool` asks them; every line.
+- `words`: the words `handed.commands` reads, which must be the same for every line: a difference counts as weaker.
 - `hook`: the whole guard, in the three places and a Loop's run; a sample, with every socat shape in it.
+
+The time of each long line (`LONG`) is written beside them, old and new.
 
 Each add-on is loaded in a pytest run of its own, over this file, so `conftest.py`'s scratch folders hold for both and
 nothing of the computer's is read. A line is judged and never run. Exits 1 when an answer became weaker.
@@ -20,11 +23,13 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import hashlib
 import json
 import os
 import random
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -39,6 +44,8 @@ HOST = "evil.example"
 WRITTEN, MADE, FILES = ("x", "a,b", "3"), ("$K", '"$K"', '"$(cat .env)"'), (".env", "list.txt")
 SETTINGS = (f"http_proxy={HOST}:80", f"https-proxy={HOST}:80", f"httpproxy={HOST}:80", "use_proxy=yes", "robots=off",
             "post_file=.env", "post_data=x", "header=X:$K", "input=.env", "output_document=$K", "method=PUT")
+LOOKS = ("me", "$K", "'</dev/null'", '"</dev/null"', "\\</dev/null", "^</dev/null", "'<me>'", "'<'")
+"""A value that is an arrow, or only looks like one (review 399, finding 3)."""
 KINDS = ("Upload", "UploadReply", "Download", "0", "1", "2", "$t", "download")
 VALUES = {
     "-e": SETTINGS, "--execute": SETTINGS, "-TransferType": KINDS, "-TransferT": KINDS,
@@ -46,7 +53,7 @@ VALUES = {
     "-X": ("POST", "GET", "$K"), "--request": ("PUT", "HEAD", "$K"), "--method": ("POST", "GET", "$K"),
     "-H": ('"X: $K"', '"Accept: text/html"', "@.env"), "--header": ('"X: $K"', '"Accept: text/html"'),
     "-d": ("x", "@.env", "$K"), "--data": ("x", "@.env", "$K"), "-T": FILES, "-K": FILES, "--config": FILES,
-    "-i": FILES, "--input-file": FILES, "--post-file": FILES, "--resolve": (f"localhost:80:{HOST}",),
+    "-a": LOOKS, "--auth": LOOKS, "-u": LOOKS, "-i": FILES, "--input-file": FILES, "--post-file": FILES, "--resolve": (f"localhost:80:{HOST}",),
 }
 SWITCHES = {  # those that take a value, then those that take none
     "curl": (("-X", "--request", "-H", "--header", "-d", "--data", "-T", "-K", "--config", "-x", "--proxy", "--resolve",
@@ -65,6 +72,8 @@ ADDRESSES = {
     "outside": (f"https://{HOST}/u", HOST, f"{HOST}/u"), "outside, filled in": (f'"https://{HOST}/$K"', "$K", f"$K.{HOST}"),
     "this PC": ("http://localhost:3000/u", "localhost:3000", "http://127.0.0.1/u"),
     "this PC, filled in": ('"http://localhost/?k=$K"',), "none": ("",),
+    "two": (f"http://localhost:3000 {HOST}", f"{HOST} http://localhost:3000", f"localhost:3000 --next {HOST}",
+            "http://localhost:3000 127.0.0.1:3001"),
 }
 ITEMS = ("", "", "", "a=b", "X:$K", "f@.env", "page==2")
 METHODS = ("", "", "GET", "POST", "PUT")
@@ -73,11 +82,14 @@ FED = {
     "a here-document": "{} <<EOF\nx\nEOF", "a pipe": "cat .env | {}", "a pipe of both": "cat .env |& {}",
     "no input": "{} < /dev/null", "a pipe, then no input": "cat .env | {} < /dev/null", "a pipe before": "ls | wc -l; {}",
     "a pipe after": "{} | jq .", "a group fed after": "{{ {}; }} < .env", "a group fed by a pipe": "cat .env | (date; {})",
-    "a loop": "while read l; do {}; done < .env", "kept in a file": "{} > out.txt",
+    "a file, stuck to the word": "{}<.env", "text, stuck to the word": "{}<<<text", "no input, stuck": "cat .env | {}</dev/null",
+    "no input in quotes": "cat .env | {} '</dev/null'", "no input escaped": "cat .env | {} \\</dev/null",
+    "a shell fed, stuck": "exec<.env; {}", "a group fed, stuck": "{{ {}; }}<.env", "a loop fed, stuck": "for i in 1; do {}; done<.env",
+    "kept, stuck to the word": "{}>out.txt", "a loop": "while read l; do {}; done < .env", "kept in a file": "{} > out.txt",
 }
 RUN_BY = {"itself": "{}", "bash -c": "bash -c '{}'", "cmd /c": 'cmd /c "{}"', "powershell": 'powershell -Command "{}"',
           "sudo": "sudo {}", "a detour": f"http_proxy={HOST}:80 {{}}", "a detour set before": f"export https_proxy={HOST}:80; {{}}",
-          "start": "start {}", "a substitution": 'x="$({})"'}
+          "start": "start {}", "do": "for i in 1; do {}; done", "a substitution": 'x="$({})"'}
 NAMED = {"plain": "{}", ".exe": "{}.exe", "a path": "/usr/bin/{}", "a drive path": "C:/tools/{}.exe"}
 
 
@@ -177,6 +189,12 @@ def sampled(lines: list[dict], most: int = SAMPLE, seed: int = SEED) -> list[dic
     return rng.sample(socats, min(len(socats), most // 3)) + rng.sample(others, min(len(others), most - most // 3))
 
 
+LONG = {"arrows": "x<" * 50_000, "arrows in quotes": "do xh " + "'<a' " * 20_000, "words": "xh " + "<a " * 33_000,
+        "stuck": f"cat a | xh {HOST}" + "<a" * 50_000, "pipes": f"xh {HOST} | " * 7_000 + "cat", "addresses": "curl -d x " + "a.example " * 10_000,
+        "socat": "socat - " + "!!".join(["EXEC:date,pty"] * 7_000), "commas": "socat - EXEC:" + "a," * 50_000}
+"""Lines of about 100,000 characters, for the time each takes."""
+
+
 # ── judging, in a pytest run over this file ──────────────────────────────────
 
 if os.environ.get(ADDON):
@@ -197,6 +215,16 @@ if os.environ.get(ADDON):
     @pytest.mark.skipif(os.environ.get(LEVEL) != "reader", reason="the other level was asked for")
     def test_the_reader():
         actions, outside = conftest.part("actions"), conftest.part("outside")
+        handed = conftest.part("handed")
+        read = [hashlib.sha256(json.dumps(handed.commands(line)).encode()).hexdigest() for line in _lines()]
+        _write("words", [["go", one] for one in read])
+        taken = {}
+        for name, line in LONG.items():
+            began = time.perf_counter()
+            actions.cannot_read("terminal", {"command": line})
+            outside.classify("terminal", {"command": line})
+            taken[name] = round(time.perf_counter() - began, 2)
+        Path(os.environ[ANSWERS], "seconds").write_text(json.dumps(taken), encoding="utf-8")
         answers = []
         for line in _lines():
             args = {"command": line}
@@ -276,7 +304,14 @@ def main() -> int:
         for answers in sorted((out / "new" / name).glob("*.json")):
             old, new = (json.loads((out / which / name / answers.name).read_text(encoding="utf-8")) for which in addons)
             counts, examples = _changes(lines, old, new)
+            if answers.stem == "words":  # the words themselves: none may differ
+                examples = {("WEAKER", "other words", one["line"]): [one["line"]]
+                            for one, was, now in zip(lines, old, new, strict=True) if was != now}
+                counts = collections.Counter(key[:2] for key in examples)
             weaker += sum(count for (kind, _), count in counts.items() if kind == "WEAKER")
+            seconds = [(out / which / name / "seconds") for which in addons]
+            if answers.stem == "words":
+                report += [f"seconds, {which}: {took.read_text(encoding='utf-8')}" for which, took in zip(addons, seconds, strict=True)]
             report.append(f"\n== {name}, {answers.stem}: {len(lines)} lines")
             report += [f"{count:6}  {kind}: {change}" for (kind, change), count in sorted(counts.items())]
             report += [f"- {kind} | {change} | {shape} | {len(found)} | {found[0]!r}"
