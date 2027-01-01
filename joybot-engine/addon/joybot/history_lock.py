@@ -15,8 +15,8 @@ told counts as held:
 
 `history._run` is the one caller: a change it was asked for met the lock, and git refused before it changed anything. A
 look never comes here. Nothing in this file starts a program. Each removal leaves a line in the log: the name of the
-Workspace's folder, never its path, and how old the lock was. Of another program only one named git is asked anything; of its settings, only the three that name a
-history, and nothing of them is kept, logged or shown.
+Workspace's folder, never its path, and how old the lock was. Of another program only one named git is asked anything; of
+its settings, only the three that name a history, and nothing of them is kept, logged or shown.
 
 Not seen: a git inside Windows' own Linux. The locks beside the branches (`HEAD.lock`) are not looked at.
 """
