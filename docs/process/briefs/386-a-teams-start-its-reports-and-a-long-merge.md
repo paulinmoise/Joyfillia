@@ -107,4 +107,25 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
+- **Built** (`1be6bedd67`; all six slices as approved):
+  - **S4:** every part of a report (name, title, words, file names) is drawn once, in `reports.words`, by `shown.visible_lines`: now the one way, used by a worker's pane too. That pane (brief 363) did not have the fault. Arabic, Hebrew, Hindi, Persian and emoji stay as written.
+  - **S6:** the dialog says it ([picture](../daily/2027-01-01-386-a-folder-with-no-history.png)), the press makes the history and the first save, then the team. Without that sentence on screen the add-on refuses.
+  - **A failed first save** leaves nothing, for all three callers. The `.git` is taken back only if it holds the mark this call wrote and surely has no save; it is moved aside inside the folder, then removed. If the move fails, nothing is removed and the words say so.
+  - **Notes folder:** `ensure_history` itself now keeps it out for all three callers, "On a copy" too. It took a few lines; `notes.kept_out` is gone.
+  - **S5:** "Merge into the folder" goes through `long_acts`. Its state is given only to the Session the copy is bound to. A strip opened again takes up a merge that goes on.
+  - **N3:** one sentence: "Done. The changes are ready for you to save or merge."
+- **Keys and Share: nothing.** `history_online.share` (`:217-245`) pushes the saves as they are. No file is looked at for a key, and nothing is held or asked. So a `.env` in a first save goes online at the first "Share them". (The web page's own publish does check, `publish.py`.) Needs a ruling.
+- **Seen failing first:** on the base 52 of the new or changed add-on tests and 18 of the screens'. Ten rules broken on purpose: nine caught at once; the tenth (our own new history raises no card) had a weak test, now mended and caught.
+- **Run** (Linux, Python 3.14, Node 26.15.1):
+  - `test_team_api` 104 passed, 1 skipped. `test_history`, `test_team_reports`, `test_session_copies`, `test_team_report_doors`, `test_teams`, `test_long_acts`: 238 passed.
+  - `test_history_plants` 1,418 passed, 20 xfailed; its count of git calls is unchanged. `test_shown`, `test_task_work`, `test_notes`, `test_import_cycles`, `test_folder`: 1,291 passed, 19 skipped.
+  - All our screens: 213 files, 2,705 passed. `typecheck` exit 0. eslint on the changed files: no error. `ruff check joybot-engine`: All checks passed. The engine diff prints nothing.
+- **Existing tests changed, beyond the four you approved,** each for the same old fault: `CopyChip.test.tsx:93` and `team/api.test.ts:47` (held the 30 s wait), `copies.test.ts` (read the merge's end from the press), `test_notes.py:533` (the caller named the notes folder).
+- **Files beyond your two lists:** `folder.py` (`kept_out_of_history`), `notes.py` (one function out), `team/merging.ts` (one `export`).
+- **The standard:** owners `shown.py`, `history.py`, `teams.py`, `long_acts.py`. Rules 2, 7, 8, 13, 16, 20, 29, 30 kept. Rule 4 broken: `history.py` grew by 51 lines (1,993), since I was to stay in `ensure_history`. Rule 28: `VERSION` is yours to raise.
+- **The two questions:** today's four faults are solved in tests. The next change is easier: a new part of a report is a line in one table, and a third long press has its way ready.
+- **Not done, not seen:** Windows, the real app, a real team or Agent, the whole add-on suite, the build. Only Windows can show a `.git` with read-only files or one in use; only the real app a merge of minutes.
+- **Left open:** git's own `init` runs a moment before our mark is written, so a history another program makes in that moment would be taken for ours; it is then removed only if it has no save. "Throw it away" and Save and share's "Start keeping its history" still wait only 30 s.
+- **Joining:** tried against the branches as pushed now: 384 and the joint branch give no conflict; 385 gives one, the import lines at the top of `history.py` (keep both).
+
 ## Verification
