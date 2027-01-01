@@ -400,7 +400,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 384 | [No work is lost by a merge, a throw-away or an Undo all](briefs/384-no-work-is-lost-by-a-merge-or-an-undo.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_49nx65agnx | approach approved 1 January, building |
 | 385 | [A save can always be brought back, and what Undo all took away](briefs/385-a-save-can-always-be-brought-back.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_bdtnj7rfgb | approach approved 1 January, building |
 | 386 | [A team starts in any folder, its reports hide nothing, a long merge is waited for](briefs/386-a-teams-start-its-reports-and-a-long-merge.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_pq26cq674j | approach approved 1 January, building |
-| 387 | [The last small faults of stage 4](briefs/387-the-last-words-of-stage-4.md) | Sonnet 5.6, high | cloud (why: no Windows needed; the computer is held by the whole suite) | thr_gm8t7cxajv | building since 1 January |
+| 387 | [The last small faults of stage 4](briefs/387-the-last-words-of-stage-4.md) | Sonnet 5.6, high | cloud (why: no Windows needed; the computer is held by the whole suite) | thr_gm8t7cxajv | reported 1 January; read and joined by the orchestrator; waits for the run on Windows and the real app; thread archived |
 
 ## Scheduled jobs
 
