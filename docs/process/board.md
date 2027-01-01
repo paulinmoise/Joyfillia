@@ -395,8 +395,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 379 | [An answer does not show the lines Joyfillia reads](briefs/379-an-answer-does-not-show-the-lines-joyfillia-reads.md) | Opus 5.6, medium | cloud (why: screens only; the computer is held by the whole suite) | thr_y2xd2e8bc3 | reported 1 January; read and joined by the orchestrator; waits for the run on Windows and the real app; thread archived |
 | 380 | [A schedule's skill is checked when it is used](briefs/380-a-schedules-skill-is-checked-when-used.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the same) | thr_cmq6ia7gqh | reported 1 January; read, joined, its last road shut by the orchestrator; review 381: merge; waits for the whole run on Windows; thread archived |
 | 381 | [The third look at the mends of 378, and the review of 380](briefs/381-third-look-at-the-mends-and-review-of-380.md) | Sonnet 5.6, high | cloud (why: it reads and runs Linux tests; the computer is held by the whole suite on Windows; a different model from the builder's) | thr_v26arscj3t | reported 1 January: nothing blocks; four should-fix, mended by the orchestrator on the joined copy; Report on `main`; thread archived |
-| 382 | [The closing review of stage 3](briefs/382-closing-review-of-stage-3.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | T382 | building since 1 January |
-| 383 | [The second reading of stage 4](briefs/383-stage-4-second-reading.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | T383 | building since 1 January |
+| 382 | [The closing review of stage 3](briefs/382-closing-review-of-stage-3.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_3cdqpmk25c | building since 1 January |
+| 383 | [The second reading of stage 4](briefs/383-stage-4-second-reading.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_qyirp7mbjh | building since 1 January |
 
 ## Scheduled jobs
 
