@@ -42,6 +42,7 @@ from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .skill_record import MAX_FILE, MAX_FILES, ChangedSkill, as_recorded, skill_digest
 from .skill_record import digest_of as _digest_of
 from .store import BrainStore
+from .teams import HISTORY_STAYS
 
 log = logging.getLogger(__name__)
 
@@ -145,9 +146,33 @@ class AskFirst(Exception):
     """This would take away something the Owner has: asked again with his yes, it does. `seen`: the hash of a skill
     that was changed since the Library wrote it, which the yes must bring back; None when none was."""
 
+    asks: str | None = None
+    """What the yes is about, where it is not the replacing of a design pack."""
+
     def __init__(self, question: str, seen: str | None = None) -> None:
         super().__init__(question)
         self.seen = seen
+
+
+class NoHistory(AskFirst):
+    """The item brings a skill and the folder keeps no history yet. What is read is for a caller that cannot ask; the
+    screens have their own question, which says what is saved."""
+
+    asks = "history"
+
+    def __init__(self) -> None:
+        super().__init__("This folder has no history yet. Add this from the Library, which says first that Joyfillia "
+                         "starts one and saves what is in the folder.")
+
+
+_THERE_ALREADY = 'There is already a skill called "{name}" in this folder. It was left as it is.'
+_DID_NOT_WORK = "That didn't work. Try again."
+
+
+def _another_there(base: Path, name: str, files: dict[str, bytes], recorded: dict[str, tuple[str, str]]) -> bool:
+    """Whether a skill of that name is in the folder already that is another one, or one the Library wrote."""
+    where = base.joinpath(*SKILLS, name)
+    return os.path.lexists(where) and (name in recorded or not as_recorded(where, _digest_of(files), skill_digest(where)))
 
 
 def _is_link(path: Path) -> bool:
@@ -452,6 +477,8 @@ class Added:
     left: str | None = None
     """Where what is left of the replaced pack's skill is, when it could not be deleted whole."""
     already: bool = False
+    history: bool = False
+    """Whether the folder's history was started for it, with a first save."""
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -532,12 +559,18 @@ class Library:
         except (ValueError, LookupError):
             base = None
         marked = self._marked(workspace_id)
-        history = base is not None and (base / ".git").exists()
         return library_state.states(
             marked, {name: owner for name, (owner, _) in recorded.items()},
             self._reading(workspace_id, base, recorded) if base is not None else None, self.shelf.items, tuple(members),
-            history=history, around=base is not None and library_state.inside_a_larger_history(base),
+            history=library_state.why_no_history(base) if base is not None else None,
             gone_prompts=self._gone_prompts(workspace_id, marked), skills_at=SKILLS)
+
+    def why_no_history(self, workspace_id: int) -> str | None:
+        """Why that Workspace's folder keeps no history (`library_state`); None when it does, or is not there."""
+        try:
+            return library_state.why_no_history(self._folder(workspace_id))
+        except (ValueError, LookupError):
+            return None
 
     def changed_skills(self) -> list[ChangedSkill]:
         """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
@@ -615,30 +648,68 @@ class Library:
 
     # ── adding ──
 
-    def add(self, workspace_id: int, item_id: str, *, replace: bool | str = False) -> Added:
+    def add(self, workspace_id: int, item_id: str, *, replace: bool | str = False,
+            first_save: Callable[[], bool] | None = None) -> Added:
         """Add an item to a Workspace's folder. Refused in words (ValueError) before anything is written
         when it cannot be added whole; `AskFirst` for a second design pack, until `replace`: True, or the hash the
-        question showed (`AskFirst.seen`) when the first pack's skill was changed."""
+        question showed (`AskFirst.seen`) when the first pack's skill was changed.
+
+        An item that brings a skill needs a folder that keeps a history, for the engine looks for skills only there.
+        Where one can be started, `NoHistory` until `first_save`, which the caller hands in only with the person's yes:
+        it starts one with a first save and says whether it did (brief 400)."""
         item = self.item(item_id)
         base = self._folder(workspace_id)
         if item.id in self.added(workspace_id):
             return Added(item.id, already=True)
         result = Added(item.id)
-        old_pack = None
-        if item.kind == "design-pack":
-            others = self._store.read(
-                "SELECT item_id FROM library_added WHERE workspace_id = ? AND kind = 'design-pack' AND item_id != ?",
-                (workspace_id, item.id),
-            )
-            if others:
-                old_pack = others[0][0]
-                old_name = self.shelf.items[old_pack].name if old_pack in self.shelf.items else old_pack
-                changed = self.states(workspace_id)[old_pack]["seen"]
-                if not replace or (changed is not None and replace != changed):
-                    raise AskFirst(
-                        f'This Workspace already has the design pack "{old_name}". Adding "{item.name}" replaces it.'
-                        + (" Its skill was changed after it was added, and the changes go too." if changed else ""),
-                        changed)
+        old = self._pack_to_replace(workspace_id, item, replace)
+        prompts = self._prompts_to_save(workspace_id, item)
+        skills = self._skills_it_brings(workspace_id, item)
+        recorded = self._skills(workspace_id)
+        # A skill of another pack makes place first, so what stands in its way is known only then.
+        lands = [old is not None or not _another_there(base, name, files, recorded) for name, files, _ in skills]
+        if any(lands) and library_state.why_no_history(base) == "no-history":
+            for (name, _, owner), free in zip(skills, lands, strict=True):
+                if owner == item.id and not free:
+                    raise ValueError(_THERE_ALREADY.format(name=name))
+            if first_save is None:
+                raise NoHistory
+            try:
+                result.history = bool(first_save())
+            except ValueError as refused:
+                raise ValueError(f"{refused} Nothing was added.") from None
+        try:
+            return self._put(workspace_id, base, item, skills, prompts, old, replace, result)
+        except Exception as failed:
+            if not result.history:
+                raise
+            if isinstance(failed, AskFirst):
+                raise AskFirst(f"{failed} {HISTORY_STAYS}", failed.seen) from None
+            if isinstance(failed, ValueError):
+                raise ValueError(f"{failed} {HISTORY_STAYS}") from None
+            # The system's own words name paths: only the kind is kept.
+            log.warning("Library: an item could not be added after the first save: %s", type(failed).__name__)
+            raise ValueError(f"{_DID_NOT_WORK} {HISTORY_STAYS}") from None
+
+    def _pack_to_replace(self, workspace_id: int, item: Item, replace: bool | str) -> tuple[str, str] | None:
+        """The id and name of the design pack this one takes the place of; asked about until the person's yes."""
+        others = self._store.read(
+            "SELECT item_id FROM library_added WHERE workspace_id = ? AND kind = 'design-pack' AND item_id != ?",
+            (workspace_id, item.id),
+        ) if item.kind == DESIGN_PACK else []
+        if not others:
+            return None
+        old = others[0][0]
+        name = self.shelf.items[old].name if old in self.shelf.items else old
+        changed = self.states(workspace_id)[old]["seen"]
+        if not replace or (changed is not None and replace != changed):
+            raise AskFirst(
+                f'This Workspace already has the design pack "{name}". Adding "{item.name}" replaces it.'
+                + (" Its skill was changed after it was added, and the changes go too." if changed else ""), changed)
+        return old, name
+
+    def _prompts_to_save(self, workspace_id: int, item: Item) -> list[tuple[str, str]]:
+        """The item's prompts that are not saved yet. Refused when they do not all fit."""
         now = Prompts(self._store).prompts(workspace_id)
         saved, kept = {(prompt.name, prompt.words) for prompt in now}, len(now)
         # Added again because a prompt of it was deleted: one still there under another name is not saved twice.
@@ -650,43 +721,44 @@ class Library:
                 f"This Workspace already has {kept} saved prompts and keeps at most {MAX_PROMPTS}. "
                 "Delete some to add this."
             )
-        recorded = self._skills(workspace_id)
-        # The skills it writes: (skill folder, its files as path in the skill folder to bytes, skill item).
+        return prompts
+
+    def _skills_it_brings(self, workspace_id: int, item: Item) -> list[tuple[str, dict[str, bytes], str]]:
+        """The skills it writes: (skill folder, its files as path in the skill folder to bytes, skill item)."""
         skills: list[tuple[str, dict[str, bytes], str]] = []
         if item.kind == "skill":
             skills.append((item.id, {p: item.source(p).read_bytes() for p in item.adds}, item.id))
-        if item.kind == "design-pack":
-            files: dict[str, bytes] = {}
-            for path in item.adds:
-                if _pack_skill(path):
-                    files["/".join(path.split("/")[3:])] = item.source(path).read_bytes()
+        if item.kind == DESIGN_PACK:
+            files = {"/".join(p.split("/")[3:]): item.source(p).read_bytes() for p in item.adds if _pack_skill(p)}
             skills.append((_pack_skill(next(p for p in item.adds if _pack_skill(p))), files, item.id))
         also = [self.shelf.items[s] for s in item.skills if s not in self.added(workspace_id)]
-        for skill in also:
-            skills.append((skill.id, {p: skill.source(p).read_bytes() for p in skill.adds}, skill.id))
-        if old_pack is not None:
-            result.left = self._take_skill(workspace_id, base, old_pack, replace if isinstance(replace, str) else None)
-            self._forget(workspace_id, old_pack)
-            self._take_files(workspace_id, base, old_pack, result)
-            result.replaced = old_pack
-            recorded = self._skills(workspace_id)
+        return skills + [(skill.id, {p: skill.source(p).read_bytes() for p in skill.adds}, skill.id) for skill in also]
+
+    def _put(self, workspace_id: int, base: Path, item: Item, skills: list[tuple[str, dict[str, bytes], str]],
+             prompts: list[tuple[str, str]], old: tuple[str, str] | None, replace: bool | str, result: Added) -> Added:
+        """Write the item into the folder and record it; `old`: the design pack that makes place first."""
+        if old is not None:
+            result.left = self._take_skill(workspace_id, base, old[0], replace if isinstance(replace, str) else None)
+            self._forget(workspace_id, old[0])
+            self._take_files(workspace_id, base, old[0], result)
+            result.replaced = old[0]
+        recorded = self._skills(workspace_id)
         # The hash recorded for each skill: of the bytes checked here, before they land (`_record`).
         hashes: dict[str, str] = {}
         wrote: list[str] = []
         for name, files, owner in skills:
-            where = base.joinpath(*SKILLS, name)
-            if os.path.lexists(where):
-                if name in recorded or not as_recorded(where, _digest_of(files), skill_digest(where)):
+            if os.path.lexists(base.joinpath(*SKILLS, name)):
+                if _another_there(base, name, files, recorded):
                     if owner == item.id:
-                        taken = f'The design pack "{old_name}" was taken out. ' if result.replaced is not None else ""
-                        raise ValueError(f'{taken}There is already a skill called "{name}" in this folder. It was left as it is.')
+                        taken = f'The design pack "{old[1]}" was taken out. ' if old is not None else ""
+                        raise ValueError(taken + _THERE_ALREADY.format(name=name))
                     result.skipped.append(f".agents/skills/{name}")
                     continue
             elif not self._write_skill(base, name, files):
                 if owner == item.id:
-                    if result.replaced is not None:
+                    if old is not None:
                         raise ValueError(
-                            f'The design pack "{old_name}" was taken out, but "{item.name}" could not be added: '
+                            f'The design pack "{old[1]}" was taken out, but "{item.name}" could not be added: '
                             "the skills folder of this folder is not a plain folder."
                         )
                     raise ValueError("The skills folder of this folder is not a plain folder. Nothing was added.")
