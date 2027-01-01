@@ -402,6 +402,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 386 | [A team starts in any folder, its reports hide nothing, a long merge is waited for](briefs/386-a-teams-start-its-reports-and-a-long-merge.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_pq26cq674j | reported 1 January; read and joined on `joint-191`; waits for its review by another model; thread archived |
 | 387 | [The last small faults of stage 4](briefs/387-the-last-words-of-stage-4.md) | Sonnet 5.6, high | cloud (why: no Windows needed; the computer is held by the whole suite) | thr_gm8t7cxajv | reported 1 January; read and joined by the orchestrator; waits for the run on Windows and the real app; thread archived |
 | 388 | [No key goes online unseen with "Share them"](briefs/388-no-key-goes-online-unseen.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_s8s2ynbydv | approach first, since 1 January |
+| 389 | [Review of 385 and 386](briefs/389-review-of-385-and-386.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_gv27gn9xqc | reviewing, 1 January |
 
 ## Scheduled jobs
 
