@@ -1153,6 +1153,63 @@ def test_the_history_doors_refuse_what_is_not_a_workspaces_folder_or_not_ours(cl
     assert client.post("/folders/history/saves", json={"workspace_id": made["id"], "most": "all"}).status_code == 422
 
 
+def test_an_older_save_and_what_undo_all_took_away_come_back_through_their_doors(client, tmp_path, own_git_settings):
+    cakes = tmp_path / "Kigali Cakes"
+    cakes.mkdir()
+    (cakes / "notes.md").write_text("June", encoding="utf-8")
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+
+    def post(door: str, **more):
+        return client.post(f"/folders/history/{door}", json={**ask, **more})
+
+    assert post("undone").json() == {"seen": None, "undone": []}
+    post("start")
+    (cakes / "notes.md").write_text("July", encoding="utf-8")
+    post("save", line="July")
+    newest, oldest = [one["id"] for one in post("saves").json()["saves"]]
+
+    look = post("look-back", save=oldest).json()
+    assert look == {"files": 1, "own": [], "seen": newest}
+    assert post("back-to", save=oldest).status_code == 422  # nobody was asked
+    assert post("back-to", save=oldest, seen=newest).json() == {"back_to": oldest}
+    assert (cakes / "notes.md").read_text(encoding="utf-8") == "June"
+    assert post("look-back", save=oldest).json()["detail"].startswith("Save or undo what changed first")
+
+    kept = post("undo-all").json()["kept"]
+    listed = post("undone").json()
+    assert [(one["kept"], one["files"], one["again"]) for one in listed["undone"]] == [(kept, 1, 0)] and listed["seen"] == newest
+    assert post("bring-back", kept=kept, seen=oldest).status_code == 422
+    assert post("bring-back", kept=kept, seen=listed["seen"]).json() == {"brought_back": kept}
+    again = post("undo-all").json()["kept"]
+    assert post("let-go", kept=again).status_code == 422
+    assert post("let-go", kept=again, yes="true").status_code == 422
+    assert post("let-go", kept=again, yes=True).json() == {"let_go": again}
+    assert post("undone").json()["undone"] == []
+    assert (cakes / "notes.md").read_text(encoding="utf-8") == "July"
+
+
+def test_the_doors_that_go_back_refuse_what_is_not_this_folders_and_wait_for_each_other(client, bakery, tmp_path, own_git_settings):
+    for door in ["look-back", "back-to", "undone", "let-go"]:
+        assert client.post(f"/folders/history/{door}", json={"workspace_id": 999}).status_code == 404
+        assert client.post(f"/folders/history/{door}", json={"workspace_id": bakery.id}).status_code == 422
+
+    cakes = tmp_path / "Kigali Cakes"
+    cakes.mkdir()
+    made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    ask = {"workspace_id": made["id"]}
+    client.post("/folders/history/start", json=ask)
+    for wrong in ["--output=x", "HEAD", "0" * 40, None, 7]:
+        assert client.post("/folders/history/look-back", json={**ask, "save": wrong}).status_code == 404
+        assert client.post("/folders/history/back-to", json={**ask, "save": wrong, "seen": wrong}).status_code == 404
+        assert client.post("/folders/history/let-go", json={**ask, "kept": wrong, "yes": True}).status_code == 404
+
+    with part("history_copies").one_at_a_time(str(cakes)):  # another window's press, or a merge, goes on
+        for door in ["back-to", "bring-back", "let-go"]:
+            answer = client.post(f"/folders/history/{door}", json={**ask, "save": "0" * 40, "kept": "0" * 40, "yes": True})
+            assert answer.status_code == 422 and "already changing this folder" in answer.json()["detail"]
+
+
 # ── AI accounts: the Owner's own plans ───────────────────────────────────────
 
 KEY_MODEL = {"provider": "openrouter", "default": "z-ai/glm-5.3-flash"}
