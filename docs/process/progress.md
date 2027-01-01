@@ -4,20 +4,21 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-**State on 1 January 2027, morning.** `main` is at `VERSION` 189, pushed; no code was merged today but 361. The orchestrator is thr_agmm6262a3. [The board](board.md) has every job; [the day's page](daily/2027-01-01.md) is the Owner's.
+**State on 1 January 2027, 09:30.** `main` is at `VERSION` 189, pushed; no code was merged today but 361. The orchestrator is thr_agmm6262a3. [The board](board.md) has every job; [the day's page](daily/2027-01-01.md) is the Owner's.
 
-- **Everything built today stands joined, not merged,** on `origin/joint-2027-01-01` (checkout `D:\VIBE CODING\jf-verify`): 356, 360, 362 to 365, 367 to 372, with the mends of reviews 366 and 373 to 377, as one `VERSION` 190. A second checkout, `D:\VIBE CODING\jf-join` (made by the orchestrator, to be removed), is where joins are tried while a run holds the first.
-- **Running on this computer:** the whole add-on suite over it, file by file: `D:\jf-r5\kit\whole.ps1 -Tag W1`, results in `D:\jf-r5\kit\wholeW1\summary.txt`, ending `END`. Started again it skips what is done. Our own screens passed (210 files); types and lint pass.
-- **In the cloud:** 378 (the second look at four mends), 379 (an answer does not show Joyfillia's own lines), 380 (a schedule's skill; approach first).
-- **Then:** what failed under load again alone; the platform and Approval window tests; probes at the hook for 356 and 367; the walk on the real app against `D:\jf-r5` (the lists are in the Reports of 362 to 372); the merge to `main` as `VERSION` 190 with its pin; the result in [what is built](../engineering/what-is-built.md).
+- **Everything built today stands joined, not merged,** on `origin/joint-2027-01-01`: 356, 360, 362 to 365, 367 to 372, 379, 380, with the mends of reviews 366, 373 to 378 and 381, as one `VERSION` 190. Checkouts: `D:\VIBE CODING\jf-verify` (the running suite; do not touch it until it ends) and `D:\VIBE CODING\jf-join` (made by the orchestrator, to be removed), where joins are made.
+- **Passed on this computer on that code:** types, lint (0 errors), our screens (2,686), the platform tests but the engine app's known ones, the engine diff, the guard's Windows forms at the hook.
+- **Running:** the whole add-on suite, `D:\jf-r5\kit\whole.ps1 -Tag W3`, results in `D:\jf-r5\kit\wholeW3\summary.txt`, ending `END`. Started again it skips what is done.
+- **Then, for the merge as `VERSION` 190:** what failed alone again; the walk on the real app against `D:\jf-r5` (`D:\jf-r5\kit\walk190.md`); the record lines that reviews 382 and 383 list; the result in [what is built](../engineering/what-is-built.md).
+- **In the cloud, for `VERSION` 191, off the joined copy:** 384 (a merge and an Undo all lose no work), 385 (a save can be brought back), 386 (a team's start, its reports), each approach first; 387 (stage 4's last small faults). 384 to 386 each need a review by another model.
 - **Waiting for the Owner (none blocks):** the GitHub bill and lock (340's ten hosted runs); a sentence for a search of the whole home folder; the five `reflect` proposals of 17 December; rulings to overturn if he wishes.
 - **Trap of the day:** ten tests of 365 passed on Linux and failed on Windows for a real fault (the engine's line ends): a cloud branch is not checked until its tests ran here.
 
 ## Next
 
 1. 357 (five sends; thr_arq73wwbng waits) once 356 is merged and no suite runs; its review; merge.
-2. Stage 4's close: the entries in known issues ("Seven kept tests", "What step 2 closes"), the threat model's rows on Workspaces, what is built, the roadmap, the features.
-3. Stage 3's close: the proof workflow on two models of the Owner's plan (job 8), the closing review by a model that built none of it (job 10).
+2. Stage 4's close (383: close once 387 is in): the entries in known issues ("Seven kept tests", "What step 2 closes"), the threat model's rows on Workspaces, what is built, the roadmap, the features.
+3. Stage 3's close: the closing review is done (382: block); 384 to 386 answer it; then the proof workflow on two models of the Owner's plan (job 8).
 4. Small briefs named in known issues of 1 January: merge nobody's copy; a folder's history started when a skill is added (a ruling first); a copy of a folder trusts the Library's skills; Allow held until long words were scrolled; the health test that fails by chance; the shared pre-commit hook.
 
 ## Done
