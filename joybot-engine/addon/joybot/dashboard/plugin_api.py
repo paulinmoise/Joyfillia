@@ -883,9 +883,10 @@ def get_the_latest(payload: dict = Body(...)) -> dict:
 def share_the_saves(payload: dict = Body(...)) -> dict:
     """Send the saves only on this computer to the folder's online copy: the current branch only.
     Only the Owner's own press reaches this door; an Agent that shares from its terminal asks first
-    on the Approvals screen."""
+    on the Approvals screen. What may hold a key is asked about first (`ask`) and nothing is sent; `yes`
+    is the id of that question."""
     with _store() as store, _refusals():
-        return _part("history_online").share(_folder_of(store, payload.get("workspace_id")))
+        return _part("history_online").share(_folder_of(store, payload.get("workspace_id")), payload.get("yes"))
 
 
 # ── Ask for a review (stage 5, phase 14) ──

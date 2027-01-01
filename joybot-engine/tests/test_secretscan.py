@@ -1577,3 +1577,48 @@ def test_a_file_that_cannot_be_opened_is_not_read(tmp_path):
     about = os.lstat(gone)
     gone.unlink()
     assert scan._read(str(gone), about, scan.MOST_BYTES) is None
+
+
+# ── check_files: the same search on bytes held in memory, nothing packed or written (brief 388) ──
+
+
+def _seen_by(findings) -> set[tuple[str, str, int, str]]:
+    return {(found.path, found.inside, found.line, found.kind) for found in findings}
+
+
+def test_check_files_finds_what_pack_finds_in_every_form_a_file_has(tmp_path):
+    files = {
+        "plain.js": f"one\ntwo = '{a_key()}'\n".encode(),
+        "wide.txt": f"first\n{a_key()}\n".encode("utf-16"),
+        "letter.docx": a_zip({"word/document.xml": f"<t>{a_key()}</t>"}),
+        "page.pdf": a_pdf(f"BT ({a_key()}) Tj ET".encode()),
+        "inner.zip": a_zip({".env": "A=1\n"}),
+        ".env": b"A=1\n",
+        "locked.rar": b"Rar!\x1a\x07\x01\x00" + b"\0" * 33,
+        "clean.md": b"Sponge 10\n",
+    }
+    for name, data in files.items():
+        write(tmp_path, name, data)
+    found = _seen_by(scan.check_files(files.items()))
+    assert found == _seen_by(scan.pack(tmp_path).findings)
+    assert {path for path, *_ in found} == set(files) - {"clean.md"}
+
+
+def test_check_files_gives_no_value_back_and_writes_and_logs_nothing(tmp_path, monkeypatch, caplog):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    key = a_key()
+    with caplog.at_level(logging.DEBUG):
+        found = scan.check_files([(f"notes/{key}.md", key.encode()), ("a.zip", a_zip({f"{key}.txt": key}))])
+    said = repr(found) + json.dumps([one.as_dict() for one in found])
+    assert found and key not in said and key not in caplog.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_check_files_with_no_time_left_says_so(monkeypatch):
+    assert "too-slow" in {one.kind for one in scan.check_files([("a.md", b"x")], seconds=-1)}
+
+
+def test_check_files_says_when_there_are_more_findings_than_it_lists(monkeypatch):
+    monkeypatch.setattr(scan, "MOST_FINDINGS", 3)
+    assert "many" in {one.kind for one in scan.check_files([("a.md", "\n".join(a_key() for _ in range(9)).encode())])}

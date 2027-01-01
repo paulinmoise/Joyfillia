@@ -3,7 +3,7 @@ import { createContext, type FormEvent, useContext, useRef, useState } from 'rea
 import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
-import { historyApi, NoAnswer, onlyHere } from '../history'
+import { historyApi, NoAnswer, onlyHere, type ShareAsk } from '../history'
 import { t } from '../i18n'
 import { SectionLabel } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
@@ -14,6 +14,7 @@ import { Copies } from './Copies'
 import { type Press, TextButton } from './press'
 import { Saved } from './Saved'
 import { useSaveLine } from './saveLine'
+import { ShareQuestion } from './ShareQuestion'
 import { Undone } from './Undone'
 
 const text = t.shell.panel.files.saves
@@ -40,7 +41,7 @@ type Doing = 'getLatest' | 'other' | 'save' | 'share'
  * save, a save with a line, Undo all, what it took away (`Undone`), the copies, and the saves (`Saved`).
  * Each change is a `ChangeRow`; the line of the save is an Agent's proposal until the Owner types (`useSaveLine`).
  * When the folder has an online copy, "Get the latest" and "Share them" (only the Owner's own press
- * shares; an Agent's share waits on the Approvals screen).
+ * shares; an Agent's share waits on the Approvals screen). What may hold a key is asked about first (`ShareQuestion`).
  */
 export function SaveAndShare({ onBack, workspace }: { onBack: () => void; workspace: Workspace }) {
   const changes = useQuery({
@@ -85,6 +86,8 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
   const [doing, setDoing] = useState<Doing | null>(null)
   const [failed, setFailed] = useState<null | string>(null)
   const [asking, setAsking] = useState(false)
+  // Why the last Share sent nothing, in the Workspace it was pressed in.
+  const [question, setQuestion] = useState<null | { ask: ShareAsk; workspaceId: number }>(null)
 
   const changed = changes.data?.changes ?? []
   const listed = saves.data?.saves ?? []
@@ -160,11 +163,15 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       }
     }, 'getLatest', text.noAnswer)
 
-  const share = () =>
+  const share = (yes?: string) => {
+    setQuestion(null)
     void act(async () => {
-      await historyApi.share(workspace.id)
+      const { ask } = await (yes === undefined ? historyApi.share(workspace.id) : historyApi.share(workspace.id, yes))
+
       await readAgain()
+      setQuestion(ask ? { ask, workspaceId: workspace.id } : null)
     }, 'share', text.noAnswer)
+  }
 
   // Opens the page in the Owner's browser; the address is the add-on's, and only https is ever opened.
   const reviewPage = review.data?.address?.startsWith('https://') ? review.data.address : null
@@ -199,7 +206,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
         {text.back}
       </Button>
       {hasOnline && foot.count > 0 && (
-        <Button disabled={busy} onClick={share}>
+        <Button disabled={busy} onClick={() => share()}>
           {doing === 'share' ? text.sharing : text.share}
         </Button>
       )}
@@ -304,6 +311,10 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
         <div className="flex shrink-0 items-center gap-2 border-t border-ink/8 py-2.5 pr-2.5 pl-5">{footParts}</div>
       )}
       {getLatestButton && places.heading && createPortal(getLatestButton, places.heading)}
+
+      {question?.workspaceId === workspace.id && (
+        <ShareQuestion ask={question.ask} key={question.ask.id} onNo={() => setQuestion(null)} onYes={() => share(question.ask.id)} />
+      )}
 
       {asking && (
         <Dialog onClose={() => setAsking(false)} title={text.undoTitle}>
