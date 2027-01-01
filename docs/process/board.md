@@ -403,9 +403,11 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 387 | [The last small faults of stage 4](briefs/387-the-last-words-of-stage-4.md) | Sonnet 5.6, high | cloud (why: no Windows needed; the computer is held by the whole suite) | thr_gm8t7cxajv | reported 1 January; read and joined by the orchestrator; waits for the run on Windows and the real app; thread archived |
 | 388 | [No key goes online unseen with "Share them"](briefs/388-no-key-goes-online-unseen.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_s8s2ynbydv | reported 1 January; read and joined on `joint-191`, the key check's false alarm too; under review by another model (392); thread archived |
 | 389 | [Review of 385 and 386](briefs/389-review-of-385-and-386.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_gv27gn9xqc | reported 1 January: **merge with should-fix**, and only with 384; its six points are brief 391; thread archived |
-| 390 | [Review of 384](briefs/390-review-of-384.md) | Sonnet 5.6, high | cloud (why: it only reads) | thr_s9wxhrz847 | reviewing, 1 January |
+| 390 | [Review of 384](briefs/390-review-of-384.md) | Sonnet 5.6, high | cloud (why: it only reads) | thr_s9wxhrz847 | reported 1 January: **block**, two faults (brief 393); thread archived |
 | 391 | [What review 389 found](briefs/391-what-review-389-found.md) | Opus 5.6, high | cloud (why: no Windows needed to build) | thr_6airpfutem | reported 1 January; read and joined on `joint-191`; its review with what 390 and 392 find; thread archived |
-| 392 | [Review of 388](briefs/392-review-of-388.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_t6dhniz2qe | reviewing, 1 January |
+| 392 | [Review of 388](briefs/392-review-of-388.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_t6dhniz2qe | reported 1 January: **merge with should-fix**, one a hole (brief 394); thread archived |
+| 393 | [What review 390 found](briefs/393-what-review-390-found.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | THR393 | building, 1 January |
+| 394 | [What review 392 found](briefs/394-what-review-392-found.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | THR394 | building, 1 January |
 
 ## Scheduled jobs
 
