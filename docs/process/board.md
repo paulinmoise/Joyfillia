@@ -412,6 +412,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 396 | [Review of the mends after 395](briefs/396-review-of-the-mends-of-395.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the walk of 190 and then the whole suite) | thr_y7636uwexk | reported 1 January: **merge**, five notes; two mended by the orchestrator, the rest to known issues; thread archived |
 | 397 | [The preview stays white, its buttons run off the edge, a second report raises a false error](briefs/397-the-preview-and-a-second-report.md) | Opus 5.6, medium | local, own worktree (the real app) | thr_gtp9mni6tm | 2 January: writes its approach by reading; runs nothing while the whole suite holds the computer |
 | 398 | [Who said it stands before a Memory's words](briefs/398-who-said-it-stands-before-a-memorys-words.md) | Sonnet 5.6, high | local, own worktree | thr_epfq7dig5y | 2 January: writes its tests and its change; runs them when the computer is free |
+| 399 | [Review of 357 and of the small mends after 396](briefs/399-review-of-357.md) | Sonnet 5.6, high | local, own worktree (Windows paths, Git's bash) | | briefed 2 January; starts when 357 has run its tests |
 
 ## Scheduled jobs
 

@@ -1,6 +1,6 @@
 # Stage 4, the Brain as notes and the Library: the plan
 
-Status: **written on 23 November 2026 (brief 035), not started.** It follows [the design](stage-4-design.md) and stands on [the ground](../engineering/stage-4-ground.md). Stage 4 is tier 3 as a whole: it writes files into the Owner's folders, changes the guard and the hold on a folder, deletes Memories in the night, and makes instructions trusted by Agents.
+Status: **built, 23 November 2026 to 1 January 2027.** Its closing reviews (358, 359, 383) are answered by briefs 367 to 372 and 387, in `VERSION` 190; what is left to see on the real app stands in [what is built](../engineering/what-is-built.md), stage 4. Written on 23 November 2026 (brief 035). It follows [the design](stage-4-design.md) and stands on [the ground](../engineering/stage-4-ground.md). Stage 4 is tier 3 as a whole: it writes files into the Owner's folders, changes the guard and the hold on a folder, deletes Memories in the night, and makes instructions trusted by Agents.
 
 ## How every phase is worked
 
