@@ -390,7 +390,7 @@ def _two_byte_reading(data: bytes, encoding: str, offset: int) -> tuple[bytes, s
 class _Run:
     """One pack's findings, what has been unpacked so far, what waits to be searched, and its deadline."""
 
-    def __init__(self, vault_match: VaultMatch | None):
+    def __init__(self, vault_match: VaultMatch | None, seconds: float | None = None):
         self.vault_match = vault_match
         self.findings: list[Finding] = []
         self.ids: set[str] = set()
@@ -398,7 +398,7 @@ class _Run:
         self.opened = 0
         self.pictures = 0
         self.members = 0
-        self.deadline = time.monotonic() + MOST_SECONDS
+        self.deadline = time.monotonic() + (MOST_SECONDS if seconds is None else seconds)
         self.waiting: list[tuple[str, str, bytes]] = []
         self.waiting_bytes = 0
 
@@ -545,6 +545,15 @@ class _Run:
         return shown_name
 
     # --- One file, and what is inside it --------------------------------------------------------
+
+    def files(self, files: Iterable[tuple[str, bytes]]) -> None:
+        """Every file by its name and its bytes: the one search `pack` and `check_files` share."""
+        for name, data in files:
+            shown = self.name(name)
+            if _env_file(name):
+                self.add(shown, "", 0, "env-file")
+            self.check(shown, data)
+        self.flush()
 
     def check(self, path: str, data: bytes) -> None:
         """One file of the pack: searched, opened where a key lands by accident, and refused when it
@@ -1451,12 +1460,7 @@ def pack(
 
         # The check reads the packed bytes back: what it checks is what is sent.
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for member in archive.infolist():
-                shown = run.name(member.filename)
-                if _env_file(member.filename):
-                    run.add(shown, "", 0, "env-file")
-                run.check(shown, archive.read(member))
-        run.flush()
+            run.files((member.filename, archive.read(member)) for member in archive.infolist())
     except _TooSlow:
         run.findings.append(Finding("", "", 0, "too-slow", False, "too-slow"))
 
@@ -1664,4 +1668,21 @@ def check_text(name: str, text: str, vault_match: VaultMatch | None = None) -> t
         return (*run.findings, Finding(name, "", 0, "too-slow", False, "too-slow"))
     if run.many:
         return (*run.findings, Finding(name, "", 0, "many", False, "many"))
+    return tuple(run.findings)
+
+
+def check_files(
+    files: Iterable[tuple[str, bytes]], *, vault_match: VaultMatch | None = None, seconds: float | None = None,
+) -> tuple[Finding, ...]:
+    """The findings in files held in memory, each by a name and its bytes, by the same search as `pack`: nothing is
+    written or packed, and nothing is logged. For the saves that are about to go online (`share_look.py`). A check
+    that has not finished within `seconds` (MOST_SECONDS when not given) says so in one more finding, and so does
+    one with more findings than are listed: then not every file was looked at."""
+    run = _Run(vault_match, seconds)
+    try:
+        run.files(files)
+    except _TooSlow:
+        return (*run.findings, Finding("", "", 0, "too-slow", False, "too-slow"))
+    if run.many:
+        return (*run.findings, Finding("", "", 0, "many", False, "many"))
     return tuple(run.findings)

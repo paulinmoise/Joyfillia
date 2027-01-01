@@ -138,6 +138,28 @@ describe('when a door fails', () => {
   const bridge = (inner: string) => new Error(`Error invoking remote method 'hermes:api': Error: ${inner}`)
   const TOO_LONG = 'The online copy took too long to answer. Nothing more was done; try again.'
 
+  it('gives the question of a Share with the id its yes goes back with', async () => {
+    const row = {
+      what: 'file', kind: 'key', sentence: 'Looks like a key.', path: 'a.md', folder: '', inside: '', line: 2, places: 1,
+      save: { line: 'June', at: '2027-01-01T10:00:00Z' }, later: 0, gone: false, files: 0
+    }
+
+    const ask = { id: 'q1', saves: 2, found: [row], unseen: [], rest: true }
+
+    call.mockResolvedValueOnce({ shared: 0, ask })
+    expect(await historyApi.share(4, 'q0')).toEqual({ shared: 0, ask })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/online/share', { method: 'POST', body: { workspace_id: 4, yes: 'q0' }, timeoutMs: 180_000 })
+  })
+
+  it('never takes a question it cannot read for a Share that went, nor leaves a row of it out', async () => {
+    const good = { id: 'q1', saves: 2, found: [], unseen: [], rest: true }
+
+    for (const ask of [null, 'x', {}, { ...good, id: '' }, { ...good, found: undefined }, { ...good, found: [{}] }, { ...good, unseen: [null] }, { ...good, rest: 'yes' }]) {
+      call.mockResolvedValueOnce({ shared: 0, ask })
+      await expect(historyApi.share(4)).rejects.toBeInstanceOf(NoAnswer)
+    }
+  })
+
   it("gives the add-on's own sentence, and only that, when it refused", async () => {
     call.mockRejectedValueOnce(bridge(`422: {"detail":"${TOO_LONG}"}`))
 

@@ -224,6 +224,39 @@ export const shell = {
         gettingLatest: 'Getting the latest…',
         share: 'Share them',
         sharing: 'Sharing…',
+        /** The question before something that may hold a key goes online (brief 388). Each finding's own sentence is the
+         *  add-on's (`share_look.py`, `secretscan.py`), shown as it comes; these are the words around it. */
+        shareAsk: {
+          title: 'Look at these before they go online',
+          titleUnseen: 'Joyfillia could not look at everything',
+          lead: 'Nothing was sent. Anyone who can open the online copy can read what is in it, also in older saves.',
+          leadRest: 'Nothing was sent. No key was found in the rest.',
+          leadNothingSent: 'Nothing was sent.',
+          notAll: 'There was not enough time to look at all of these saves. What was not looked at may hold keys too.',
+          mayHoldFiles: (count: number) => (count === 1 ? '1 file may hold keys or passwords' : `${count.toLocaleString('en')} files may hold keys or passwords`),
+          mayHoldThings: (count: number) => (count === 1 ? '1 thing may hold keys or passwords' : `${count.toLocaleString('en')} things may hold keys or passwords`),
+          notLookedAt: (count: number) => (count === 1 ? '1 file was not looked at' : `${count.toLocaleString('en')} files were not looked at`),
+          inside: (file: string, inside: string) => `${file} (${inside})`,
+          line: (line: number, more: number) => `, line ${line}${more > 0 ? ` and ${more} more ${more === 1 ? 'place' : 'places'}` : ''}`,
+          unnamed: (folder: string) => `A file whose name is not shown${folder ? `, in ${folder}` : ''}`,
+          names: (count: number, folder: string) => `${count === 1 ? 'A file’s name' : `${count.toLocaleString('en')} files’ names`}${folder ? `, in ${folder}` : ''}`,
+          files: (count: number, more: boolean) => `${count.toLocaleString('en')}${more ? ' more' : ''} ${count === 1 ? 'file' : 'files'}`,
+          saveLine: 'What a save says it is about',
+          branch: 'The name of this line of work',
+          /** In which save it is: by its line, or by its time when the line is not shown. */
+          where: (save: { line: string; at: string }, later: number, now: Date) => {
+            const at = new Date(save.at)
+            const day = at.toLocaleDateString([], { day: 'numeric', month: 'short', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+            const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+            return `In the save ${save.line ? `“${save.line}”` : `of ${day}, ${time}`}${later > 0 ? ` and ${later} later ${later === 1 ? 'save' : 'saves'}` : ''}.`
+          },
+          gone: 'It is no longer in the folder, but the save still holds it.',
+          more: (count: number) => `and ${count.toLocaleString('en')} more`,
+          advice: 'Taking a key out of a file now does not take it out of these saves. If you share a real key, make a new one where you got it and stop the old one.',
+          yes: 'Share anyway',
+          no: 'Do not share'
+        },
         askForReview: 'Ask for a review',
         noAnswer: 'The online copy did not answer. Your saves are still on this computer. Try again in a moment.',
         clash: (paths: readonly string[]) => `This computer and the online copy changed the same lines, so nothing was brought in: ${paths.join(', ')}.`

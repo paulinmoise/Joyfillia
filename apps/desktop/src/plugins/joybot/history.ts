@@ -69,6 +69,35 @@ export interface LookBack {
   seen: string
 }
 
+/** One thing said before a Share (`share_look.Row`): a file, a file's name, a save's line, the branch, or files only counted. */
+export interface SaidRow {
+  what: 'branch' | 'file' | 'files' | 'line' | 'name'
+  kind: string
+  /** The add-on's own sentence for this kind. */
+  sentence: string
+  /** The file, already drawn for the screen; '' when its name may hold a key. `folder` then says where, if that can be said. */
+  path: string
+  folder: string
+  inside: string
+  line: number
+  places: number
+  /** The oldest save that puts it there; its `line` is '' when that may hold a key. */
+  save: null | { line: string; at: string }
+  later: number
+  gone: boolean
+  files: number
+}
+
+/** Why a Share sent nothing: what may hold a key, and what was not looked at. `id` goes back with the person's yes. */
+export interface ShareAsk {
+  id: string
+  saves: number
+  found: SaidRow[]
+  unseen: SaidRow[]
+  /** Everything else was read to its end. */
+  rest: boolean
+}
+
 /** No answer came from a door: the bridge gave up or broke. Its message is never shown; the screen says it in its own words. */
 export class NoAnswer extends Error {
   constructor(cause: unknown) {
@@ -107,6 +136,37 @@ function undoneOf(value: unknown): null | UndoneFiles {
   const { again, at, files, kept } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
 
   return typeof kept === 'string' && kept && typeof at === 'string' && isCount(files) && isCount(again) ? { kept, at, files, again } : null
+}
+
+const ROW_KINDS: readonly unknown[] = ['branch', 'file', 'files', 'line', 'name'] satisfies SaidRow['what'][]
+
+function saidRow(value: unknown): value is SaidRow {
+  const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const save = row.save as null | Record<string, unknown> | undefined
+
+  return (
+    ROW_KINDS.includes(row.what) &&
+    typeof row.sentence === 'string' &&
+    row.sentence !== '' &&
+    ['kind', 'path', 'folder', 'inside'].every(key => typeof row[key] === 'string') &&
+    ['line', 'places', 'later', 'files'].every(key => isCount(row[key])) &&
+    typeof row.gone === 'boolean' &&
+    (save === null || (typeof save === 'object' && typeof save.line === 'string' && typeof save.at === 'string'))
+  )
+}
+
+/** The question of a Share, whole. One that cannot be read whole is no answer: a row left out would be a key not said. */
+function askOf(value: unknown): ShareAsk {
+  const { found, id, rest, saves, unseen } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+
+  if (
+    typeof id !== 'string' || !id || !isCount(saves) || typeof rest !== 'boolean' ||
+    !Array.isArray(found) || !Array.isArray(unseen) || !found.every(saidRow) || !unseen.every(saidRow)
+  ) {
+    throw new NoAnswer('The question was not of the shape known.')
+  }
+
+  return { id, saves, found, unseen, rest }
 }
 
 export const historyApi = {
@@ -202,9 +262,16 @@ export const historyApi = {
     return post('online/review-address', { workspace_id: workspaceId })
   },
 
-  /** Send the saves only on this computer to the online copy. Only the Owner's own press calls this. */
-  share(workspaceId: number): Promise<{ shared: number }> {
-    return post('online/share', { workspace_id: workspaceId }, LONG_WAIT_MS)
+  /** Send the saves only on this computer to the online copy. Only the Owner's own press calls this. With `ask`, nothing
+   *  was sent: something may hold a key. `yes`: the id of that question, when the person said yes to it. */
+  async share(workspaceId: number, yes?: string): Promise<{ shared: number; ask?: ShareAsk }> {
+    const { ask, shared } = await post<{ shared: number; ask?: unknown }>(
+      'online/share',
+      yes === undefined ? { workspace_id: workspaceId } : { workspace_id: workspaceId, yes },
+      LONG_WAIT_MS
+    )
+
+    return ask === undefined ? { shared } : { shared, ask: askOf(ask) }
   }
 }
 

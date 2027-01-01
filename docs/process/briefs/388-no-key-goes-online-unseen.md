@@ -65,6 +65,78 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
+**State: approved on 1 January 2027, with the Boss's eight conditions (see Report).** Written 1 January 2027 on `90d0e9d078` (`joint-191`). Picture beside JF-11: [the proposal](../daily/2027-01-01-388-proposal.png). "Seen" was run here (Linux, git 2.56, Python 3.14) in throwaway folders; no product code is written.
+
+**What I found**
+
+- **Today's count can miss a save that goes (seen).** `share` counts what is not on any remote this computer remembers (`--not --remotes`). A mark left by another remote, or written by an Agent, hides a save: it said 2 where the online copy lacked 3. So the look asks the online copy itself what it has, at the address the push goes to (`pushurl` first).
+- **Other ways a save hides from a walk (seen):** a replaced save shows other files than the ones sent (the walk turns replacing off); a false line of parents (`info/grafts`) hides older saves (the online copy turned that push down here, but that is its choice, not ours). For that one the parents are read from the saves themselves, and a save that is neither looked at nor online stops the press in words.
+- **Pushing by id works (seen).** The save looked at went, a newer one made meanwhile did not.
+
+**How it works.** One door, one press. `share(folder, yes=None)`:
+
+1. Takes the tip's id, asks the online copy what it has, and lists what is missing there.
+2. Looks at each missing save's own text (line, maker), the branch's name, every file name, and each version of each file once. A merge gives the files that are in neither side, so a copy's saves are covered.
+3. Nothing found, everything looked at: pushes `<that id>:refs/heads/<branch>`, never the branch by its name. No question.
+4. Otherwise sends nothing and answers with the question and a random id, held in memory for 10 minutes.
+5. "Share anyway" sends that id back. It counts once, for the same folder, address, branch and tip. Anything else, a later save included, is looked at anew and asks again.
+
+**Files**
+
+- `share_look.py` (new, about 250 lines): what goes, what is said, which yes counts. The deciding is pure; git is handed in.
+- `history_online.py`: `share` only; the ask and the push through `_run` and `_reach`, which takes a time limit.
+- `secretscan.py`, **one public function, please approve:** `check_files(files, seconds)`, the same search and opening `pack` does, on bytes in memory. No rule changes. Without it the versions must be written to a folder for `pack` (spreads the key), a private name read (standard, rule 3), or archives and documents left unopened (`check_text`).
+- Key-like names: `history.holds_secrets`, the one list, called and not edited. On this project's 25,144 files it names 12. Its cost: `.env.example` and `id_rsa.pub` are said too.
+- `plugin_api.py` (the door takes `yes`), `history.ts`, `SaveAndShare.tsx`, `ShareQuestion.tsx` (new), words in `i18n/en/shell.ts`, tests.
+
+**What is never repeated.** The key check gives a kind and a line, no value. A file name or save line that itself holds a key is not shown: "A file's name, in notes", "the save of 1 Jan, 11:42". Names pass `shown.visible`. Nothing goes to the disk, the store or a log.
+
+**Not looked at, and said:** over 25 MB, a kind the key check cannot read, a file missing on this computer, out of time. Names and lines come first, then the smallest files, so what runs out is the largest.
+
+**What it costs (measured here; Windows not measured)**
+
+- 200 saves of 5,000 files, 9,975 versions, 37 MB: **3.7 s**, of which the key check 3.0 s. 3,000 saves, 30,490 versions, 114 MB: 10.7 s and about 260 MB of memory with everything read at once; the build reads in parts of at most 25 MB.
+- This project's own last 209 saves, pictures among them, 13 MB: 8.5 s (1.6 MB a second). 11 findings, so a code project will be asked now and then.
+- The press: asking at most 30 s, looking at most 30 s, the push what is left of 150 s (120 at most), 20 s to end it: 170 s, inside `LONG_WAIT_MS` (180 s). So no `long_acts.py`. Nothing is added to the 4-second reading.
+
+**Slices, each with its test seen failing first**
+
+1. `check_files`: the same findings as `pack` for text, two-byte text, a document, an archive; a time limit; no value in the answer.
+2. What goes: a key in an older version only; in a merged copy; in the merge itself; behind another remote's mark; behind a replaced save; behind a false parent; 3,000 saves.
+3. What is said: `.env` and `id_rsa` with nothing readable in them; a key in an ordinary file, a save's line, a file's name, the branch's name; a binary with a key; too large, unreadable, out of time.
+4. `share` and the door: nothing sent without a yes; a yes used twice, for another finding, after a later save, for another folder, or made up does not serve; a save made between the look and the push stays here, proved by ids; the key is in no answer, log, error or new file.
+5. The question on screen: "Do not share" is the solid button and takes the focus; Escape sends nothing; a second question replaces the first.
+
+**An Agent's own push: not small, so for known issues.** Its card is made from the command's words before it runs; the push runs later, can name any branch, tag or address, and cannot be held to the ids looked at. Words: "An Agent's own push raises a card that does not say whether the saves hold a key. The Owner sees the command, not the files. Owner: `outside.py`. Revisit: when an Agent shares through a tool of Joyfillia's, which can call `share_look`."
+
+**Risks**
+
+- One more call to the online copy for each press that has something to send.
+- A key hidden on purpose still passes: the key check's own written limit. Values in the Vault are not matched here, as in publish (known issues, "Not wired yet").
+- An online copy that changes between the look and the push: the push is never forced, so it is refused as today.
+
+**Base tests here:** `test_history`, `test_long_acts` 75 passed; `test_secretscan` 361 passed, 2 skipped; `test_history_online` 130 passed, 2 skipped, **1 failed before any change**: `…finding_6_a_push_the_online_copy_declines…` writes a hook without the run permission Linux needs. I leave it as it is. Screen tests not run: they need Node 26, which I set up for slice 5.
+
+**Two questions.** Today's problem: yes, no key goes online unsaid. The next change: easier, since "what would go online" gets one owner that an Agent's share can call later.
+
+**To approve:** the new function in `secretscan.py`; the question and its words as drawn; the known-issues words in place of the card.
+
 ## Report
+
+- **Built:** "Share them" looks at every save the online copy lacks (each version of each file, file names, the saves' own text, a new branch's name). Nothing found: it shares, no question. Else nothing goes and it asks; "Share anyway" sends exactly the saves looked at, by id, once. Pictures of the real component: [built](../daily/2027-01-01-388-built.png).
+- **Commands run** (Linux, Python 3.14, git 2.56): `test_share_look` 64 passed (new); `test_secretscan` 365 passed, 2 skipped; `test_publish` 86 passed after slice 1; `test_history_online` 130 passed, 2 skipped, 1 failed (also before my change: the hook without run permission); `test_history_plants` 1607 passed, 23 xfailed; `test_history` passed before the last commit, which does not touch what it tests; `test_import_cycles`, `test_long_acts`, `test_history_back` pass. Screens: `shell/` and `history.test.ts` 454 passed. `ruff`: all checks passed. Types: exit 0, its four parts run one by one (together they ran out of memory here). eslint: 0 errors, 1 warning. Engine diff: nothing.
+- **Seen failing first:** 53 of the first 62 look tests fail on the old Share; each of the 9 that guard "no question" or "as before" fails when its rule is broken. I wrote the look before I ran them; the runs on the old Share came after.
+- **Looked at, no question by kind alone:** png, jpg, webp, gif, svg, pdf, docx, xlsx, woff2, mp3, mp4, zip, sqlite, and mov, webm, avi, ogg, flac, wav, ttf, woff, ico. Opened: zip, docx, xlsx, pdf, png. Bytes searched only: the rest. **Said as not looked at:** rar, 7z, a locked zip, docx or pdf, old Office files (.doc, .xls), programs, unknown kinds, over 25 MB, a file not whole here, out of time.
+- **Its limits, in silence:** a PDF whose words are in a font's own codes (as a browser prints them) counts as looked at, though those words are not read; a rar or 7z inside a zip is searched, not opened.
+- **Cost:** 200 saves of 5,000 files 4.8 s, 3,000 saves 17.2 s, 75 MB of memory. Windows not measured. The folder is held during the look, so a merge pressed meanwhile is told to wait.
+- **How often it asks:** this project's last 174 saves gave 11 findings, most in tests and the key check's own code. `sk-` inside a word ("desk-", "task-", "risk-", then 20 letters and a digit) reads as a key: the fault is `secretscan.py`'s, not changed. Names already online are not asked about again.
+- **`shared` keeps its old meaning** (what this computer counted): two existing tests hold it and no screen says it. The question carries the true number, `saves`.
+- **Files:** `share_look.py` (new, 510 lines), `history_online.py`, `secretscan.py` (`check_files`, one search with `pack`), `plugin_api.py`, `history.ts`, `SaveAndShare.tsx`, `ShareQuestion.tsx` (new), `shell.ts`, tests.
+- **The standard:** owners: `share_look.py` what goes and which yes counts, `secretscan.py` what looks like a key. Rules touched: 1 to 5, 7, 8, 13, 16, 19, 20, 29, 30, 32. `history_online.py` reads private names of `history.py` as before (debt 6), and a few tests patch a clock or a limit (debt 15). `VERSION` not raised (yours). Today's problem: solved. The next change: easier, an Agent's share can call the same look.
+- **Known issues, words 1:** "The panel's count of saves only on this computer can be too low: it counts by what this computer remembers of every online copy. Share asks the online copy itself. Owner: `history.py`, `_saves`. Revisit: when the count is next touched."
+- **Known issues, words 2:** "An Agent's own push raises a card that does not say whether the saves hold a key. The Owner sees the command, not the files. Owner: `outside.py`. Revisit: when an Agent shares through a tool of Joyfillia's, which can call `share_look`."
+- **Known issues, words 3:** "Share does not match values kept in the Vault, and does not say that a PDF's words in a font's own codes were not read. Owner: `share_look.py`. Revisit: with 'Not wired yet'."
+- **Not done:** not seen in the real app, on Windows, or against a real online service.
+- **Branch and commit:** `room/388-no-key-goes-online-unseen-bydv`, code up to `d5d0a5271b`.
 
 ## Verification
