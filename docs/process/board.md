@@ -410,6 +410,8 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 394 | [What review 392 found](briefs/394-what-review-392-found.md) | Opus 5.6, high | cloud (why: no Windows needed to build; the computer is held by the whole suite) | thr_r3i8i7bqt2 | reported 1 January; read and joined on `joint-191`; Windows, the review (395) and the real app owed; thread archived |
 | 395 | [Review of 391, 393 and 394](briefs/395-review-of-391-393-394.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the whole suite) | thr_dkcwqywv7f | reported 1 January: **merge with should-fix**, two narrow points mended by the orchestrator; the mends wait for their run and a second reader; thread archived |
 | 396 | [Review of the mends after 395](briefs/396-review-of-the-mends-of-395.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the walk of 190 and then the whole suite) | thr_y7636uwexk | reported 1 January: **merge**, five notes; two mended by the orchestrator, the rest to known issues; thread archived |
+| 397 | [The preview stays white, its buttons run off the edge, a second report raises a false error](briefs/397-the-preview-and-a-second-report.md) | Opus 5.6, medium | local, own worktree (the real app) | | briefed 1 January; starts when 191 is merged and the computer is free |
+| 398 | [Who said it stands before a Memory's words](briefs/398-who-said-it-stands-before-a-memorys-words.md) | Sonnet 5.6, high | local, own worktree | | briefed 1 January; the same |
 
 ## Scheduled jobs
 
