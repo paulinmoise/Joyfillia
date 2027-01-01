@@ -611,6 +611,7 @@ def link(folder, name: str, leads: str) -> None:
 
 
 def test_a_save_that_holds_a_link_out_of_the_folder_is_refused_and_one_inside_comes_back(kept, tmp_path):
+    git(kept, "config", "core.symlinks", "true")  # Git for Windows' own is false: a link then comes back as a plain file
     (tmp_path / "theirs").mkdir()
     for name, leads in (("out", str(tmp_path / "theirs")), ("up", "../theirs")):
         link(kept, name, leads)

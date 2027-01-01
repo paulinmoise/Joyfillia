@@ -411,7 +411,7 @@ def test_a_pointers_folder_nobody_may_read_counts_as_holding_something(kept):
 
 def test_a_save_says_what_stands_in_the_place_of_a_pointer(kept):
     with_a_pointer(kept)
-    shutil.rmtree(kept / "app")
+    part("system").remove_tree(kept / "app")  # git's files are read-only on Windows
     write(kept / "app", "the work\n")
     assert history.changes(str(kept)) == {"history": True, "changes": [], "in_its_place": ["app"]}
     with pytest.raises(ValueError, match="app is not in your saves: they have a folder with a history of its own there"):

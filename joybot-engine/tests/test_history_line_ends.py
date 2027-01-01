@@ -181,6 +181,10 @@ def test_what_was_kept_stays_kept_when_rules_came_while_it_was_written(tmp_path,
     rules.parent.mkdir(exist_ok=True)
 
     looks = []
+    # A file written in the same moment as git's list is read again by git, which then refuses by itself: also safe, but
+    # not what is asked here.
+    for name in everything(folder):
+        os.utime(folder / name, (time.time() - 60,) * 2)
 
     def and_then_rules(*args):
         last_look(*args)

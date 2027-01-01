@@ -71,6 +71,15 @@ def beside(place: Path) -> list[str]:
 # ── nobody holds it ───────────────────────────────────────────────────────────
 
 
+def end_hard(running: subprocess.Popen) -> None:
+    """With everything it started: on Windows `git` may be a starter that the real git outlives."""
+    if os.name == "nt":
+        part("system").end_tree(running)
+    else:
+        os.killpg(running.pid, signal.SIGKILL)
+    running.wait()
+
+
 def ended_in_the_middle(folder: Path, *command: str) -> Path:
     """A real git, ended hard while it has the lock: it waits for a file of its own that never ends."""
     place = folder / ".git" / "index.lock"
@@ -84,11 +93,7 @@ def ended_in_the_middle(folder: Path, *command: str) -> Path:
     while not place.exists():
         assert time.monotonic() < until and running.poll() is None, "git never took the lock"
         time.sleep(0.02)
-    if os.name == "nt":
-        running.kill()
-    else:
-        os.killpg(running.pid, signal.SIGKILL)
-    running.wait()
+    end_hard(running)
     slow.unlink()
     assert place.exists()
     return place
@@ -235,12 +240,13 @@ def editing(kept, tmp_path):
     running = []
 
     def start(words: list[str], cwd: Path, **more: str) -> Path:
+        message = kept / ".git" / "COMMIT_EDITMSG"
+        message.unlink(missing_ok=True)  # the first save's own: git writes a new one after the lock is written and closed
         running.append(subprocess.Popen(
             ["git", "-c", "user.name=F", "-c", "user.email=f@f.example", *words, "commit", "-a"], cwd=cwd,
             env={**os.environ, "GIT_EDITOR": f"'{editor.as_posix()}'", **more}, start_new_session=True,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         until = time.monotonic() + 15
-        message = kept / ".git" / "COMMIT_EDITMSG"
         while not (message.exists() and (kept / ".git" / "index.lock").exists()):
             assert time.monotonic() < until and running[-1].poll() is None, "the editor never opened"
             time.sleep(0.02)
@@ -248,9 +254,7 @@ def editing(kept, tmp_path):
 
     def end() -> None:
         while running:
-            one = running.pop()
-            one.kill() if os.name == "nt" else os.killpg(one.pid, signal.SIGKILL)
-            one.wait()
+            end_hard(running.pop())
 
     start.end = end
     yield start

@@ -236,7 +236,9 @@ def test_thousands_of_saves_are_looked_at(kept, bare):
         text = f"line {n}\n" if n != 1500 else f"{key}\n"
         lines.append(f"commit refs/heads/{name}\ncommitter A <a@b> {at + n} +0000\ndata {len(str(n))}\n{n}\n"
                      f"M 100644 inline f{n % 50}.md\ndata {len(text)}\n{text}\n")
-    git(kept, "fast-import", "--quiet", "--force", feed="".join(lines))
+    # As bytes: text would be given the line ends of Windows, and git counts every byte.
+    subprocess.run(["git", "-C", str(kept), "fast-import", "--quiet", "--force"], input="".join(lines).encode(),
+                   capture_output=True, timeout=60, check=True)
     git(kept, "reset", "-q", "--hard")
     (row,) = asked(kept)["found"]
     assert (row["path"], row["save"]["line"]) == ("f0.md", "1500")

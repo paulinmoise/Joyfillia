@@ -1538,8 +1538,8 @@ def test_merge_what_is_done_stops_at_a_copy_that_holds_saves_not_its_own_and_nam
     (cakes / "notes.md").unlink()
     over_to_the_persons_branch(cakes, position)
     name = {1: "Frank", 2: "Shema"}[position]
-    said = (f"{name}'s copy left the line of saves it began on, and 1 of the saves it would bring in was not made in it, so nothing "
-            "was merged. Ask its Agent to put its work back where the copy began, then merge again; or throw the copy away.")
+    said = (f"{name}'s copy left the line of saves it began on, and 1 of the saves it would bring in was not made in it, so it is "
+            "not merged. Ask its Agent to put its work back where the copy began, then merge again; or throw the copy away.")
 
     end = merged(client)
 

@@ -45,6 +45,7 @@ from . import copies_size as _size
 from . import copies_found as _found
 from . import history as _history
 from . import merge_writes as _writes
+from . import system
 from .copies_found import _NAME, BRANCH, COPIES, _admin, _copies_folder, _listed, _same
 from .history import _changes, _has_a_save, _identity, _kept, _refuse_unsafe_settings, _run, _text
 from .history_holds import Held
@@ -426,7 +427,7 @@ def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> Held | No
     if os.path.lexists(aside) or not _writes._move(where, aside, tries=1):
         return Held(in_use=True)
     try:
-        shutil.rmtree(aside)
+        system.remove_tree(aside)  # git keeps its saves read-only, which Windows deletes only when told to
     except OSError:
         if _writes._move(aside, where) and not with_its_work:
             _run(where, "read-tree", "--reset", "-u", "HEAD", slow=True, check=False)  # what was deleted, back
