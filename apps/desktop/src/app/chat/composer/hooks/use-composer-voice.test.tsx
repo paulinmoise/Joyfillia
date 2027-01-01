@@ -7,6 +7,9 @@ import { useComposerVoice } from './use-composer-voice'
 const mocks = vi.hoisted(() => ({
   clearDraft: vi.fn(),
   conversationSubmits: [] as Array<(text: string) => Promise<void>>,
+  messages: [] as unknown[],
+  turnReply: null as null | (() => null | { text: string }),
+  autoReply: null as null | (() => null | { text: string }),
   onSubmit: vi.fn(async () => true),
   resetBrowseState: vi.fn(),
   triggerHaptic: vi.fn()
@@ -87,17 +90,26 @@ vi.mock('../focus', () => ({
 }))
 
 vi.mock('../scope', () => ({
-  useComposerScope: () => ({ $messages: { get: () => [] } }),
+  useComposerScope: () => ({ $messages: { get: () => mocks.messages } }),
   useComposerSurfaceId: () => null
 }))
 
 vi.mock('./use-auto-speak-replies', () => ({
-  useAutoSpeakReplies: vi.fn()
+  useAutoSpeakReplies: ({ pendingReply }: { pendingReply: () => null | { text: string } }) => {
+    mocks.autoReply = pendingReply
+  }
 }))
 
 vi.mock('./use-voice-conversation', () => ({
-  useVoiceConversation: ({ onSubmit }: { onSubmit: (text: string) => Promise<void> }) => {
+  useVoiceConversation: ({
+    onSubmit,
+    pendingResponse
+  }: {
+    onSubmit: (text: string) => Promise<void>
+    pendingResponse: () => null | { text: string }
+  }) => {
     mocks.conversationSubmits.push(onSubmit)
+    mocks.turnReply = pendingResponse
 
     return {
       end: vi.fn(async () => undefined),
@@ -159,5 +171,37 @@ describe('useComposerVoice voice submission', () => {
 
     expect(mocks.onSubmit).toHaveBeenCalledTimes(1)
     expect(mocks.clearDraft).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Brief 402: what is spoken is what is drawn, without the lines Joyfillia reads at the end of an answer.
+describe('useComposerVoice spoken answers', () => {
+  afterEach(() => {
+    cleanup()
+    mocks.messages = []
+  })
+
+  it.each([
+    ['a voice conversation', () => mocks.turnReply],
+    ['reading replies aloud', () => mocks.autoReply]
+  ])('leaves the CHANGED and SAVE lines out of %s', (_, reply) => {
+    const text = 'The page is ready.\n\nCHANGED: index.html | a new title\nSAVE: New title on the page'
+    mocks.messages = [{ id: 'a1', role: 'assistant', parts: [{ type: 'text', text }] }]
+    renderHook(() =>
+      useComposerVoice({
+        busy: false,
+        clearDraft: mocks.clearDraft,
+        disabled: false,
+        focusInput: vi.fn(),
+        insertText: vi.fn(),
+        maxRecordingSeconds: 60,
+        onSubmit: mocks.onSubmit,
+        onTranscribeAudio: vi.fn(async () => ''),
+        sessionId: 'session-1',
+        target: 'tile:test'
+      })
+    )
+
+    expect(reply()?.()?.text.trim()).toBe('The page is ready.')
   })
 })

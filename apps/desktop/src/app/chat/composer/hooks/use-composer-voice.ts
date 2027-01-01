@@ -23,6 +23,8 @@ import { $voiceLiveStatus, refreshVoiceLiveStatus, selectedVoiceChatMode } from 
 import { $autoSpeakReplies, $voiceStopPhrase, setAutoSpeakReplies } from '@/store/voice-prefs'
 import { retainVoiceStreamPaint } from '@/store/voice-stream-paint'
 import { resumeWakeAfterVoice } from '@/store/wake-word'
+// JOYBOT: brief 402, what is spoken is what is drawn; see `drawnMessages` below.
+import { inJoyfilliasWords } from '@/plugins/joybot/chat/words'
 
 import { pinFloatingComposerCapture } from '../floating-target'
 import type { ComposerTarget } from '../focus'
@@ -128,9 +130,12 @@ export function useComposerVoice({
     }
   }, [capturing, surfaceId])
 
+  // JOYBOT: brief 402. An answer is spoken as it is drawn: without the lines Joyfillia reads for itself.
+  const drawnMessages = () => $messages.get().map(inJoyfilliasWords)
+
   /** Auto-speak selector: the latest unspoken reply only — a backlog collapses to the newest. */
   const pendingResponse = () => {
-    const messages = $messages.get()
+    const messages = drawnMessages()
     const last = messages.findLast(m => m.role === 'assistant' && !m.hidden)
     const spoken = resolveSpokenReply(sessionId, messages)
 
@@ -159,7 +164,7 @@ export function useComposerVoice({
    * bubble happens to be last. See `collectUnspokenTurnSpeech`.
    */
   const pendingTurnResponse = () => {
-    const messages = $messages.get()
+    const messages = drawnMessages()
 
     return collectUnspokenTurnSpeech(messages, resolveSpokenReply(sessionId, messages)?.id ?? null)
   }
