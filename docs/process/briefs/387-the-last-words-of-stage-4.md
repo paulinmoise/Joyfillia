@@ -60,4 +60,18 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
+1 January 2027, Sonnet 5.6, cloud, Linux. Code commit `9cc365e024`. All six mended, each with a test seen failing first; not seen in the real app. Owners: an item's state `library_state.py`, what is "added" `library.py`; the screens only draw.
+- N1: "No Agent uses it: another skill here was changed or removed." and "… Other was changed or removed. Remove it on its own card, and add it again if you want."
+- N2: "Its saved prompt is not there any more." and "… “Add to Bakery” saves it again." The card offers "Add", the count leaves it out; a renamed prompt counts as there. A kit's question: "Its saved prompts stay too, except any you have deleted."
+- N3: "No Agent uses it: this folder is inside a larger one that has its own history." and "Agents find skills only in a folder that keeps its history. This folder is inside a larger one that has its own history, so Joyfillia cannot keep one for this folder, and no Agent uses the skill here. Give the Workspace a folder that is not inside that larger one."
+- N4: "A Memory in that question is gone, so it is not asked any more. Nothing was done." The card goes; no "Try again".
+- N5: the bar says "Ready-made things to add to MenyaAI". On Home it still says "a Workspace", also after one is picked in the page's list. N6: there were two titles; the page's own is gone.
+- Existing test changed: `library/RemoveItem.test.tsx`, two assertions that held "Its saved prompts stay too." (untrue after a delete).
+- Three unheld rules: a test each, and each failed with its rule taken out (`1 failed`, three times).
+- Two questions: it solves today's problem; the next reason an item is unused is one entry in `WHYS` and its words.
+- Debt: `library.py` was over rule 4's 600 lines and grew, 867 to 887. `VERSION` not raised (not in scope): rule 28 wants it at the merge.
+- Checks: screens `Test Files 93 passed (93)`, `Tests 1232 passed (1232)`; typecheck exit 0 (with `--max-old-space-size=6000`); eslint on changed files exit 0; ruff `All checks passed!`; engine diff empty.
+- Add-on (library, tidy, prompts, shelf, skill_use, guard_notes, import_cycles): `1 failed, 598 passed, 7 skipped`; the failure, `test_shelf.py::test_every_store_door_is_behind_the_apps_check`, fails on the base too.
+- Not run: whole suite, full lint, Windows. `origin/main` (documents only) was merged in for this file and 383's Report.
+
 ## Verification
