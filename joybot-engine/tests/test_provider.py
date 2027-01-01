@@ -343,5 +343,5 @@ def test_the_search_gives_a_memorys_words_as_the_line_does(root, bakery):
 
     [found] = search(provider(root, "frank"), "trays")["memories"]
 
-    assert found["text"] == "Our oven holds 12 trays. [copied mark left out]"
+    assert found["text"] == "Our oven holds 12 trays."
     assert found["who"] == "frank noted; the Owner did not write or correct this"

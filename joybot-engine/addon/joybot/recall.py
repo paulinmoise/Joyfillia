@@ -43,11 +43,11 @@ own "the Owner corrected this". Not covered: look-alikes in another alphabet, ot
 
 _OWNER_MARK = r"(?:the owner (?:said|corrected this)|as said by the owner(?:; the owner did not write or correct this)?)"
 _COPIED_MARK = re.compile(
-    rf"\([^()]*\b{_OWNER_MARK}, \d{{4}}-\d\d-\d\d\)|\b{_OWNER_MARK} \([^()]*, \d{{4}}-\d\d-\d\d\)", re.IGNORECASE
+    rf"\([^()]*\b{_OWNER_MARK}, \d{{4}}-\d\d-\d\d\)|\b{_OWNER_MARK} \([^()]*, \d{{4}}-\d\d-\d\d\):?", re.IGNORECASE
 )
 """Joyfillia's own mark that names the Owner, as `recall_line` writes it and as it wrote it before brief 398. An Agent
-that saves a line it was given copies the mark into the new Memory's words, and a small model then believes it."""
-_LEFT_OUT = "[copied mark left out]"
+that saves a line it was given copies the mark into the new Memory's words, and a small model then believes it.
+It is left out without a word: a sign in its place made the model doubt the rest of the Memory."""
 
 COMPANY = "Company memory"
 
@@ -132,7 +132,12 @@ def words(memory: Memory) -> str:
     does not show written by its code, and without a copied mark unless the Owner wrote it. What is kept, and what the
     Owner reads, does not change."""
     text = shown.visible(" ".join(memory.text.split()), lines=True)
-    return text if memory.stated_by_owner else _COPIED_MARK.sub(_LEFT_OUT, text)
+    while not memory.stated_by_owner:
+        kept = " ".join(_COPIED_MARK.sub(" ", text).split())
+        if kept == text:
+            break
+        text = kept  # and again: what stood on both sides may now read as a mark
+    return text
 
 
 def recall_line(memory: Memory, names: Mapping[int, str]) -> str:
