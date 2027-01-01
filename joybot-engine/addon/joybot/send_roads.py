@@ -85,6 +85,8 @@ class Switches(NamedTuple):
     through: tuple[str, ...] = ()    # a proxy, or another address than the URL names: a local address is no proof
     unread: tuple[str, ...] = ()     # a file holding what is sent or asked for
     unread_at: tuple[str, ...] = ()  # the same when its value starts with `@` (`-H @file`)
+    fed: bool = False                # what it is fed (a pipe, `<`) is the body, whatever the method (brief 357)
+    unfed: tuple[str, ...] = ()      # the switches that leave what it is fed unread; `--no-…` takes one back
     settings: tuple[str, ...] = ()   # its value `name=value` is read as the switch `--name=value` (brief 357)
 
 
@@ -120,8 +122,10 @@ HTTPIE = Switches(  # also xh, which reads the same
             "--cert-key-pass", "--verify", "--ssl", "--ciphers", "--timeout", "--max-redirects", "--max-headers",
             "--pretty", "--style", "-s", "--print", "-p", "--format-options", "--response-charset", "--response-mime",
             "--boundary", "--default-scheme", "--history-print", "-P", "--bearer"),
-    saved=("--output", "-o"), through=("--proxy",),
+    saved=("--output", "-o"), through=("--proxy",), fed=True, unfed=("--ignore-stdin", "-I"),
 )
+FEEDS = frozenset({"socat"})
+"""Programs that feed the command they run."""
 POWERSHELL_SAVED_TO = ("-outfile", "-sessionvariable")
 """A request's switches that only name where its answer is kept, on this PC: their value is never what is sent."""
 STREAMED = ("telnet://",)

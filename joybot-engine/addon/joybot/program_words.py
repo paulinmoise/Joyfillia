@@ -2,7 +2,8 @@
 recipes make reads (`makefiles`), the command `git difftool` and `mergetool` run for each file (`git_tool_lines`), and
 the commands socat runs (`socat_runs`, brief 357).
 
-`option`, `plain`, `stuck`, `has_switch` and `setting` read any command's words, for `outside`.
+`option`, `plain`, `stuck`, `has_switch` and `setting` read any command's words, for `outside`;
+`fed` says which commands of a line a pipe or an arrow feeds, its own or that of the group it stands in.
 
 Words only, after the shell's quotes are taken off: the command reader (`handed`) asks these where it meets the
 program, so this module imports none of the add-on's.
@@ -13,7 +14,7 @@ from __future__ import annotations
 import itertools
 import os
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 
 _SQLITE_VALUES = frozenset({"separator", "newline", "nullvalue", "vfs", "lookaside", "pagecache", "heap", "maxsize",
                             "mmap", "escape", "zip"})
@@ -151,6 +152,73 @@ def git_tool_lines(given: list[str]) -> list[str]:
     found = [after for before, after in itertools.pairwise(given) if before in ("-x", "--extcmd")]
     found += [word.split("=", 1)[1] for word in given if word.startswith("--extcmd=")]
     return found + [word[2:] for word in given if word.startswith("-x") and len(word) > 2]
+
+
+_ARROW = re.compile(r"(?:\d*|&)[<>][<>&|']*(.*)", re.DOTALL)
+_INPUT = re.compile(r"0?(<<<'?|<>|<)(.*)", re.DOTALL)
+_NOTHING = frozenset({"/dev/null", "nul", "&-"})
+_SETS = re.compile(r"[A-Za-z_]\w*\+?=")
+_RUNS_NEXT = frozenset({"exec", "time", "command", "builtin", "sudo", "env", "nohup", "!"})
+_OPENS = frozenset({"while", "until", "for", "if", "select", "case", "do", "then", "function", "coproc"})
+_ENDS = frozenset({"}", "done", "fi", "esac"})
+
+
+def unarrowed(words: list[str]) -> list[str]:
+    """The words without the arrows among them and the files those name."""
+    found, target = [], False
+    for word in words:
+        arrow = None if target else _ARROW.match(word)
+        if arrow is None and not target:
+            found.append(word)
+        target = arrow is not None and not arrow.group(1)
+    return found
+
+
+def arrows_behind(words: list[str]) -> list[str]:
+    """The words with the arrows in front of the program put behind it: `< f xh HOST` is `xh HOST < f`. The same
+    list where no program is named (`exec < f`, `} < f`'s arrow alone)."""
+    at, kept, arrows = 0, [], []
+    while at < len(words):
+        if arrow := _ARROW.match(words[at]):
+            taken = 1 if arrow.group(1) else 2
+            arrows += words[at:at + taken]
+            at += taken
+        elif _SETS.match(words[at]) or words[at] in _RUNS_NEXT:
+            kept.append(words[at])
+            at += 1
+        else:
+            return [*kept, *words[at:], *arrows]
+    return words
+
+
+def _own_input(words: list[str]) -> bool | None:
+    """Whether a command's own arrows feed it something; None where it has none. `</dev/null` and `<&-` feed nothing."""
+    found = [arrow.group(1) != "<" or (arrow.group(2) or after).lower() not in _NOTHING
+             for word, after in itertools.pairwise([*words, ""]) if (arrow := _INPUT.match(word))]
+    return any(found) if found else None
+
+
+def fed(pieces: Sequence[tuple[str, list[str]]], given: bool = False) -> list[bool]:
+    """Whether each command of a line (`handed.pieces`) is fed something; and, last, whether any may be, for a command
+    the pieces do not show. `given`: the line itself is fed (`cat f | bash -c '…'`). Where a group ends is not looked
+    for: what a pipe feeds into a group feeds every command after it, and what feeds a group's end, a shell
+    (`exec < f`) or a line with a function feeds every command of the line. So it errs to yes (brief 357)."""
+    lines = [arrows_behind(words) for _, words in pieces]
+    own = [_own_input(words) for words in lines]
+    # A new line right after a pipe does not end it; any other separator does.
+    piped = ["|" in re.split(r"&&|\|\||[;\n]|(?<!\|)&", re.sub(r"(\|&?)\n+", r"\1", before))[-1] for before, _ in pieces]
+    somewhere = given or any(piped) or any(own)
+    every = given or (somewhere and any("()" in before for before, _ in pieces)) or any(
+        feeds and (line[0] in _ENDS or line is words) for feeds, line, (_, words) in zip(own, lines, pieces))
+    found: list[bool] = []
+    inside = False
+    for at, (before, _) in enumerate(pieces):
+        # `>(…)` is fed by what writes to it; `$(…)` in a command's words reads that command's own input.
+        within = at > 0 and before[:1] in ("(", "`") and (pieces[at - 1][1][-1].endswith(">") or found[-1])
+        mine, first = own[at], lines[at][0]
+        found.append(every or inside or piped[at] or within if mine is None else mine)
+        inside = inside or within or (piped[at] and ("(" in before or first in _OPENS or first[:1] in ("{", "#")))
+    return [*found, somewhere]
 
 
 def xargs_hole(words: list[str]) -> str | None:

@@ -108,6 +108,7 @@ class _Request:
     loose: list[str] | None = None      # words that are neither a flag nor a flag's value
     unread: bool = False                # what it sends is written where this cannot read it
     through: bool = False               # it goes through a proxy, or to another address than its URL names
+    fed: bool = False                   # what it is fed is its body (`send_roads.Switches.fed`)
     sent: list[str] | None = None       # every other value it is given but where it keeps its answer (brief 351)
 
     def __post_init__(self) -> None:
@@ -155,6 +156,8 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
             request.through = request.through or name in row.through
             request.unread = request.unread or name in row.unread or (name in row.unread_at and value[:1] == "@")
         index += 1
+    request.fed = row.fed and (not {*row.unfed} & {*program_words.unarrowed(words)}
+                               or any(f"--no-{name.lstrip('-')}" in words for name in row.unfed))
     return request
 
 
@@ -196,7 +199,8 @@ def _httpie(words: list[str]) -> _Request:
     if loose:
         request.data.extend(item for item in loose[1:] if "=" in item or "@" in item)
         request.sent += loose[1:]
-        request.urls.append(next((word for word in loose if word != raw), loose[0]))
+        request.urls.append(next((word for word in program_words.unarrowed(loose)
+                                  if word != raw and word.upper() not in roads.METHODS), loose[0]))
         # The first word was the address until brief 357; it still counts as one where it made the line ask.
         (request.urls if request.data or request.method.upper() in roads.SENDING else request.loose).append(loose[0])
     request.data += [raw] if raw else []  # the body, as written
@@ -226,13 +230,13 @@ def _mail_fields(data: list[str]) -> tuple[str, str, str]:
     return "", "", ""
 
 
-def _web(words: list[str], proxied: bool = False) -> Send | None:
+def _web(words: list[str], proxied: bool = False, fed: bool = False) -> Send | None:
     reader = _REQUESTERS.get(_program(words[0]))
     if reader is None:
         return None
     request = reader(words)
     method = request.method.upper()
-    streamed = any(word.lower().startswith(roads.STREAMED) for word in request.urls + request.loose)
+    streamed = (fed and request.fed) or any(word.lower().startswith(roads.STREAMED) for word in request.urls + request.loose)
     if not (method in roads.SENDING or (not method and request.data) or request.unread or streamed):
         return None
     urls = request.urls + [word for word in request.loose if _URL.match(word)]
@@ -304,8 +308,12 @@ def _other(words: list[str]) -> Send | None:
     return _road(words)
 
 
-def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | None:
-    for words in (lexed := _commands(command)) + ([] if depth else bash_names.renamed(command, lexed)):  # brief 343
+def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False) -> Send | None:
+    pieces = handed.pieces(command)
+    lexed = [words for _, words in pieces]
+    *each, other = program_words.fed(pieces, given)  # `given`: what runs the line feeds it something
+    renamed = [] if depth else bash_names.renamed(command, lexed)  # brief 343
+    for words, fed in [*zip(map(program_words.arrows_behind, lexed), each), *((words, other) for words in renamed)]:
         read = handed.read(words, here)
         found = None
         if read.untold and not read.from_file:
@@ -313,10 +321,11 @@ def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | N
         elif read.words and _program(read.words[0]) == "agentmail":
             found = _agentmail(read.words)
         elif read.words:
-            found = _handoff_send(read.words) or _web(read.words, read.proxied) or _other(read.words)
+            found = _handoff_send(read.words) or _web(read.words, read.proxied, fed) or _other(read.words)
         if found is None and depth < handed.MAX_DEPTH:
             # What a shell or a program is handed to run is a command line of its own.
-            found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here)) is not None), None)
+            fed = fed or bool(read.words and _program(read.words[0]) in roads.FEEDS)
+            found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here, fed)) is not None), None)
         if found is not None:
             return replace(found, command=command)
     return replace(found, command=command) if (found := _by_bash(command, here)) else None
