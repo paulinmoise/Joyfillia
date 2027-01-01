@@ -168,4 +168,33 @@ Ending git in the middle of Undo all's `reset` left `.git/index.lock`. From then
 
 ## Report
 
+1 January 2027, Opus 5.6, high, Linux. Commits: `364bb8ea58` (slice 1, stands alone), `cbf3eefe17` (slices 2 to 4, doors), `06b4c325fd` (slices 5 and 6).
+
+**Built**
+- **Slice 1, the fault that lost work:** `bring_back` writes only the files that Undo all took away. Refused, and named: a file the history leaves out in the way, a change git was told not to look at, a newer save's file in the way, a newer save since the person was asked (`seen`).
+- **An older save:** `look_back` (how many files, writes nothing), then `back_to`. All comes back as changes not saved yet; no save is removed or rewritten.
+- **What Undo all took away:** `undone` lists it with when, how many files, and how many were saved again since. The press says that number before it writes. `let_go` needs `yes: true`.
+- **Screen:** `Undone.tsx` (the part can be taken away whole: the file, its words, its query in `SaveAndShare.tsx`), `Saved.tsx`, and the line on older saves, shown only when there are some (`saves` now answers `older`).
+- **After a stop half-way,** by git or by the engine: Undo all keeps the half-way state in a hidden save of its own, the first row is still there, and it then brings all back. Tested for both roads.
+
+**The two questions.** Today's problem: yes, both sentences on the panel are true. The next change: easier, one checked road (`history._go_to`) writes saved files back. Owner of the rule: `history.py`; its pure decisions: `history_back.py`.
+
+**Ran** (Python 3.14, SQLite 3.55, node 26)
+- `test_history`, `test_history_back`: 140 passed. `test_api`, `test_import_cycles`: 141. `test_history_plants`: 1,607 passed, 23 xfailed (20 before; 3 are the new calls under the kept finding 6). `test_history_copies`: 138 passed, 6 skipped.
+- `test_history_online`: 130 passed, 2 skipped, 1 failed: `…a_push_the_online_copy_declines…`, which fails the same on the base.
+- Screens, `shell/`, `history.test.ts`, `CloseAll.test.tsx`: 448 passed. `typecheck` exit 0, eslint exit 0, `ruff` clean, the engine diff prints nothing.
+- The add-on's new tests were seen failing first, except: `test_history_back.py` (its module did not exist yet), and the stop half-way of slice 1, the Agent writing in between and the full disk (written after the code). The screen's were written beside the code. 18 rules of the add-on broken on purpose: 17 caught; the eighteenth (a full disk) got its test. None was broken on the screen.
+- A walk in a browser, real screen and real add-on on a made-up folder: each road above, two windows too. Not the real app.
+
+**Tests changed:** the two in `SaveAndShare.test.tsx`; the pins in `test_history_plants.py` (`bring_back` 6 to 15 git calls, 31 to 35 public calls).
+
+**Not as agreed**
+- `history.py` grew by 180 lines, not 120. Debt, yours: the split after 384 to 386.
+- One more new file than named: `shell/press.tsx`, 25 lines, what both parts do alike with a press.
+- The door takes a `bring-back` without `seen`, as existing tests do. It is then refused when a file was saved again since. The panel always sends `seen`.
+
+**At the join with 384:** if a folder with its own history shows in `_changes` but Save leaves it out, both roads would say "Save or undo what changed first" for ever. They must ask what 384 makes for this. Joint has moved by 9 commits (387); not merged here.
+
+**Not seen, only Windows or the real app can show:** a file open in another program, names that differ by case, junctions, long paths, speed with an antivirus (`back_to` starts git 17 times). Still open: a file an Agent writes during git's own write can be lost, as in a merge. `VERSION` untouched.
+
 ## Verification
