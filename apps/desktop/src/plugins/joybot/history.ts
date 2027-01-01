@@ -91,6 +91,8 @@ export interface SaidRow {
   save: null | { line: string; at: string }
   later: number
   gone: boolean
+  /** With `gone`: the file itself is still there; what was found was taken out of it. */
+  still: boolean
   files: number
 }
 
@@ -169,6 +171,7 @@ function saidRow(value: unknown): value is SaidRow {
     ['kind', 'path', 'folder', 'inside'].every(key => typeof row[key] === 'string') &&
     ['line', 'places', 'later', 'files'].every(key => isCount(row[key])) &&
     typeof row.gone === 'boolean' &&
+    typeof row.still === 'boolean' &&
     (save === null || (typeof save === 'object' && typeof save.line === 'string' && typeof save.at === 'string'))
   )
 }

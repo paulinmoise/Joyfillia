@@ -1648,6 +1648,34 @@ def test_one_part_that_is_no_word_and_no_short_number_makes_it_a_key(body):
     assert [one.kind for one in scan.check_text("a.md", "de" "sk-" + body)] == ["key"]
 
 
+# ── and a body with no digit (brief 394) ──
+
+
+@pytest.mark.parametrize("body", [
+    "lamps-and-chairs-for-the-office", "Lamps-And-Chairs-For-The-Office", "LAMPS-AND-CHAIRS-FOR-THE-OFFICE",
+    "lamps-And-CHAIRS-for-A-new-Office", "internationalisationtests",
+])
+def test_words_with_no_digit_are_a_name(body):
+    assert scan.check_text("a.md", "de" "sk-" + body) == ()
+
+
+@pytest.mark.parametrize("body", [
+    "lamps-and-chaIrs-for-the-office", "lamps-and-CHairs-for-the-office", "lamps_and_chairs_for_the_office",
+    "lamps-and--chairs-for-the-office", "lamps-and-chairs-for-the-office-", "internationalisationTests",
+])
+def test_a_body_with_no_digit_that_is_not_words_is_a_key(body):
+    assert [one.kind for one in scan.check_text("a.md", "de" "sk-" + body)] == ["key"]
+
+
+def test_a_made_up_key_that_happens_to_hold_no_digit_is_found():
+    import random
+
+    sure, letters = random.Random(394), string.ascii_letters
+    keys = ["sk-" + "".join(sure.choice(letters) for _ in range(20)) for _ in range(900)]
+    found = {one.line for one in scan.check_text("a.md", "\n".join(keys)) if one.kind == "key"}
+    assert found == set(range(1, len(keys) + 1))
+
+
 def test_every_made_up_key_of_every_form_is_still_found_after_a_letter_and_after_an_escape():
     """2,000 keys, the same in each run. Each holds a digit: a body with none was let through before this rule too."""
     import random

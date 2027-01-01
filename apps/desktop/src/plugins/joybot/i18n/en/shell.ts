@@ -257,6 +257,8 @@ export const shell = {
             return `In the save ${save.line ? `“${save.line}”` : `of ${day}, ${time}`}${later > 0 ? ` and ${later} later ${later === 1 ? 'save' : 'saves'}` : ''}.`
           },
           gone: 'It is no longer in the folder, but the save still holds it.',
+          /** The file is still there; what was found in it is not. */
+          takenOut: 'It has been taken out since, but the save still holds it.',
           more: (count: number) => `and ${count.toLocaleString('en')} more`,
           advice: 'Taking a key out of a file now does not take it out of these saves. If you share a real key, make a new one where you got it and stop the old one.',
           yes: 'Share anyway',

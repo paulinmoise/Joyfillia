@@ -52,7 +52,7 @@ function Rows({ rows }: { rows: readonly SaidRow[] }) {
         <li className="border-t border-line-strong py-2 text-body wrap-anywhere last:pb-0" key={at}>
           <What alone={rows.length === 1} row={row} />
           <p className="text-small text-ink-soft">
-            {[row.sentence, row.save && text.where(row.save, row.later, new Date()), row.gone && text.gone].filter(Boolean).join(' ')}
+            {[row.sentence, row.save && text.where(row.save, row.later, new Date()), row.gone && (row.still ? text.takenOut : text.gone)].filter(Boolean).join(' ')}
           </p>
         </li>
       ))}
@@ -96,7 +96,14 @@ export function ShareQuestion({ ask, onNo, onYes }: { ask: ShareAsk; onNo: () =>
         </section>
       )}
       {hidden > 0 && (
-        <TextButton className="self-start" onClick={() => setOpened(true)}>
+        <TextButton
+          className="self-start"
+          onClick={() => {
+            setOpened(true)
+            // This button goes with the rest of the list; without the focus, Escape would not reach the question.
+            no.current?.focus()
+          }}
+        >
           {text.more(hidden)}
         </TextButton>
       )}

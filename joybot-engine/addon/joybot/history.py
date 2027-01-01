@@ -47,7 +47,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import history_back as _back
 from . import history_holds as _held
@@ -292,7 +292,7 @@ def _environment() -> dict[str, str]:
 def _run(
     folder: str, *args: str, slow: bool = False, index: str | None = None, check: bool = True,
     timeout: float | None = None, ending: float | None = None, feed: bytes | None = None,
-    patterns: bool = False, dated: str | None = None, reaching: str | None = None, hidden: bool = False,
+    patterns: bool = False, dated: str | None = None, reaching: Mapping[str, str] | None = None, hidden: bool = False,
     checking: bool = False,
 ):
     """git on `folder`: the one door of every git the history modules start on a folder (brief 279). Refused in
@@ -300,13 +300,14 @@ def _run(
     usual; `ending`, when ending it may take less time than usual (`_start_and_wait`); `feed`, what it reads
     (`--pathspec-from-file=-`). `patterns`: the names given are Joyfillia's own patterns (`SECRETS`), never a
     file's name. `dated`: the time a commit is given (`@seconds +0000`). `reaching`: the call reaches the online
-    copy, with this way of starting ssh (`history_online`): `_NO_WINDOW` is added, and it may take `_SLOW`
-    seconds. A lock in the way that nobody holds any more is removed, once in a call, and the git made once again (`history_lock`).
+    copy, with this environment (`history_online._settled`: how ssh is started, and the settings that were judged, in
+    place of the folder's files): `_NO_WINDOW` is added, and it may take `_SLOW` seconds. A lock in the way that nobody
+    holds any more is removed, once in a call, and the git made once again (`history_lock`).
     Every call has the settings of `_careful` and the options of `_OPTIONS`.
 
     A folder no check of this call judged (`one_call`) is judged first, by `UNSAFE_SETTINGS`, or by the hidden
     save's rule when the caller says so (`hidden`): a caller that forgets fails closed. `checking`: not judged first,
-    for the check's own reads (`rev-parse` in `_kept` and `history_copies._admin`, `_own_settings`) and the `init`
+    for the check's own reads (`rev-parse` in `_kept` and `history_copies._admin`, `_settings`) and the `init`
     of a folder holding no `.git` at all (`ensure_history`) (brief 279, S5 and decision 24)."""
     if not checking:
         began = time.monotonic()
@@ -322,7 +323,7 @@ def _run(
     environment = _environment()
     if reaching is not None:
         environment.update(_NO_WINDOW)
-        environment["GIT_SSH_COMMAND"] = reaching
+        environment.update(reaching)
     if index is not None:
         environment["GIT_INDEX_FILE"] = index
     if dated is not None:
@@ -446,9 +447,17 @@ _OWN_SCOPES = ("local", "worktree")
 """The places that are the folder's own history, which anyone who can change a file in the folder can write."""
 
 
-def _own_settings(folder: str, timeout: float | None = None, ending: float | None = None) -> list[tuple[str, str]]:
-    """The settings of the folder's own history, as git itself reads them, in one call: every file git reads, each
-    entry named with the place it comes from, and those of scope `local` or `worktree` kept. So `config.worktree`
+class Setting(NamedTuple):
+    scope: str
+    key: str
+    """As git gives it: small letters, but for what stands between its first and its last dot."""
+    value: str | None
+    """None for a name that stands alone, which git reads as yes."""
+
+
+def _settings(folder: str, timeout: float | None = None, ending: float | None = None) -> list[Setting]:
+    """Every setting of the folder, as git itself reads them, in one call: every file git reads, each entry named with
+    the place it comes from, the one that counts last. Those of `_OWN_SCOPES` are the folder's own. So `config.worktree`
     is judged however `extensions.worktreeConfig` turns it on, and what an include brings is judged as the file
     that includes it (brief 279, finding 1). Read as text: nothing they name is run.
 
@@ -463,9 +472,8 @@ def _own_settings(folder: str, timeout: float | None = None, ending: float | Non
     for scope, entry in zip(parts[0:-1:2], parts[1:-1:2], strict=True):
         if scope not in _SCOPES:
             raise ValueError(_UNSAFE)
-        if scope in _OWN_SCOPES:
-            key, _, value = entry.partition("\n")
-            found.append((key.lower(), value))
+        key, given, value = entry.partition("\n")
+        found.append(Setting(scope, key, value if given else None))
     return found
 
 
@@ -490,13 +498,18 @@ The rule for Save is not loosened (`UNSAFE_SETTINGS`)."""
 
 
 def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden: bool = False,
-                            ending: float | None = None) -> None:
+                            ending: float | None = None) -> list[Setting]:
     """Refused in words when the folder's own history has a setting that can start a program; for the
-    hidden save and its readers (`hidden`), only one that could still do so (`HIDDEN_SAVE_UNSAFE`)."""
-    for key, _ in _own_settings(folder, timeout, ending):
-        if any(fnmatch.fnmatchcase(key, unsafe) for unsafe in (HIDDEN_SAVE_UNSAFE if hidden else UNSAFE_SETTINGS)):
+    hidden save and its readers (`hidden`), only one that could still do so (`HIDDEN_SAVE_UNSAFE`). Read from the files
+    each time, whatever this call judged before; else every setting just judged, for who goes by these and no later ones
+    (`history_online`)."""
+    settings = _settings(folder, timeout, ending)
+    for scope, key, _ in settings:
+        if scope in _OWN_SCOPES and any(
+                fnmatch.fnmatchcase(key.lower(), unsafe) for unsafe in (HIDDEN_SAVE_UNSAFE if hidden else UNSAFE_SETTINGS)):
             raise ValueError(_UNSAFE)
     _as_judged(folder)
+    return settings
 
 
 _JUDGED: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("joyfillia_history_judged", default=None)

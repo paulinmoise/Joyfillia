@@ -16,7 +16,7 @@ const SAVES = [{ id: 'b', line: 'Price list for June', by: 'Shema', at: '2027-01
 const save = { line: 'Price list for June', at: '2027-01-01T11:42:00Z' }
 
 const row = (more: Record<string, unknown>) => ({
-  what: 'file', kind: 'key', sentence: 'Looks like a key.', path: '', folder: '', inside: '', line: 0, places: 1, save, later: 0, gone: false, files: 0, ...more
+  what: 'file', kind: 'key', sentence: 'Looks like a key.', path: '', folder: '', inside: '', line: 0, places: 1, save, later: 0, gone: false, still: false, files: 0, ...more
 })
 
 const ENV = row({ path: '.env', kind: 'key-name', sentence: 'A file by this name usually holds keys or passwords.' })
@@ -27,12 +27,19 @@ const question = (more: Record<string, unknown> = {}) => ({ shared: 0, ask: { id
 let answers: unknown[] = []
 const shares = () => call.mock.calls.filter(([door]) => (door as string).endsWith('/online/share')).map(([, options]) => (options as { body: unknown }).body)
 
-const show = () =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <SaveAndShare onBack={() => {}} workspace={{ id: 4, name: 'Kigali Cakes', memberIds: [], readerIds: [], memoryCount: 0, folder: 'D:\\cakes' }} />
-    </QueryClientProvider>
-  )
+const page = (id: number, client: QueryClient) => (
+  <QueryClientProvider client={client}>
+    <SaveAndShare onBack={() => {}} workspace={{ id, name: 'Kigali Cakes', memberIds: [], readerIds: [], memoryCount: 0, folder: 'D:\\cakes' }} />
+  </QueryClientProvider>
+)
+
+/** The page for Workspace 4; what it gives turns the same page to another Workspace. */
+const show = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const shown = render(page(4, client))
+
+  return (id: number) => shown.rerender(page(id, client))
+}
 
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
@@ -92,6 +99,13 @@ describe('the question before a key goes online', () => {
     expect(dialog.textContent).toContain('a.zip (keys/.env)')
     expect(dialog.textContent).toContain('1 file was not looked at')
     expect(dialog.textContent).toContain('photos/cakes.rarJoyfillia cannot check this kind of file.')
+  })
+
+  it('says a key was taken out of a file that is still there, and never that the file is gone', async () => {
+    const dialog = await asked(question({ found: [row({ path: 'site/config.js', line: 2, gone: true, still: true })] }))
+
+    expect(dialog.textContent).toContain('It has been taken out since, but the save still holds it.')
+    expect(dialog.textContent).not.toContain('no longer in the folder')
   })
 
   it('says a key where no file is, without the name or the line that holds it', async () => {
@@ -172,5 +186,47 @@ describe('the question before a key goes online', () => {
     press('and 5 more')
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(10)
     expect(yes.disabled).toBe(false)
+  })
+
+  it('goes to "Do not share" once the whole list was opened, so Escape still closes it and sends nothing', async () => {
+    const many = Array.from({ length: 9 }, (_, n) => row({ path: `f${n}.md`, line: 1 }))
+
+    await asked(question({ found: many }))
+    screen.getByRole('button', { name: 'and 4 more' }).focus()
+    press('and 4 more')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Do not share' }))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(shares()).toEqual([{ workspace_id: 4 }])
+  })
+
+  it('belongs to the Workspace it was asked in: gone in another one, and still there on the way back', async () => {
+    answers = [question()]
+    const turnTo = show()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Share them' }))
+    await screen.findByRole('dialog')
+    turnTo(5)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    turnTo(4)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('is gone as soon as it was answered, before the next answer is there', async () => {
+    await asked(question(), new Promise(() => {}))
+    press('Share anyway')
+    await waitFor(() => expect(shares()).toHaveLength(2))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('is a new question, with its list closed again, when it comes with another id', async () => {
+    const many = Array.from({ length: 9 }, (_, n) => row({ path: `f${n}.md`, line: 1 }))
+
+    await asked(question({ found: many }), question({ id: 'q2', found: many }))
+    press('and 4 more')
+    press('Share anyway')
+    await waitFor(() => expect(shares()).toHaveLength(2))
+    expect(await screen.findByRole('button', { name: 'and 4 more' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Share anyway' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
