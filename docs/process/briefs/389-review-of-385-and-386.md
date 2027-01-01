@@ -61,4 +61,31 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
+1 January 2027, Sonnet 5.6, high, Linux. Code: `66de2a6c26b` against `origin/joint-2027-01-01`. **Verdict: merge with should-fix, and only together with 384** (F3). Both briefs do what they promise, but for the points below. Engine untouched, no new dependency, no key seen.
+`A/` = `joybot-engine/addon/joybot/`, `S/` = `apps/desktop/src/plugins/joybot/`. Reproduced on throwaway folders unless it says "read".
+
+**Should fix**
+- F1. "It stopped part-way… Use Undo all" after a complete success (`A/history.py:930`). The open panel's `git status` holds `index.lock` when `back_to` writes the folder's list. 3 of 8 presses on 6,000 files, asking every 0.3 s (the panel: every 4 s); all files had come back. With a stale `index.lock`: all is written, it says part-way, then Undo all and Save refuse for ever. Should: reads take no lock (`GIT_OPTIONAL_LOCKS=0`); refuse before the first byte when a lock is there.
+- F2. A left-out file made while `back_to`/`bring_back` runs is overwritten for good (`A/history.py:946` to `:925`). The brief's "one gap" is wider: from the in-the-way check to the write, several git calls and the hashing, not only git's own write. Should: ask `refuse_in_the_way` again just before `read-tree -u`.
+- F3. Lost edit: `back_to` puts a file that is left out by now into the folder's list (`A/history.py:900`, `:930`); the person edits it; Undo all's `reset` (`:762`) deletes it; no save or hidden save holds the words. Needs an ignore rule the old save does not undo (`info/exclude`, the computer's own). The 384 tip `6614108e92` leaves such a file (probed with `add -f`). Should: re-run this road on the join.
+- F4. "Bring it back" is offered on saves made inside a merged copy (`A/history.py:967`, `:870`). The folder was never like that: a later save's file is taken out (as unsaved; it stays in that save), and "what they were at this save" misleads. Should: offer and accept only the folder's own line of saves (first parent).
+- F5. Replaced objects change what is written: after `git replace`, `back_to` wrote other words than the save holds (`A/history.py:259`). `bring_back` does too, as on the base. Should: `GIT_NO_REPLACE_OBJECTS=1` there.
+- F6. An older save brings its older ignore rules: `.env`, left out since, shows as "new" and the next Save takes it in (then Share; 388 asks there). The question (`S/i18n/en/shell.ts:183`) says nothing of it. Should: say so, naming the files.
+
+**Notes**
+- A first save cut off by a killed program leaves a history with no save (as on the base); the team dialog then says "unsaved changes", not the sentence on keys, and its save does not keep the notes out (`A/teams.py:239`).
+- "First saves everything in it" (`S/i18n/en/team.ts:27`): what `.gitignore` names is not saved. "Goes on from where it was" (`S/i18n/en/shell.ts:367`) is likely untrue if the copy was already merged and removed (read).
+- A ref an Agent makes under `refs/joyfillia/undone/` shows as "Taken away by Undo all"; one broken ref there refuses the whole list (`A/history_back.py:260`).
+
+**Held:** left-out file or folder in the way; hidden edits (assume-unchanged, skip-worktree); a link out; a file written after the compare; wrong types, short or unknown ids; a second press; planted settings and hooks (plant tests); 1,500 hidden saves. Every changing door holds the folder. Reports write out tags, direction marks, variation selectors; Arabic, Hebrew, Hindi, Persian, emoji stay; joiners between letters stay (ruling of brief 320).
+
+**Old against new** (`bring_back`, `undo_all`, `saves`, `save`, team start, report): every difference is meant. `bring_back` leaves newer saves' files and refuses where it overwrote; with a stale lock it now works. `saves` adds `older`. A team starts with `first_save`; without it, new words. Reports: CRLF becomes LF, long names are cut. The Session's merge door answers a run, not the result (one caller). `undo_all`, `save`: same.
+
+**No test holds** (rule broken, all stayed green): `history` asking `refuse_names` at all; the held-open refusal (Windows); a half-made history with a save is not taken back; the 16 MB left free; a hidden ref with two parents; the cut of a drawn summary; no first save with no board; on screen, "no answer" in Save and share, giving up after 5 lost asks, two strips sharing one wait.
+Add-on: 46 rules broken, 39 caught. Screens: 21 broken, 18 caught.
+
+**Ran** (Python 3.14, SQLite 3.55, Node 26.15.1): 17 add-on test files, 3,730 passed, 28 skipped, 23 xfailed, 1 failed (`…a_push_the_online_copy_declines…`, fails on the base too). All our screens: 213 files, 2,724 passed. `typecheck`, eslint on changed files, `ruff`: exit 0. Engine diff: empty.
+
+**Not checked:** Windows, the real app, a real Agent, the whole add-on suite, platform tests, build, a truly full disk, the join with 384 (F1 to F3 to be re-run there). Only Windows can show: a file held open, a rename of case only, junctions and short names, whether antivirus widens F1 and F2.
+
 ## Verification
