@@ -21,7 +21,9 @@ Get the latest fetches the followed branch only, then brings it in the way a cop
 (`history_copies`): worked out without writing, refused while anything is unsaved, nothing written on
 a clash, and the folder put back if writing fails part-way. Share them pushes the current branch to
 the branch of the same name, on the remote git itself pushes it to (`pushRemote`, `pushDefault`), and
-nothing else: no force, no tags, no other branch.
+nothing else: no force, no tags, no other branch. Before that, everything that would go is looked at for keys
+(`share_look.py`), against what the online copy itself says it has; what is found is asked about, and the saves sent
+are the ones looked at, by their id.
 """
 
 from __future__ import annotations
@@ -30,14 +32,20 @@ import fnmatch
 import os
 import re
 import subprocess
+import time
 from urllib.parse import quote
 
 from . import history as _history
 from . import history_copies as _copies
 from . import merge_writes as _writes
+from . import share_look as _look
 from .history import _changes, _identity, _kept, _own_settings, _run, _text
 from .history_copies import one_at_a_time
 
+_ASK, _LOOK, _PRESS = 30, 30, 150
+"""Seconds one press of Share may take to ask the online copy what it has, to look at what would go, and in all; the
+send has what is left of the last, `history._SLOW` at most. With the seconds that ending a call may take, the press is
+answered before the window stops waiting (`LONG_WAIT_MS`, brain/api.ts)."""
 JOINED_LINE = "Brought in the latest from the online copy"
 """The line of the save made when getting the latest joins two lines of work."""
 
@@ -163,11 +171,13 @@ def _ssh_command() -> str:
     return f'"{program}"' if program else _SSH_NEVER_ASKS
 
 
-def _reach(folder: str, *args: str, rejected: str | None = None):
+def _reach(folder: str, *args: str, rejected: str | None = None, within: float | None = None):
     """One call that reaches the online copy. What it prints is read only to tell a failed sign-in
     from anything else, then dropped: it is never shown, logged or kept. A push the online copy
-    turned down because it has newer saves is refused with `rejected`."""
-    done = _run(folder, *args, reaching=_ssh_command(), check=False)  # `history._run`: nothing asks for a sign-in
+    turned down because it has newer saves is refused with `rejected`. `within`: the seconds it may take, when that
+    is less than usual."""
+    limit = None if within is None else min(within, _history._SLOW)
+    done = _run(folder, *args, reaching=_ssh_command(), check=False, timeout=limit)  # `history._run`: nothing asks for a sign-in
     if done.returncode == 0:
         return done
     if rejected is not None and b"\t[rejected]" in done.stdout:
@@ -213,12 +223,49 @@ def _pushed_to(folder: str, name: str, remote: str) -> str:
     return remote
 
 
+def _online_now(folder: str, address: str) -> dict[str, str]:
+    """The branches the online copy at this address has now, each with the id of its last save, as it says itself: what
+    this computer remembers of it can be old, of another place, or written by an Agent."""
+    if _addresses(folder, address, "url"):  # a remote named like the address would be asked instead of it
+        raise ValueError(_elsewhere("remote.<address>.url"))
+    listed = _text(_reach(folder, "ls-remote", "--heads", "--", address, within=_ASK))
+    pairs = (line.split("\t", 1) for line in listed.splitlines() if "\t" in line)
+    return {name.removeprefix("refs/heads/"): one for one, name in pairs if _history._AN_ID.fullmatch(one)}
+
+
+def _here(folder: str, ids: list[str]) -> list[str]:
+    """Those of these saves that are on this computer."""
+    listed = _text(_run(folder, *_look.AS_SENT, "cat-file", "--batch-check", feed="".join(f"{one}\n" for one in ids).encode()))
+    return [line.split()[0] for line in listed.splitlines() if line.split()[1:2] == ["commit"]]
+
+
+def _reader(folder: str, ends: float) -> _look.Git:
+    """git for one look, which ends when the clock says `ends`."""
+    def git(*args: str, feed: bytes | None = None) -> bytes:
+        left = ends - time.monotonic()
+        if left <= 0:
+            raise _look.OutOfTime
+        try:
+            return _run(folder, *_look.AS_SENT, *args, feed=feed, timeout=left).stdout
+        except ValueError:
+            if time.monotonic() >= ends:
+                raise _look.OutOfTime from None
+            raise
+    return git
+
+
 @_history.one_call()
-def share(folder: object) -> dict:
+def share(folder: object, yes: object = None) -> dict:
     """Send the saves that are only on this computer to the online copy: the current branch to the
     branch of the same name, on the remote git itself pushes it to, and nothing else. No force, no
     tags, no other branch. Refused when the branch follows a branch of another name, and with "Get
-    the latest first" when the online copy has saves this computer does not."""
+    the latest first" when the online copy has saves this computer does not.
+
+    Everything that would go is looked at first. When something may hold a key, or could not be looked at, nothing is
+    sent and `ask` says what (`share_look.Look`) with the `id` of the question; `yes`, that id, sends exactly what it
+    was asked about. `shared`: how many saves were on no online copy this computer remembers, as the list of saves counts
+    them; the online copy may have lacked more, and the question's `saves` says how many go."""
+    began = time.monotonic()
     whole, name, remote, merge = _online_folder(folder)
     followed = merge[len("refs/heads/"):]
     if followed != name:
@@ -233,14 +280,29 @@ def share(folder: object) -> dict:
         count = int(_text(_run(whole, "rev-list", "--count", "HEAD", "--not", "--remotes")).strip() or 0)
         if count == 0:
             return {"shared": 0}
+        last, seen = _commit(whole, f"refs/heads/{name}"), _commit(whole, _seen(target, f"refs/heads/{name}"))
+        if last is None:
+            raise ValueError(_history._TRY_AGAIN)
         # What was last seen online must be within this computer's saves. When nothing was seen
-        # yet, the online copy itself refuses a push that is not a step forward.
-        seen = _commit(whole, _seen(target, f"refs/heads/{name}"))
-        if seen is not None and not _within(whole, seen, "HEAD"):
+        # yet, the online copy itself says what it has.
+        if seen is not None and not _within(whole, seen, last):
             raise ValueError(_GET_THE_LATEST_FIRST)
+        address = (_addresses(whole, target, "pushurl") or _addresses(whole, target, "url"))[0]
+        about = (whole, target, address, name, last)
+        if not _look.answered(yes, about):
+            has = _online_now(whole, address)
+            here = _here(whole, list(has.values())) if has else []
+            if name in has and not (has[name] in here and _within(whole, has[name], last)):
+                raise ValueError(_GET_THE_LATEST_FIRST)
+            ends = time.monotonic() + _LOOK
+            looked = _look.look(
+                _reader(whole, ends), last=last, online=here, branch=None if name in has else name, ends=ends)
+            if not looked.clean:
+                return {"shared": 0, "ask": {"id": _look.ask(about), **looked.as_dict()}}
         _reach(
-            whole, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--no-verify",
-            "--no-signed", "--", target, f"refs/heads/{name}:refs/heads/{name}", rejected=_GET_THE_LATEST_FIRST,
+            whole, *_look.AS_SENT, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--no-verify",
+            "--no-signed", "--", target, f"{last}:refs/heads/{name}", rejected=_GET_THE_LATEST_FIRST,
+            within=_PRESS - (time.monotonic() - began),
         )
         return {"shared": count}
 
