@@ -40,6 +40,16 @@ describe("a folder's history, in plain words", () => {
     })
   })
 
+  it('reads which folders and files no save takes in, and nothing of another shape', async () => {
+    call.mockResolvedValueOnce({ history: true, changes: [], own_history: ['app'], not_looked_at: ['prices.md'] })
+    expect(await historyApi.changes(4)).toEqual({ history: true, changes: [], ownHistory: ['app'], notLookedAt: ['prices.md'] })
+
+    for (const strange of [null, 'app', [], [7], {}]) {
+      call.mockResolvedValueOnce({ history: true, changes: [], own_history: strange, not_looked_at: strange })
+      expect(await historyApi.changes(4)).toEqual({ history: true, changes: [] })
+    }
+  })
+
   it('leaves out words of a shape it does not know, and never the change', async () => {
     for (const said of [null, 'words', {}, { sentence: 'a' }, { sentence: '', by: 'Frank' }, { sentence: 7, by: 'Frank' }, { sentence: 'a', by: '' }]) {
       call.mockResolvedValueOnce({ history: true, changes: [{ path: 'b.md', kind: 'new', said }], proposed: said })
@@ -62,7 +72,7 @@ describe("a folder's history, in plain words", () => {
 
     call.mockResolvedValueOnce({ kept: 'k1' })
     expect(await historyApi.undoAll(4)).toBe('k1')
-    expect(call).toHaveBeenLastCalledWith('/folders/history/undo-all', { method: 'POST', body: { workspace_id: 4 } })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/undo-all', { method: 'POST', body: { workspace_id: 4 }, timeoutMs: 180_000 })
 
     call.mockResolvedValueOnce({ brought_back: 'k1' })
     await historyApi.bringBack(4, 'k1')

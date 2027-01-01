@@ -73,6 +73,27 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('what no save takes in', () => {
+  it('names a folder with a history of its own, and a file it may not look at, under the save box', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [], ownHistory: ['app'], notLookedAt: ['prices.md'] })
+    show()
+    expect(await screen.findByText('Not in your saves: app. It has a history of its own.')).toBeTruthy()
+    expect(screen.getByText('Not in your saves: what changed in prices.md. The folder’s history was told not to look at it.')).toBeTruthy()
+  })
+
+  it('counts the names past the first five', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [], ownHistory: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })
+    show()
+    expect(await screen.findByText('Not in your saves: a, b, c, d, e and 2 more. They have a history of their own.')).toBeTruthy()
+  })
+
+  it('says nothing of it when every change goes into the save', async () => {
+    show()
+    await changesList()
+    expect(screen.queryByText(/Not in your saves/)).toBeNull()
+  })
+})
+
 describe('what changed', () => {
   it('lists each change with its file and its kind, and no made-up sentence', async () => {
     show()

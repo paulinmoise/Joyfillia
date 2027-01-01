@@ -321,7 +321,7 @@ def test_throwing_away_always_works_after_the_yes_whatever_the_copy_holds(kept):
     sub_project(copy / "app")
     git(copy / "site", "init", "-q")
     one = listed(kept)
-    assert one["own_history"] == ["app", "site"] and (one["unmerged"], one["unsaved"], one["left_out"]) == (0, False, True)
+    assert one["own_history"] == ["app", "site"] and (one["unmerged"], one["unsaved"], one["left_out"]) == (0, False, False)
 
     assert copies.throw_away(str(kept), "pricing", True) == {"thrown_away": "pricing"}
     assert not copy.exists() and copies.copies(str(kept))["copies"] == []

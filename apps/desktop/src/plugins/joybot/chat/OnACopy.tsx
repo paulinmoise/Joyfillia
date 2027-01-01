@@ -101,7 +101,7 @@ function Strip({
 
     copiesApi
       .state(workspace.id, name)
-      .then(found => current && setChanged(found ? found.unmerged > 0 || found.unsaved !== false : null))
+      .then(found => current && setChanged(found ? found.unmerged > 0 || found.unsaved !== false || found.more : null))
       .catch(() => {
         // Not known: nothing is said about changes.
       })

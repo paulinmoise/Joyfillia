@@ -1317,7 +1317,9 @@ def test_save_merge_and_close_all_stops_at_a_copy_with_a_sub_project_and_names_i
                                 "the Terminal tool.")
     assert closing(client, None)["result"]["stopped"] == first["stopped"]
     assert (inner / "work.txt").read_text(encoding="utf-8") == "the work\n"
-    assert team_of(client)["workers"][1]["kept_files"] == ["app/"]
+    shown = team_of(client)["workers"][1]
+    assert shown["kept_files"] == ["app/"]
+    assert shown["kept_why"] == "app has a history of its own, and what is in it is not in the folder"
 
     assert client.post("/teams/1/throw-away", json={"position": 2, "yes": True}).status_code == 200
     assert closing(client, None)["result"]["ready"] is True
@@ -1353,3 +1355,5 @@ def test_save_merge_and_close_all_stops_at_a_copy_whose_worker_left_a_save_behin
         "Shema's work was merged, but its copy is still there, because 1 of its saves is not in the folder. Keep what you "
         "need, then throw the copy away in the Terminal tool.")
     assert closing(client, None)["result"]["stopped"] == first["stopped"]
+    shown = team_of(client)["workers"][1]
+    assert (shown["kept_files"], shown["kept_why"]) == ([], "1 of its saves is not in the folder")

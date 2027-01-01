@@ -240,7 +240,7 @@ function CopyRow({ act, busy, copy, now, onThrowAway, owner }: CopyRowProps) {
         </>
       }
       facts={[owner.line, copy.madeAt ? text.made(whenLabel(copy.madeAt, now)) : '', copy.usable ? sizeOf(copy.size) : '']}
-      note={copy.usable ? undefined : text.notUsable}
+      note={!copy.usable ? text.notUsable : copy.leftItsBranch ? text.leftItsBranch : undefined}
       owner={owner}
       tag={<Tag tone={holds === 'work' ? 'info' : 'quiet'}>{text.holds[holds]}</Tag>}
     />
@@ -312,6 +312,7 @@ function whatItHolds(copy: FolderCopy): string {
         ask.and([
           ...(copy.unmerged ? [ask.saves(copy.unmerged)] : []),
           ...(copy.unsaved ? [ask.changes] : []),
+          ...(copy.ownHistory ? [ask.ownHistory(copy.ownHistory)] : []),
           ...(copy.leftOut ? [ask.leftOut] : [])
         ])
       ),

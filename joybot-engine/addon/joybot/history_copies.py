@@ -154,8 +154,8 @@ def _copy(folder: str, name: str) -> dict:
 
 def _described(folder: str, one: dict, *, wholly: bool = False) -> dict:
     """A copy as listed. One that no longer belongs to the folder's history is listed as not usable,
-    and nothing is run inside it. `wholly`: also whether it holds anything its history leaves out, which folders in it have a
-    history of their own (left out too), and when it was made. What could not be looked into is None, not known: never "nothing"."""
+    and nothing is run inside it. `wholly`: also whether it holds files its history leaves out, which folders in it have a
+    history of their own, and when it was made. What could not be looked into is None, not known: never "nothing"."""
     told = {"name": one["name"], "path": one["path"], "unmerged": _found.not_in_folder(folder, one), "unsaved": None,
             "usable": False, **({"left_its_branch": True} if one["left"] else {}),
             **({"left_out": None, "own_history": None, "made_at": None} if wholly else {})}
@@ -171,7 +171,7 @@ def _described(folder: str, one: dict, *, wholly: bool = False) -> dict:
         return told
     told.update(unsaved=bool(changed or held.marked))
     if wholly:
-        told.update(left_out=bool(held.ignored or held.unread or held.own), own_history=list(held.own))
+        told.update(left_out=bool(held.ignored or held.unread), own_history=list(held.own))
     return told
 
 

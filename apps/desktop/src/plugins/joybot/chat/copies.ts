@@ -23,7 +23,7 @@ export interface CopyMerged {
   merged: boolean
   removed: boolean
   clash: ClashFile[]
-  /** Why a merged copy was kept: files its history leaves out. */
+  /** Why a merged copy was kept, in the add-on's own sentence. */
   note?: string
 }
 
@@ -67,15 +67,15 @@ export const copiesApi = {
     return post<{ thrown_away: string }>('throw-away', { workspace_id: workspaceId, name, yes: true })
   },
 
-  /** How many changes the copy holds: saves not yet merged, and whether it has unsaved ones. Null when not listed. */
-  async state(workspaceId: number, name: string): Promise<null | { unmerged: number; unsaved: boolean | null }> {
-    const { copies } = await call<{ copies: { name: string; unmerged: number; unsaved: boolean | null }[] }>(
-      '/folders/history/copies/list',
-      { method: 'POST', body: { workspace_id: workspaceId } }
-    )
+  /** What the copy holds: saves not yet merged, whether it has unsaved changes, and `more`, whether it has anything its
+   *  saves leave out (files the history leaves out, a folder with a history of its own). Null when not listed. */
+  async state(workspaceId: number, name: string): Promise<null | { more: boolean; unmerged: number; unsaved: boolean | null }> {
+    const { copies } = await call<{
+      copies: { left_out?: boolean | null; name: string; own_history?: null | string[]; unmerged: number; unsaved: boolean | null }[]
+    }>('/folders/history/copies/list', { method: 'POST', body: { workspace_id: workspaceId } })
 
     const found = copies.find(one => one.name === name)
 
-    return found ? { unmerged: found.unmerged, unsaved: found.unsaved } : null
+    return found ? { more: found.left_out === true || Boolean(found.own_history?.length), unmerged: found.unmerged, unsaved: found.unsaved } : null
   }
 }

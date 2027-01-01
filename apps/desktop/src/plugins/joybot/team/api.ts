@@ -23,9 +23,11 @@ export interface TeamWorker {
   /** What the task board says of its Task. Null when the board could not be read. */
   status: null | TaskStatus
   failedReason: Failure | null
-  /** A merged copy kept for files its history leaves out: those files. Only while that copy is there. */
-  /** Why the copy of a merged worker is still there: files its history leaves out, or none when its files were in use. */
+  /** Why the copy of a merged worker is still there: what it holds that no save keeps, by name; none when its files were
+   *  in use. Only while that copy is there. */
   keptFiles?: string[]
+  /** The same as the add-on's own words, to stand after "because". */
+  keptWhy?: string
 }
 
 /** A team's own Budget (brief 027) and what counts against it: dollars on a key, and each run on the
@@ -187,6 +189,7 @@ interface WireWorker {
   status: null | TaskStatus
   failed_reason: Failure | null
   kept_files?: null | string[]
+  kept_why?: null | string
 }
 
 interface WireProblem {
@@ -222,7 +225,8 @@ export function toTeam(wire: null | undefined | WireTeam): null | Team {
       copyEnded: worker.copy_ended,
       status: worker.status,
       failedReason: worker.failed_reason,
-      ...(worker.kept_files ? { keptFiles: worker.kept_files } : {})
+      ...(worker.kept_files ? { keptFiles: worker.kept_files } : {}),
+      ...(worker.kept_why ? { keptWhy: worker.kept_why } : {})
     })),
     ...(wire.budget !== undefined ? { budget: wire.budget } : {}),
     ...(wire.problems

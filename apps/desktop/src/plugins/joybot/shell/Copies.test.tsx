@@ -218,6 +218,18 @@ describe('throwing away', () => {
     )
   })
 
+  it('names a folder with a history of its own in the question, and says when the copy left its branch', async () => {
+    answer = { copies: [{ ...prices, own_history: ['app'], left_its_branch: true }] }
+    show()
+    const found = await row('June prices')
+    expect(found.getByText('Not in the folder yet')).toBeTruthy()
+    expect(found.getByText('It left the line of saves it began on. Merging brings in what it holds now.')).toBeTruthy()
+    fireEvent.click(found.getByText('Throw it away'))
+    expect((await screen.findByRole('dialog')).querySelector('p')?.textContent).toBe(
+      'It holds work that is not in the folder: the folder app, with a history of its own. That work cannot be brought back. The folder stays as it is.'
+    )
+  })
+
   it("throws a Session's copy away through its own door, then closes the Session and reads the list again", async () => {
     show()
     fireEvent.click((await row('Birthday page')).getByText('Throw it away'))

@@ -272,6 +272,8 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
                 </Button>
               </div>
               <p className="text-small text-ink-soft">{by ? `${text.aboutBy(by)} ${text.aboutNote}` : text.aboutNote}</p>
+              <NotInSaves names={changes.data.ownHistory} words={text.ownHistory} />
+              <NotInSaves names={changes.data.notLookedAt} words={text.notLookedAt} />
             </form>
 
             <Copies key={workspace.id} workspaceId={workspace.id} />
@@ -318,4 +320,9 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       )}
     </div>
   )
+}
+
+/** What the next save does not take in, by name; nothing when there is none. */
+function NotInSaves({ names, words }: { names?: string[]; words: (names: string, one: boolean) => string }) {
+  return names ? <p className="text-small text-ink-soft">{words(t.copies.firstOf(names), names.length === 1)}</p> : null
 }

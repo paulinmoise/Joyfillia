@@ -102,6 +102,7 @@ export const team = {
     throwYes: 'Yes, throw it away',
     throwNo: 'Keep it',
     throwFailed: 'That did not work. Try again.',
+    keptBecause: (why: string) => `Its copy is still there, because ${why}.`,
     keptFor: (files: readonly string[]) => `Its copy was kept for files its history leaves out: ${files.join(', ')}`,
     keptInUse: 'Its copy is still there: something on this computer is using its files. Close what uses them.'
   },
