@@ -82,6 +82,17 @@ def _store() -> Iterator[Any]:
 
 
 @contextmanager
+def _store_then_trust() -> Iterator[Any]:
+    """The store, for a call that may merge a copy of a folder or take it away: however it ended, the trust lists are
+    written again, so none names a copy that has gone (`library_trust`)."""
+    with _store() as store:
+        try:
+            yield store
+        finally:
+            _library_trust(store)
+
+
+@contextmanager
 def _refusals() -> Iterator[None]:
     """Turn the store's refusals into answers the screen can show as they are."""
     try:
@@ -947,7 +958,7 @@ def bring_an_archived_copy_back(payload: dict = Body(...)) -> dict:
 def merge_a_copy_back(payload: dict = Body(...)) -> dict:
     """Merge one copy into its Workspace's folder, then remove it. A clash changes nothing and comes
     back with both versions of each clashing file."""
-    with _store() as store, _refusals():
+    with _store_then_trust() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         return _part("history_copies").merge_copy(folder, payload.get("name"), payload.get("line"))
 
@@ -956,7 +967,7 @@ def merge_a_copy_back(payload: dict = Body(...)) -> dict:
 def throw_a_copy_away(payload: dict = Body(...)) -> dict:
     """Remove a copy that is nobody's, with its work. Refused unless `yes` is true itself, the Owner's own answer,
     and for a Session's or a worker's copy, which goes through its own door."""
-    with _store() as store, _refusals():
+    with _store_then_trust() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         return _part("session_copies").throw_away_nobodys(
             folder, payload.get("name"), payload.get("yes"), workspace_id=payload["workspace_id"], books=_part("books").Books(store))
@@ -997,7 +1008,7 @@ def make_a_copy_for_a_session(payload: dict = Body(...)) -> dict:
 def drop_an_unused_sessions_copy(payload: dict = Body(...)) -> dict:
     """The Owner went back to "In the folder" before the new Session's first message. Its copy, named by
     its own folder, is removed only when nothing in it can be lost; otherwise it is kept."""
-    with _store() as store, _refusals():
+    with _store_then_trust() as store, _refusals():
         asked = payload.get("copy")
         spaces = [(found.name, found.folder) for found in store.workspaces() if found.folder]
         copy = _part("folder").session_copy(asked, spaces) if isinstance(asked, str) else None
@@ -1028,7 +1039,7 @@ def _session_merge_key(workspace_id: object, name: object) -> str:
 
 def _session_merge_now(workspace_id: object, name: object, line: object) -> dict:
     """Merge into the folder, on its own thread, with a store of its own."""
-    with _store() as store:
+    with _store_then_trust() as store:
         return _part("session_copies").merge(_folder_of(store, workspace_id), name, line, books=_part("books").Books(store))
 
 
@@ -1070,7 +1081,7 @@ def keep_the_folders_version_for_a_session(payload: dict = Body(...)) -> dict:
 @router.post("/sessions/copies/throw-away")
 def throw_a_sessions_copy_away(payload: dict = Body(...)) -> dict:
     """"Throw it away": refused unless `yes` is true itself, the Owner's own answer."""
-    with _store() as store, _refusals():
+    with _store_then_trust() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         return _part("session_copies").throw_away(folder, payload.get("name"), payload.get("yes"), books=_part("books").Books(store))
 
@@ -2118,7 +2129,7 @@ def _merge_key(mission_id: int) -> str:
 
 def _merge_now(mission_id: int) -> dict:
     """Merge what is done, on its own thread: the team is read again, with a store of its own."""
-    with _store() as store:
+    with _store_then_trust() as store:
         books = _mission_books(store)
         seen, folder = _a_team(books, mission_id, store)
         return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
@@ -2149,7 +2160,7 @@ def merge_what_is_done(mission_id: int) -> dict:
 
 def _close_now(mission_id: int, line: object) -> dict:
     """Save, merge and close all, on its own thread, with a store of its own (`teams.close_all`)."""
-    with _store() as store:
+    with _store_then_trust() as store:
         books = _mission_books(store)
         _, folder = _a_team(books, mission_id, store)
         return _part("teams").close_all(
@@ -2191,7 +2202,7 @@ def keep_the_folders_version(mission_id: int, asked: dict = Body(...)) -> dict:
 def throw_a_workers_work_away(mission_id: int, asked: dict = Body(...)) -> dict:
     """The Owner pressed "Throw this away" and then "Yes, throw it away": that worker's copy is removed
     with its work. Refused unless `yes` is true itself, and while the worker's Task has not ended."""
-    with _store() as store, _refusals():
+    with _store_then_trust() as store, _refusals():
         books = _mission_books(store)
         seen, folder = _a_team(books, mission_id, store)
         return _part("teams").throw_away(

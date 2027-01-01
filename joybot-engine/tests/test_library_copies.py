@@ -6,6 +6,7 @@ Against real git and the engine's own finding of a folder's skills, on temporary
 
 from __future__ import annotations
 
+import importlib
 import shutil
 import subprocess
 import threading
@@ -249,3 +250,51 @@ def test_two_agents_starting_at_once_wait_at_most_a_second_for_seven_copies(lib,
     for one in starts:
         one.join()
     assert len(trusted(home, "frank")) == 8 and max(took) < 1, took
+
+
+# ── when the copy has gone ───────────────────────────────────────────────────
+
+
+def _merged_by_its_session(client, store, folder: Path, copy: Path) -> None:
+    assert sessions.held_copy(books_part.Books(store), "s1", str(copy), [("Bakery", str(folder))], may_bind=True)
+    asked = {"workspace_id": BAKERY, "name": copy.name}
+    assert client.post("/sessions/copies/merge", json={**asked, "line": "Work of Frank"}).status_code == 200
+    until = time.monotonic() + HELD
+    while (act := client.post("/sessions/copies/merge/state", json={**asked, "session_ids": ["s1"]}).json()["merge"])["going"]:
+        assert time.monotonic() < until, "the merge did not end"
+        time.sleep(0.05)
+    assert act["result"]["merged"] is True
+
+
+@pytest.mark.parametrize("make, door, more", [
+    (a_worker_s, "/folders/history/copies/merge", {"line": "Work of Frank"}),
+    (a_worker_s, "/folders/history/copies/throw-away", {"yes": True}),
+    (a_session_s, "/sessions/copies/merge", None),
+    (a_session_s, "/sessions/copies/throw-away", {"yes": True}),
+    (a_session_s, "/sessions/copies/drop-unused", None),
+], ids=["merged", "thrown away", "a Session's merged", "a Session's thrown away", "a Session's never used"])
+def test_a_copy_that_has_gone_leaves_no_trust_behind(client, lib, store, home, workspace_folder, monkeypatch, make, door, more):
+    """Else a folder made later in its place would be trusted until the next start."""
+    monkeypatch.setattr(importlib.import_module("library_api_under_test")._part("library_trust"), "COPIES_WITHIN", HELD)
+    lib.add(BAKERY, "plain")
+    gone, other = make(workspace_folder, store), a_worker_s(workspace_folder, name="mission-1-2")
+    lib.trust(home)
+    assert as_trusted(gone) in trusted(home, "frank")
+    was = as_trusted(gone)
+    if door == "/sessions/copies/merge":
+        (gone / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+        _merged_by_its_session(client, store, workspace_folder, gone)
+    else:
+        asked = {"copy": str(gone)} if more is None else {"workspace_id": BAKERY, "name": gone.name, **more}
+        answer = client.post(door, json=asked)
+        assert answer.status_code == 200, answer.text
+    assert not gone.exists() and was not in trusted(home, "frank")
+    for agent in ("frank", "shema"):
+        assert trusted(home, agent) == [as_trusted(workspace_folder), as_trusted(other)]
+
+
+def test_a_copy_that_was_kept_is_trusted_as_before(client, lib, store, home, copy, workspace_folder):
+    """Refused without the Owner's yes: nothing went, so nothing is taken."""
+    asked = {"workspace_id": BAKERY, "name": copy.name, "yes": "yes"}
+    assert client.post("/folders/history/copies/throw-away", json=asked).status_code == 422
+    assert trusted(home, "frank") == [as_trusted(workspace_folder), as_trusted(copy)]
