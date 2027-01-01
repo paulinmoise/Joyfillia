@@ -93,3 +93,5 @@ None needed.
 **Only the real app or Windows:** Remove with a file open, and while a Session that uses the skill is open; Allow on a skill card; a kit added; prompts through the bridge, delete at 50; a note edited in Files; a 03:00 tick and catch-up; a question answered from Home; bar, list and titles beside JF-13 to 16.
 
 ## Verification
+
+1 January 2027. Report read whole; its diff is this file alone. N1 to N6 and the three rules no test holds: brief 387. "Record lines to change" are applied with the merge of the joined copy, since they speak of code not yet on `main`. Still owed for the close: the real app (its last paragraph is the list), and the Owner reading the Library's words, which does not hold the close.
