@@ -10,7 +10,7 @@ a hash of its paths and bytes, and a Workspace's folder is offered for trust (`t
 while its skills are exactly what the Library wrote: the recorded skill folders and nothing else in
 `.agents/skills`, each with its recorded hash, nothing in `.hermes/skills`, and no link anywhere in
 them. The engine trusts a whole folder, not one skill; one changed or extra skill takes the folder
-off every list at the next `trust`. `attach.py` writes the lists.
+off every list at the next `trust`. `library_trust.py` adds its copies and writes the lists.
 
 Trust is given at a Session's start and a skill is read later, so `skill_use.py` asks for `changed_skills` before each use.
 """
@@ -24,19 +24,19 @@ import os
 import re
 import sqlite3
 import stat
-import time
 import uuid
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from . import attach
 from . import folder as folder_rule
-from . import library_state, secretscan, shown, system
+from . import library_state, library_trust, secretscan, shown, system
 from .books import SKILL_TOLD_KEY, Books
 from .library_state import plain_folder, unlink_inside
+from .library_trust import trust_lock as _trust_lock
 from .order_names import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
 from .skill_record import MAX_FILE, MAX_FILES, ChangedSkill, as_recorded, skill_digest
@@ -53,14 +53,6 @@ SKILLS = (".agents", "skills")
 """Where a Workspace's skills go: `<folder>/.agents/skills/<skill>/`."""
 SECOND_SKILLS = (".hermes", "skills")
 """The engine's second skills folder beside it, which a trusted folder also loads."""
-TRUST_TAKEN = (
-    'Skills in the folder of the Workspace "{workspace}" will no longer be used by {agent}: the folder had been '
-    "trusted outside the Library, so Joyfillia took it off."
-)
-TRUST_TAKEN_UNREAD = (
-    "A folder trusted for {agent}'s skills outside the Library could not be read, so Joyfillia took it off."
-)
-"""What the Owner reads in the Inbox for each trust entry taken off (review 202; the ledger)."""
 DESIGN_PACK = "design-pack"
 SHELF = "library"
 """The shelf's folder, inside the add-on's data folder (`installed_shelf`)."""
@@ -386,56 +378,7 @@ def _checked_digest(workspace_id: int) -> Callable[[Path], str | None]:
 _CHANGED_WHILE_ADDED = "A skill changed in the folder while it was being added, so it was taken out again. Nothing was recorded."
 
 
-# ── one trust update at a time ───────────────────────────────────────────────
-
-TRUST_LOCK = "library-trust.lock"
-TRUST_LOCK_WAIT_S = 30.0
-
-
-@contextmanager
-def _trust_lock(root: Path) -> Iterator[None]:
-    """Hold `<data folder>/joybot/library-trust.lock` for one check and write of the trust lists, across
-    every process of the engine. Not taken within TRUST_LOCK_WAIT_S: TimeoutError (the session's start
-    then takes the Library off its Agent)."""
-    folder = Path(root) / attach.ADDON_NAME
-    folder.mkdir(parents=True, exist_ok=True)
-    handle = os.open(folder / TRUST_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
-    try:
-        deadline = time.monotonic() + TRUST_LOCK_WAIT_S
-        while True:
-            if system.try_lock(handle):
-                break
-            if time.monotonic() > deadline:
-                raise TimeoutError("the Library's trust lock is held")
-            time.sleep(0.05)
-        try:
-            yield
-        finally:
-            system.unlock(handle)
-    finally:
-        os.close(handle)
-
-
 # ── writing into a Workspace's folder ────────────────────────────────────────
-
-
-def _held_by(entry: object, places: list[tuple[str, str]]) -> str | None:
-    """The name of the Workspace whose folder a trust entry is, or is in, read as the engine reads it (`~` and
-    variables filled, links followed); "" for an entry that cannot be read that way (not a whole path, a NUL),
-    which the engine resolves from wherever it runs. None for an entry outside every Workspace."""
-    if not isinstance(entry, str) or not entry.strip() or "\x00" in entry:
-        return ""
-    filled = os.path.expanduser(os.path.expandvars(entry.strip()))
-    if not os.path.isabs(filled):
-        return ""
-    try:
-        real = os.path.realpath(filled)
-    except (OSError, ValueError):
-        return ""
-    for name, folder in places:
-        if folder_rule.inside(real, folder):
-            return name
-    return None
 
 
 def _write_new(base: Path, path: str, data: bytes) -> bool:
@@ -535,14 +478,16 @@ class Library:
     def trusted_folder(self, workspace_id: int) -> str | None:
         """That Workspace's folder, as the trust list names it, when its skills are exactly what the
         Library wrote. None otherwise, and whenever anything about it cannot be read."""
-        recorded = self._skills(workspace_id)
-        if not recorded:
-            return None
         try:
             base = self._folder(workspace_id)
         except (ValueError, LookupError):
             return None
-        return str(base) if self._reading(workspace_id, base, recorded).trusted else None
+        return str(base) if self._as_recorded(workspace_id, base) else None
+
+    def _as_recorded(self, workspace_id: int, base: Path) -> bool:
+        """Whether the skills in `base`, that Workspace's folder or a copy of it, are exactly what the Library wrote."""
+        recorded = self._skills(workspace_id)
+        return bool(recorded) and self._reading(workspace_id, base, recorded).trusted
 
     def _reading(self, workspace_id: int, base: Path, recorded: dict[str, tuple[str, str]]) -> library_state.Reading:
         """The one reading of a Workspace's skills: what is trusted and what the shelf says both come from it."""
@@ -592,19 +537,24 @@ class Library:
         return found
 
     def trust_by_agent(self) -> dict[str, list[str]]:
-        """For each Agent, the Workspace folders it may trust for skills: those of the Workspaces it is
-        a Member of that have only the Library's skills, unchanged."""
-        wanted: dict[str, list[str]] = {}
+        """For each Agent, the folders it may trust for skills: those of the Workspaces it is a Member of that have
+        only the Library's skills, unchanged, each with its copies of which the same is so (`library_trust`)."""
+        members: dict[int, tuple[str, ...]] = {}
+        folders: dict[int, tuple[str, Callable[[Path], bool]]] = {}
         for workspace in self._store.workspaces():
             try:
                 folder = self.trusted_folder(workspace.id)
             except Exception as error:  # one Workspace that cannot be checked costs only its own trust
                 log.warning("Library: Workspace %d could not be checked (%s): not trusted", workspace.id, type(error).__name__)
                 folder = None
-            if folder is None:
-                continue
-            for member in workspace.member_ids:
-                wanted.setdefault(member, []).append(folder)
+            if folder is not None:
+                members[workspace.id] = workspace.member_ids
+                folders[workspace.id] = folder, partial(self._as_recorded, workspace.id)
+        copies = library_trust.sound_copies(folders)
+        wanted: dict[str, list[str]] = {}
+        for ident, (folder, _) in folders.items():
+            for member in members[ident]:
+                wanted.setdefault(member, []).extend([folder, *copies.get(ident, [])])
         return wanted
 
     def trust(self, root: Path) -> attach.TrustReport:
@@ -612,34 +562,10 @@ class Library:
         Checking and writing are one step under `_trust_lock`: two Agents starting at once cannot write
         back what the first checked before a skill changed."""
         with _trust_lock(Path(root)):
-            wanted = self.trust_by_agent()
-            report = attach.write_library_trust(Path(root), wanted)
-            # Brief 196: a Workspace's folder put on a list by anything but the Library comes off.
             places = self._workspace_places()
-            taken = attach.take_off_held(Path(root), wanted, lambda entry: _held_by(entry, places) is not None)
-        report.failed += [one for one in taken.failed if one not in report.failed]
-        report.changed += [agent for agent in taken.changed if agent not in report.changed]
-        report.taken = taken.taken
-        for agent, entries in taken.taken.items():
-            for entry in entries:  # named by the Workspace, never by its path (review 191, note 11)
-                name = _held_by(entry, places)
-                log.warning("Library: %s was on %s's trusted skills folders, put there by something other than the "
-                            "Library; taken off", f'a folder of the Workspace "{name}"' if name else "an entry that "
-                            "is not a whole path", agent)
-                self._tell_owner(agent, name)
+            report = library_trust.write(Path(root), self.trust_by_agent(), places)
+        library_trust.tell_owner(self._store, report.taken, places)
         return report
-
-    def _tell_owner(self, agent: str, name: str | None) -> None:
-        """Once for each entry taken off, in the Inbox (the ledger, review 202): an entry comes off once, so it is
-        told once. A note that cannot be written is logged; the entry stays off."""
-        from .inbox import Inbox
-
-        line = (TRUST_TAKEN.format(workspace=name, agent=agent) if name
-                else TRUST_TAKEN_UNREAD.format(agent=agent))
-        try:
-            Inbox(self._store).add_note("skills", line, agent=agent)
-        except Exception as error:
-            log.warning("Library: the Owner could not be told in the Inbox: %s", type(error).__name__)
 
     def _workspace_places(self) -> list[tuple[str, str]]:
         """(name, where its folder really is) of every Workspace with a folder."""
