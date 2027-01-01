@@ -318,16 +318,29 @@ def test_nothing_is_started_when_the_dialog_did_not_say_so(plain_client, plain, 
     nothing_was_made(root, plain, kb_of_plain, plain_board)
 
 
-def test_a_folder_that_cannot_be_kept_is_refused_in_words_with_nothing_half_made(plain_client, plain, root, kb_of_plain, plain_board):
-    (plain / "app").mkdir()
-    git(plain / "app", "init", "-q")
-    (plain / "app" / "main.txt").write_text("x", encoding="utf-8")
+def test_a_folder_that_cannot_be_kept_is_refused_in_words_with_nothing_half_made(plain_client, plain, root, kb_of_plain, plain_board, monkeypatch):
+    # A file in use stops git on Windows alone, so what stands in is git's answer. A history begun in a folder inside
+    # did it until brief 384, which leaves that folder out by name.
+    kept = importlib.import_module("team_api_under_test")._part("history")
+    real = kept._start_and_wait
+    monkeypatch.setattr(kept, "_start_and_wait", lambda command, *args, **more: subprocess.CompletedProcess(
+        command, 128, b"", b"fatal: adding files failed") if "add" in command else real(command, *args, **more))
 
     refused = plain_client.post("/teams", json=asked(first_save=True))
 
     assert refused.status_code == 422 and "could not be saved" in refused.json()["detail"]
     nothing_was_made(root, plain, kb_of_plain, plain_board)
-    assert sorted(os.listdir(plain)) == ["app", "notes.md"]
+    assert os.listdir(plain) == ["notes.md"]
+
+
+def test_a_team_starts_in_a_folder_with_a_sub_project_in_it_which_stays(plain_client, plain):
+    (plain / "app").mkdir()
+    git(plain / "app", "init", "-q")
+    (plain / "app" / "main.txt").write_text("x", encoding="utf-8")
+
+    assert plain_client.post("/teams", json=asked(first_save=True)).status_code == 200
+
+    assert git(plain, "ls-files").split() == ["notes.md"] and (plain / "app" / "main.txt").exists()
 
 
 def test_a_wrong_team_makes_no_history(plain_client, plain, root, kb_of_plain, plain_board):

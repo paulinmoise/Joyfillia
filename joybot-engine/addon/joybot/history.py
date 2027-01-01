@@ -766,8 +766,8 @@ def _holds_a_history(entry: str) -> bool:
 
 
 _TOO_LARGE = "This folder is too large for Joyfillia to keep its history: the first save took too long, so none was started."
-_NOT_SAVED = ("Something in this folder could not be saved, so no history was started. A folder inside it may hold the start "
-              "of a history of its own, or a file may be in use.")
+_NOT_SAVED = ("Something in this folder could not be saved, so no history was started. A file in it may be in use, or "
+              "closed to you. Close what uses it, then try again.")
 _LEFT = ("The start of a history that Joyfillia made in this folder could not be removed. Close what is using the folder, "
          "then try again.")
 _UNFINISHED = "joyfillia-unfinished-history-"
@@ -1020,6 +1020,15 @@ def _differences(whole: str, pairs: Iterable[tuple[str, str]]) -> dict[str, list
                                   slow=True).stdout) if feed else {}
 
 
+def _own_beside_the_saves(whole: str) -> tuple[str, ...]:
+    """Refused while anything a Save would keep is not saved. Else the folders with a history of their own, which no Save
+    takes in and so stop nothing (`look`): nothing is written into them."""
+    changed, held = look(whole)
+    if changed:
+        raise ValueError(_back.SAVE_FIRST)
+    return held.own
+
+
 def _as_asked(last: str, seen: object) -> None:
     """Refused when the last save is not the one the person's question was drawn from (`seen`)."""
     if seen != last:
@@ -1040,9 +1049,11 @@ def bring_back(folder: object, kept: object, seen: object = None) -> dict:
     changing, again = _back.on_top(found.get(one.kept, []), found.get(one.base, []))
     if again and seen is None:
         raise ValueError(_back.SAVED_AGAIN.format(again, "was" if again == 1 else "were"))
-    if _changes(whole):
-        raise ValueError(_back.SAVE_FIRST)
-    _go_to(whole, last, _back.without_own(changing)[0])
+    standing = _own_beside_the_saves(whole)
+    changing = _back.without_own(changing)[0]
+    for name in _back.without_own(changing, standing)[1]:  # left out, it would be let go below and never come back
+        raise ValueError(_back.IN_THE_WAY.format(_back.named(name)))
+    _go_to(whole, last, changing)
     for ref in one.refs:  # last, when every file is in the folder
         _run(whole, "update-ref", "-d", ref, one.kept)
     return {"brought_back": one.kept}
@@ -1091,10 +1102,9 @@ def _to_a_save(whole: str, save: object) -> tuple[str, list[_back.Change], list[
     if (asked is None or _text(_run(whole, "cat-file", "-t", asked, check=False)).strip() != "commit"
             or _run(whole, "merge-base", "--is-ancestor", asked, "HEAD", check=False).returncode != 0):
         raise LookupError("That is not a save of this folder.")
-    if _changes(whole):
-        raise ValueError(_back.SAVE_FIRST)
+    standing = _own_beside_the_saves(whole)
     last = _last_save(whole)
-    return last, *_back.without_own(_differences(whole, [(asked, last)]).get(asked, []))
+    return last, *_back.without_own(_differences(whole, [(asked, last)]).get(asked, []), standing)
 
 
 @one_call()

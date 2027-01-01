@@ -89,15 +89,19 @@ def on_top(took: Iterable[Change], since: Iterable[Change]) -> tuple[list[Change
     return changing, again
 
 
-def without_own(changing: Iterable[Change]) -> tuple[list[Change], list[str]]:
-    """The changes outside every folder that has a history of its own, and the names of those folders. Such a folder's
-    files were never in the save, so it is left as it is."""
+def without_own(changing: Iterable[Change], standing: Iterable[str] = ()) -> tuple[list[Change], list[str]]:
+    """The changes outside every folder that has a history of its own, and the names of those folders: one a save names,
+    and one of those `standing` in the folder now where a change would go. Such a folder is left as it is: its files were
+    never in the save, or the save's files lay there before it did."""
     given = list(changing)
     own = {one.path for one in given if _OWN_HISTORY in (one.mode, one.to_mode)}
+    own.update(name for name in standing if any(
+        os.path.normcase(f"{one.path}/").startswith(os.path.normcase(f"{name}/")) for one in given))
+    places = {os.path.normcase(name) for name in own}
 
     def under(path: str) -> bool:
         parts = path.split("/")
-        return any("/".join(parts[:depth]) in own for depth in range(1, len(parts) + 1))
+        return any(os.path.normcase("/".join(parts[:depth])) in places for depth in range(1, len(parts) + 1))
 
     return [one for one in given if not under(one.path)], sorted(own)
 

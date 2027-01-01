@@ -362,6 +362,88 @@ def test_two_presses_at_once_keep_everything_once(tmp_path):
     assert everything(folder) == before
 
 
+# ── a folder with a history of its own, and the two roads back (brief 385) ────────────────────────────────────────
+
+
+def a_project(folder: Path, name: str = "app", *, commit: bool = True) -> dict[str, bytes]:
+    """A folder with a history of its own in the folder; what is in it, its `.git` included."""
+    write(folder, {f"{name}/work.txt": "the work\n"})
+    git(folder / name, "init", "-q")
+    if commit:
+        git(folder / name, "add", "-A")
+        git(folder / name, "commit", "-q", "-m", "inside")
+    return all_in(folder, name)
+
+
+def all_in(folder: Path, name: str = "app") -> dict[str, bytes]:
+    return {path: held for path, held in everything(folder).items() if path.startswith(f"{name}/")}
+
+
+def back_to(folder: Path, save: str) -> dict:
+    look = history.look_back(str(folder), save)
+    history.back_to(str(folder), save, look["seen"])
+    return look
+
+
+@pytest.mark.parametrize("commit", [True, False], ids=["with a save in it", "with none"])
+def test_an_older_save_comes_back_beside_a_sub_project_which_stays_as_it_is(tmp_path, commit):
+    folder = saved(tmp_path, {})
+    first = git(folder, "rev-parse", "HEAD").strip()
+    app = a_project(folder, commit=commit)
+    write(folder, {"prices.md": "Sponge 11\n"})
+    history.save(str(folder), "Dearer")
+
+    back_to(folder, first)
+    assert (folder / "prices.md").read_bytes() == b"Sponge 10\n" and all_in(folder) == app
+
+    history.undo_all(str(folder))  # and after Undo all, the same road
+    assert (folder / "prices.md").read_bytes() == b"Sponge 11\n" and all_in(folder) == app
+    back_to(folder, first)
+    assert (folder / "prices.md").read_bytes() == b"Sponge 10\n" and all_in(folder) == app
+
+
+@pytest.mark.parametrize("commit", [True, False], ids=["with a save in it", "with none"])
+def test_what_undo_all_took_comes_back_beside_a_sub_project_which_stays_as_it_is(tmp_path, commit):
+    folder = saved(tmp_path, {})
+    app = a_project(folder, commit=commit)
+    write(folder, {"prices.md": "Sponge 11\n", "new.md": "new\n"})
+    before = everything(folder)
+    for _ in range(2):
+        kept = history.undo_all(str(folder))["kept"]
+        assert not (folder / "new.md").exists() and all_in(folder) == app
+        history.bring_back(str(folder), kept, history.undone(str(folder))["seen"])
+        assert everything(folder) == before
+
+
+def test_an_older_save_with_files_where_a_sub_project_stands_now_is_not_written_into_it(tmp_path):
+    folder = saved(tmp_path, {"app/old.txt": "old\n"})
+    first = git(folder, "rev-parse", "HEAD").strip()
+    shutil.rmtree(folder / "app")
+    write(folder, {"prices.md": "Sponge 11\n"})
+    history.save(str(folder), "No app")
+    app = a_project(folder)
+
+    look = back_to(folder, first)
+
+    assert (look["files"], look["own"]) == (1, ["app"])  # named in the question as one that stays
+    assert all_in(folder) == app and (folder / "prices.md").read_bytes() == b"Sponge 10\n"
+
+
+def test_what_undo_all_took_from_where_a_sub_project_stands_now_is_refused_and_still_kept(tmp_path):
+    folder = saved(tmp_path, {})
+    write(folder, {"app/draft.txt": "draft\n"})
+    kept = history.undo_all(str(folder))["kept"]
+    app = a_project(folder)
+
+    with pytest.raises(ValueError, match="Something in the folder is in the way, so nothing was changed: app"):
+        history.bring_back(str(folder), kept, history.undone(str(folder))["seen"])
+
+    assert all_in(folder) == app and undone(folder) == [kept]
+    (folder / "app").rename(tmp_path / "app")
+    history.bring_back(str(folder), kept)
+    assert (folder / "app" / "draft.txt").read_bytes() == b"draft\n" and undone(folder) == []
+
+
 # ── the two small decisions ──────────────────────────────────────────────────────────────────────────────────────
 
 
