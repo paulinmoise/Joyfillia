@@ -12,7 +12,7 @@ worker's pane; it knows nothing of teams, so a Mission's page can call it for an
 - **Read only.** The engine's own reader is used, opened read only. A store no program has open is read without the
   files SQLite would otherwise make beside it, and a store that is locked is waited for `WAIT_S` at most.
 - **What it says.** Each text has its secrets hidden by the engine's redactor again (what an Agent on the plan ran is
-  stored as it was printed), is cut, and has every sign that does not show written by its code (`shown.visible`).
+  stored as it was printed), is cut, and has every sign that does not show written by its code (`shown.visible_lines`).
 - **Not a command.** What a person reads as a command is worked out by the window (`work.ts`), the one place for it.
 
 `hermes_state.SessionDB` is not published for add-ons (docs/engineering/foundations.md): without it, or with a store
@@ -222,7 +222,7 @@ def _start(text: str, most: int, hide: Callable[[str], str]) -> str:
     """The start of a text. A long one keeps its last sign too: the quote that closes the shell the plan's program
     wraps around a command, which the window takes off (`work.ts`, `plainCommand`)."""
     safe = hide(text[:_LOOKED_AT])
-    seen = _seen(safe[:most])
+    seen = shown.visible_lines(safe[:most])
     if max(len(seen), len(safe)) <= most and len(text) <= _LOOKED_AT:
         return seen
     return seen[: most - 2] + CUT + (text[-1] if text[-1] in "'\"" else "")
@@ -231,17 +231,5 @@ def _start(text: str, most: int, hide: Callable[[str], str]) -> str:
 def _end(text: str, most: int, hide: Callable[[str], str]) -> str:
     """The end of a text: what a command printed last says how it went."""
     safe = hide(text[-_LOOKED_AT:])
-    seen = _seen(safe[-most:])
+    seen = shown.visible_lines(safe[-most:])
     return seen if max(len(seen), len(safe)) <= most and len(text) <= _LOOKED_AT else CUT + seen[1 - most:]
-
-
-def _seen(text: str) -> str:
-    """`text` with every sign that does not show written by its code; its line ends and tabs stay."""
-    return "\n".join(
-        "\t".join(_drawn(part) for part in line.split("\t")) for line in text.replace("\r\n", "\n").split("\n")
-    )
-
-
-def _drawn(part: str) -> str:
-    # Plain letters all show: most output is only that, and is not looked at sign by sign.
-    return part if part.isascii() and part.isprintable() else shown.visible(part, lines=True)

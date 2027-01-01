@@ -38,6 +38,9 @@ PREFIX = "session-"
 _NAME = re.compile(r"session-[0-9a-f]{8}")
 SAVED_FIRST = "Before a Session on a copy"
 """The line of the save made first when the folder has unsaved changes: the copy starts from them."""
+MERGING = "This copy is being merged into the folder now. Wait until it is done."
+"""A second "Merge into the folder" while one goes on: it starts nothing."""
+NOT_THIS_SESSIONS = "That copy is not this Session's."
 MERGED = "Work of a Session on a copy"
 """The line of the save of the copy's unsaved work before a merge, when the app gives none."""
 NOT_A_SESSIONS = "That is not a Session's copy. A team's copies are merged or thrown away from the team."
@@ -383,12 +386,18 @@ def make(folder: str, *, books: Any, look: Callable[[], None], taken_in: Callabl
     return {**made, "history_started": bool(started)}
 
 
+def may_merge(folder: str, name: object, *, books: Any) -> str:
+    """The name of a Session's copy that may be merged now, asked before the merge is started: refused for any other
+    copy, and while its Agent works."""
+    name = _session_name(name)
+    _not_while_working(books, folder, name)
+    return name
+
+
 def merge(folder: str, name: object, line: object = None, *, books: Any) -> dict:
     """"Merge into the folder": as a team's merge of one copy (`history_copies.merge_copy`), refused
     while the Agent works. A clash changes nothing in the folder and comes back with both versions."""
-    name = _session_name(name)
-    _not_while_working(books, folder, name)
-    return _copies.merge_copy(folder, name, MERGED if line is None else line)
+    return _copies.merge_copy(folder, may_merge(folder, name, books=books), MERGED if line is None else line)
 
 
 def keep_folders(folder: str, name: object, paths: object, *, books: Any) -> dict:

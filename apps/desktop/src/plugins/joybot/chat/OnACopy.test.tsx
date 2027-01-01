@@ -8,7 +8,7 @@ const world = vi.hoisted(() => ({
   closeSession: vi.fn(),
   startSession: vi.fn(),
   notify: vi.fn(),
-  api: { bound: vi.fn(), state: vi.fn(), merge: vi.fn(), keepFolders: vi.fn(), throwAway: vi.fn() }
+  api: { bound: vi.fn(), state: vi.fn(), merge: vi.fn(), follow: vi.fn(), keepFolders: vi.fn(), throwAway: vi.fn() }
 }))
 
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -179,6 +179,27 @@ describe('the strip of a Session on a copy', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Merge into the folder' }))
     await waitFor(() => expect(world.api.merge).toHaveBeenCalledWith(7, 'session-0123abcd', 'Work of Frank: Price list'))
+  })
+
+  it('takes up a merge that goes on already, and closes the Session once when it ends', async () => {
+    let end = (_done: unknown) => {}
+    world.api.state.mockResolvedValue({ unmerged: 1, unsaved: false, merging: true })
+    world.api.follow.mockReturnValue(new Promise(resolve => (end = resolve)))
+    focused.set('c-copy')
+    // Two strips of the same Session follow the same merge: the one left, and the one opened again.
+    render(<OnACopy />).unmount()
+    render(<OnACopy />)
+    render(<OnACopy />)
+    const going = (await screen.findAllByRole('button', { name: 'Merging…' })) as HTMLButtonElement[]
+    expect(going.every(button => button.disabled)).toBe(true)
+    expect(world.api.follow).toHaveBeenCalledWith(7, 'session-0123abcd')
+    expect(world.closeSession).not.toHaveBeenCalled()
+
+    end({ merged: true, removed: true, clash: [] })
+    await waitFor(() => expect(world.closeSession).toHaveBeenCalledWith('c-copy'))
+    await waitFor(() => expect(world.startSession).toHaveBeenCalled())
+    expect(world.closeSession).toHaveBeenCalledTimes(1)
+    expect(world.api.merge).not.toHaveBeenCalled()
   })
 
   it('shows nothing for a Session that moved into a copy it is not bound to', async () => {

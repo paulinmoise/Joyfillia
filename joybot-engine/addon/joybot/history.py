@@ -40,13 +40,15 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .folder import is_junction  # the same answer on every Python the project allows (brief 173)
+from . import system
+from .folder import is_junction, kept_out_of_history  # `is_junction`: the same on every Python (brief 173)
 
 FIRST_LINE = "Joyfillia started keeping this folder's history"
 """The line of the first save, made when Joyfillia gives a folder its history."""
@@ -639,11 +641,53 @@ def _holds_a_history(entry: str) -> bool:
         return False
 
 
+_TOO_LARGE = "This folder is too large for Joyfillia to keep its history: the first save took too long, so none was started."
+_NOT_SAVED = ("Something in this folder could not be saved, so no history was started. A folder inside it may hold the start "
+              "of a history of its own, or a file may be in use.")
+_LEFT = ("The start of a history that Joyfillia made in this folder could not be removed. Close what is using the folder, "
+         "then try again.")
+_UNFINISHED = "joyfillia-unfinished-history-"
+"""How the name begins that a half-made history is given before it is removed, with the mark of the call that made it."""
+
+
+def _take_back(whole: str, mark: str) -> str:
+    """Remove the history this very call started in `whole`, and say what is left of it ('' when nothing). It is this
+    call's while it holds the call's own `mark`, and it is only removed while its own files say that it surely has no
+    save. It is moved aside first: a move that fails removes nothing."""
+    made, aside = os.path.join(whole, ".git"), os.path.join(whole, f"{_UNFINISHED}{mark}")
+    if system.is_link(made) or not os.path.isfile(os.path.join(made, mark)) or not _without_a_save(whole):
+        return _LEFT
+    try:
+        os.rename(made, aside)
+    except OSError:
+        return _LEFT
+    try:
+        system.remove_tree(aside)
+    except OSError:
+        with contextlib.suppress(OSError):  # should it stay, no later save takes it in
+            Path(aside, ".gitignore").write_text("*\n", encoding="utf-8")
+        return f"What is left of it is in {os.path.basename(aside)}, in this folder. You can delete it."
+    return ""
+
+
+def _first_save(whole: str) -> bool:
+    """The first save of a folder whose history has none, its notes left out: for every caller, decided here. False
+    when it has a save already: nothing is done."""
+    if _has_a_save(whole):
+        return False
+    for name in kept_out_of_history(whole):
+        keep_out(whole, name)
+    _refuse_links_outside(whole)
+    _run(whole, "add", "-A", "--", ".", slow=True)
+    _run(whole, *_identity(whole), "commit", "-q", "--no-verify", "--allow-empty", "-m", FIRST_LINE, slow=True)
+    return True
+
+
 @one_call()
-def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -> bool:
+def ensure_history(folder: object) -> bool:
     """Give the folder a history if it has none: start one, then a first save of what is there.
-    Returns whether the first save was made now. A folder whose history is already kept is left alone.
-    The folders named in `kept_out` are kept out of the history before anything is saved."""
+    Returns whether the first save was made now. A folder whose history is already kept is left alone. When the
+    first save fails, a history started here is taken back (`_take_back`), and the refusal says why."""
     whole = _folder(folder)
     if not _kept(whole):
         entry = _git_entry(whole)
@@ -651,14 +695,21 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
             raise ValueError(_UNREADABLE if _holds_a_history(entry) else _NOT_OURS)
         # Unchecked, and judged by the next git: a history `init` made in a folder with no `.git` holds only git's own.
         _run(whole, "init", "-q", checking=True)
-    for name in kept_out:
-        keep_out(whole, name)
-    if _has_a_save(whole):
-        return False
-    _refuse_links_outside(whole)
-    _run(whole, "add", "-A", "--", ".", slow=True)
-    _run(whole, *_identity(whole), "commit", "-q", "--no-verify", "--allow-empty", "-m", FIRST_LINE, slow=True)
-    return True
+        mark = uuid.uuid4().hex
+        try:
+            Path(whole, ".git", mark).touch(exist_ok=False)
+            made = _first_save(whole)
+        except BaseException as failed:
+            left = _take_back(whole, mark)
+            if not isinstance(failed, (ValueError, OSError)):
+                raise
+            said = str(failed) if isinstance(failed, ValueError) else _TRY_AGAIN
+            why = {_TOO_SLOW: _TOO_LARGE, _TRY_AGAIN: _NOT_SAVED}.get(said, said)
+            raise ValueError(f"{why} {left}".strip()) from None
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(whole, ".git", mark))
+        return made
+    return _first_save(whole)
 
 
 @one_call()

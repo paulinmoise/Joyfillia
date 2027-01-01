@@ -530,7 +530,7 @@ def test_the_notes_folder_is_kept_out_when_a_folder_first_gets_a_history(store, 
     remember(store, menya, "The hall key is with Teta.")
     notes.refresh(store, menya.id)
 
-    history.ensure_history(str(folder), kept_out=notes.kept_out(str(folder)))
+    history.ensure_history(str(folder))
 
     assert git(folder, "ls-files").split() == ["index.html"]
     assert git(folder, "status", "--porcelain", "--untracked-files=all") == ""

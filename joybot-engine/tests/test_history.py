@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -652,3 +653,131 @@ def test_a_call_still_ends_with_the_same_sentence_when_ending_the_tree_itself_ti
     outcome, _ = git_that_starts_a_helper()
     assert isinstance(outcome, ValueError), "the call did not end within its limit plus 15 seconds"
     assert str(outcome) == "The folder's history took too long to answer. Nothing more was done; try again."
+
+
+# ── a first save that fails leaves nothing half made (brief 386) ─────────────
+
+
+def _too_slow(folder, monkeypatch):
+    """git is stopped in the middle of the first save, its lock left as a stopped git leaves it."""
+    real = history._start_and_wait
+
+    def stopped(command, *args, **more):
+        if "add" in command:
+            (folder / ".git" / "index.lock").write_text("", encoding="utf-8")
+            raise subprocess.TimeoutExpired(command, 120)
+        return real(command, *args, **more)
+
+    # git itself cannot be made slow on every computer: what stands in is the module's one start of a program.
+    monkeypatch.setattr(history, "_start_and_wait", stopped)
+    return "too large"
+
+
+def _a_history_inside(folder, monkeypatch):
+    (folder / "app").mkdir()
+    (folder / "app" / "main.txt").write_text("x", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(folder / "app")], check=True, timeout=30)
+    return "could not be saved"
+
+
+def _a_link_out(folder, monkeypatch):
+    (folder.parent / "elsewhere").mkdir()
+    (folder.parent / "elsewhere" / "theirs.txt").write_text("x", encoding="utf-8")
+    try:
+        os.symlink(folder.parent / "elsewhere", folder / "out", target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer lets no program make a link (Windows without the right to)")
+    return "leads outside"
+
+
+@pytest.mark.parametrize("fault", [_too_slow, _a_history_inside, _a_link_out])
+def test_a_first_save_that_fails_says_why_and_leaves_the_folder_as_it_was(cakes, monkeypatch, fault):
+    with monkeypatch.context() as patched:
+        words = fault(cakes, patched)
+        before, listed = everything(cakes), sorted(os.listdir(cakes))
+
+        with pytest.raises(ValueError, match=words) as refused:
+            history.ensure_history(str(cakes))
+
+        assert "git" not in str(refused.value).lower()
+        assert everything(cakes) == before and sorted(os.listdir(cakes)) == listed
+    for name in ("app", "out"):
+        if (cakes / name).is_symlink():
+            (cakes / name).unlink()
+        elif (cakes / name).exists():
+            shutil.rmtree(cakes / name)
+
+    assert history.ensure_history(str(cakes)) is True
+    assert git(cakes, "ls-files").split() == ["notes.md", "site/index.html"]
+    assert sorted(os.listdir(cakes)) == [".git", "notes.md", "site"]
+
+
+def test_a_history_that_was_there_before_is_never_removed_when_its_first_save_fails(cakes, monkeypatch):
+    git(cakes, "init", "-q")
+    git(cakes, "config", "user.name", "Keza")
+    _too_slow(cakes, monkeypatch)
+
+    with pytest.raises(ValueError):
+        history.ensure_history(str(cakes))
+
+    assert git(cakes, "config", "user.name").strip() == "Keza"
+
+
+def test_a_history_put_in_the_place_of_the_one_joyfillia_started_is_not_removed(cakes, monkeypatch):
+    """Only what this very call wrote a mark in is taken back: another's is left, whenever it was made."""
+    real = history._start_and_wait
+
+    def swapped(command, *args, **more):
+        if "add" in command:
+            shutil.rmtree(cakes / ".git")
+            subprocess.run(["git", "init", "-q", str(cakes)], check=True, timeout=30)
+            (cakes / ".git" / "theirs").write_text("x", encoding="utf-8")
+            raise subprocess.TimeoutExpired(command, 120)
+        return real(command, *args, **more)
+
+    monkeypatch.setattr(history, "_start_and_wait", swapped)
+    with pytest.raises(ValueError, match="could not be removed"):
+        history.ensure_history(str(cakes))
+
+    assert (cakes / ".git" / "theirs").is_file()
+
+
+def test_a_history_that_cannot_be_moved_aside_is_left_whole_and_the_words_say_so(cakes, monkeypatch):
+    _too_slow(cakes, monkeypatch)
+
+    def in_use(*_):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(history.os, "rename", in_use)
+    with pytest.raises(ValueError, match="could not be removed"):
+        history.ensure_history(str(cakes))
+
+    assert (cakes / ".git" / "HEAD").is_file() and (cakes / ".git" / "objects").is_dir()
+
+
+def test_one_moved_aside_that_cannot_be_deleted_is_named_and_is_in_no_later_save(cakes, monkeypatch):
+    with monkeypatch.context() as patched:
+        _too_slow(cakes, patched)
+
+        def in_use(_):
+            raise PermissionError("in use")
+
+        patched.setattr(history.system, "remove_tree", in_use)
+        with pytest.raises(ValueError, match="joyfillia-unfinished-history-"):
+            history.ensure_history(str(cakes))
+    assert not (cakes / ".git").exists()
+
+    assert history.ensure_history(str(cakes)) is True
+    assert git(cakes, "ls-files").split() == ["notes.md", "site/index.html"]
+
+
+def test_the_first_save_leaves_out_the_notes_joyfillia_writes_and_not_a_folder_of_the_persons_own(cakes):
+    for name, marked in (("brain", False), ("Brain notes", True)):
+        (cakes / name).mkdir()
+        (cakes / name / "page.md").write_text("x", encoding="utf-8")
+        if marked:
+            (cakes / name / ".joyfillia-notes").write_text("", encoding="utf-8")
+
+    history.ensure_history(str(cakes))
+
+    assert git(cakes, "ls-files").split("\n")[:-1] == ["brain/page.md", "notes.md", "site/index.html"]

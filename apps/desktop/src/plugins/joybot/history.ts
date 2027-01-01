@@ -2,7 +2,7 @@
 // what changed since the last save, save, undo all and bring it back, the list of saves.
 // A door that refuses throws, with the add-on's own words as the Error's message. Any other failure
 // (the bridge gave up, the engine is not there) throws NoAnswer, which carries no raw text to show.
-import { call, refusal } from './brain/api'
+import { call, LONG_WAIT_MS, refusal } from './brain/api'
 
 /** The most saves the add-on lists at once. A list this long may have been cut. */
 export const MOST_SAVES = 200
@@ -44,14 +44,6 @@ export interface FolderSave {
   at: string
   shared: boolean
 }
-
-/**
- * The time a door that reaches the online copy is given. The add-on gives git 120 s, then up to 10 s
- * to end it and 10 s more to wait for it (`history._SLOW`, `history_online._ENDING`). The bridge's own
- * 30 s would give up first and leave the Owner not knowing whether his saves went; this outlasts the
- * add-on, so its own "took too long" sentence is what he sees.
- */
-const ONLINE_WAIT_MS = 180_000
 
 /** No answer came from a door: the bridge gave up or broke. Its message is never shown; the screen says it in its own words. */
 export class NoAnswer extends Error {
@@ -133,7 +125,7 @@ export const historyApi = {
 
   /** Bring in what others shared. On a clash nothing is changed, and the clashing files come back. */
   getLatest(workspaceId: number): Promise<GotTheLatest> {
-    return post('online/get-latest', { workspace_id: workspaceId }, ONLINE_WAIT_MS)
+    return post('online/get-latest', { workspace_id: workspaceId }, LONG_WAIT_MS)
   },
 
   /** The site's own page for a new review request, from the folder's online copy; none when it has no known site. */
@@ -143,7 +135,7 @@ export const historyApi = {
 
   /** Send the saves only on this computer to the online copy. Only the Owner's own press calls this. */
   share(workspaceId: number): Promise<{ shared: number }> {
-    return post('online/share', { workspace_id: workspaceId }, ONLINE_WAIT_MS)
+    return post('online/share', { workspace_id: workspaceId }, LONG_WAIT_MS)
   }
 }
 

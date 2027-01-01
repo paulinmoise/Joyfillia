@@ -309,6 +309,7 @@ export const shell = {
     kept: 'Kept. Press Merge into the folder again to bring the rest in.',
     line: (agent: string, title: string) => (title ? `Work of ${agent}: ${title}` : `Work of ${agent} on a copy`),
     notDone: 'That did not work. Try again.',
+    cannotTell: 'Joyfillia cannot tell whether the merge was finished. Press Merge into the folder again: it goes on from where it was.',
     /** Said on the new Session the person lands on. */
     merged: (workspace: string) => `Your work is now in ${workspace}’s folder.`,
     thrownAway: (workspace: string) => `The copy was thrown away. ${workspace}’s folder stays as it is.`
@@ -447,7 +448,7 @@ export const shell = {
     /** Beside the time of a reply that was thought on the Owner's plan. */
     onPlan: 'on your plan',
     /** In place of an answer that is only the lines Joyfillia reads (chat/ownLines.ts). */
-    onlyChanges: 'Done. The changes are in Save and share.'
+    onlyChanges: 'Done. The changes are ready for you to save or merge.'
   },
   /** Lines the app words itself in a Session (chat/words.ts). */
   event: {
