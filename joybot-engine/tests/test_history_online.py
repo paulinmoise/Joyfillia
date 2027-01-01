@@ -514,6 +514,35 @@ def test_an_online_copy_that_never_answers_cannot_hang_the_call(kept, silent, mo
     assert time.monotonic() - started < 30 and TOKEN not in str(refused.value)
 
 
+def test_an_online_copy_that_never_says_what_it_has_is_not_waited_for_past_the_asks_own_time(kept, silent, monkeypatch):
+    monkeypatch.setattr(online, "_ASK", 2)
+    follows(kept, f"http://127.0.0.1:{silent}/online.git")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    started = time.monotonic()
+    with pytest.raises(ValueError, match="took too long"):
+        online.share(str(kept))
+    assert time.monotonic() - started < 25
+
+
+def test_the_send_has_only_what_is_left_of_the_presss_time(kept, bare, monkeypatch):
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    given, real, before = [], history._start_and_wait, refs(bare)
+
+    def watched(command, environment, limit, **more):
+        if "push" in command:
+            given.append(limit)
+        return real(command, environment, limit, **more)
+
+    monkeypatch.setattr(history, "_start_and_wait", watched)
+    monkeypatch.setattr(online, "_PRESS", 0)
+    with pytest.raises(ValueError, match="took too long"):
+        online.share(str(kept))
+    assert given == [] and refs(bare) == before
+    monkeypatch.setattr(online, "_PRESS", 60)
+    assert online.share(str(kept)) == {"shared": 1}
+    assert len(given) == 1 and 0 < given[0] < 60
+
+
 def test_nothing_the_online_copy_says_is_logged(kept, refusing, caplog):
     follows(kept, f"http://moses:{TOKEN}@127.0.0.1:{refusing}/online.git")
     with caplog.at_level("DEBUG"), pytest.raises(ValueError):
@@ -630,6 +659,27 @@ def test_send_back_1_finding_4_the_remote_shares_go_to_passes_every_refusal(kept
     assert refs(fork) == {} and refs(bare) == before
 
 
+@pytest.mark.parametrize(("key", "why"), [("url", "_NOT_AN_ONLINE_ADDRESS"), ("pushurl", "_NOT_AN_ONLINE_ADDRESS"), ("second", "_ONE_ADDRESS")])
+def test_the_address_of_another_push_remote_is_checked_before_anything_is_asked_or_sent(kept, bare, fork, decoy, monkeypatch, key, why):
+    """A history that is there and would take the saves: only the check of its address stands in the way (review 392)."""
+    inner = a_bare_history(kept.parent / "inner.git")
+    git(kept, "remote", "add", "fork", "https://fork.example/cakes.git")
+    if key == "second":
+        git(kept, "config", "--add", "remote.fork.url", DECOY)
+    else:
+        git(kept, "config", f"remote.fork.{key}", inner.as_posix())
+    git(kept, "config", f"branch.{branch(kept)}.pushRemote", "fork")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    reached, real = [], history._start_and_wait
+    monkeypatch.setattr(history, "_start_and_wait", lambda command, *args, **kwargs: (
+        reached.extend({"ls-remote", "push"} & set(command)), real(command, *args, **kwargs))[1])
+
+    with pytest.raises(ValueError) as refused:
+        online.share(str(kept))
+    assert str(refused.value) == getattr(online, why) and reached == []
+    assert refs(inner) == refs(fork) == refs(decoy) == {}
+
+
 def test_send_back_1_finding_4_a_push_remote_that_is_not_a_remote_is_refused(kept, bare):
     git(kept, "config", f"branch.{branch(kept)}.pushRemote", "https://elsewhere.example/cakes.git")
     saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
@@ -732,6 +782,155 @@ def test_send_back_1_finding_9_the_clean_up_after_the_time_limit_has_limits_of_i
     with pytest.raises(ValueError, match="took too long"):
         online.get_latest(str(kept))
     assert time.monotonic() - started < 30
+
+
+# ── what an Agent writes while Get the latest is under way (brief 394) ────────
+
+
+def written(folder, text: str, file: str = "config") -> None:
+    """Added to the folder's settings as an Agent may: the file itself, no git."""
+    with open(Path(folder) / ".git" / file, "a", encoding="utf-8", newline="\n") as opened:
+        opened.write(text)
+
+
+def as_the_fetch(monkeypatch, *, starts=None, ends=None) -> None:
+    """Something done once git was told to fetch and before it starts, or right after it ended."""
+    real = history._start_and_wait
+
+    def around(command, *args, **kwargs):
+        fetches = "fetch" in command
+        if fetches and starts:
+            starts()
+        done = real(command, *args, **kwargs)
+        if fetches and ends:
+            ends()
+        return done
+
+    monkeypatch.setattr(history, "_start_and_wait", around)
+
+
+@pytest.mark.parametrize("text", [
+    "[remote \"origin\"]\n\turl = {decoy}\n", "[url \"{decoy}\"]\n\tinsteadOf = {online}\n", "[core]\n\tsshCommand = {program}\n",
+    "[credential]\n\thelper = {program}\n", "[remote \"origin\"]\n\tuploadpack = {program}\n",
+])
+def test_a_setting_written_as_get_the_latest_starts_turns_nothing(kept, bare, other, decoy, tmp_path, monkeypatch, text):
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    ran = tmp_path / "it-ran"
+    program = a_program(tmp_path / "program.sh", f'touch "{ran.as_posix()}"\nexit 1\n')
+    Path(program).chmod(0o755)
+    before = git(kept, "rev-parse", "HEAD")
+    as_the_fetch(monkeypatch, starts=lambda: written(kept, text.format(decoy=decoy.as_posix(), online=ONLINE, program=program)))
+    with pytest.raises(ValueError):  # judged again when the fetch is done: the folder is not written in by such settings
+        online.get_latest(str(kept))
+    assert not ran.exists() and not (kept / "notes.md").exists() and git(kept, "rev-parse", "HEAD") == before
+
+
+def test_a_program_named_while_the_latest_is_fetched_never_runs(kept, bare, other, tmp_path, monkeypatch):
+    """The files are written after the fetch, and a filter of the folder's settings runs on each file that is written."""
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    ran = tmp_path / "it-ran"
+    (kept / ".git" / "info").mkdir(exist_ok=True)
+    as_the_fetch(monkeypatch, ends=lambda: (
+        written(kept, f"[filter \"x\"]\n\tsmudge = touch '{ran.as_posix()}' && cat\n"),
+        (kept / ".git" / "info" / "attributes").write_text("* filter=x\n", encoding="utf-8"),
+    ))
+    with pytest.raises(ValueError, match="start a program"):
+        online.get_latest(str(kept))
+    assert not ran.exists() and not (kept / "notes.md").exists()
+
+
+def test_another_branch_taken_up_while_the_latest_is_fetched_gets_nothing(kept, bare, other, monkeypatch):
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    git(kept, "branch", "-q", "mine")
+    git(kept, "config", "branch.mine.remote", "origin")
+    git(kept, "config", "branch.mine.merge", f"refs/heads/{branch(kept)}")
+    before = git(kept, "rev-parse", "mine")
+    as_the_fetch(monkeypatch, ends=lambda: git(kept, "symbolic-ref", "HEAD", "refs/heads/mine"))
+    with pytest.raises(ValueError) as refused:
+        online.get_latest(str(kept))
+    assert str(refused.value) == online._MOVED and git(kept, "rev-parse", "mine") == before
+
+
+def test_a_program_named_as_git_starts_never_runs_where_a_sign_in_is_asked(kept, refusing, tmp_path, monkeypatch):
+    """A real online copy that asks who calls: git then starts the credential helper it has been given."""
+    ran = tmp_path / "it-ran"
+    follows(kept, f"http://127.0.0.1:{refusing}/online.git")
+    as_the_fetch(monkeypatch, starts=lambda: written(kept, f"[credential]\n\thelper = \"!touch '{ran.as_posix()}' #\"\n"))
+    with pytest.raises(ValueError) as refused:
+        online.get_latest(str(kept))
+    assert str(refused.value) == online._SIGN_IN and not ran.exists()
+
+
+# ── what worked before the settings were handed over still does (brief 394) ───
+
+
+@pytest.mark.parametrize("when", ["gitdir:{folder}/", "hasconfig:remote.*.url:https://online.example/**"])
+def test_the_owners_own_settings_for_some_folders_still_count(kept, bare, other, tmp_path, when):
+    """The Owner may keep a sign-in, or another address, for the folders of one place or of one online copy."""
+    everywhere = tmp_path / "global.gitconfig"
+    (tmp_path / "some").write_text(everywhere.read_text(encoding="utf-8"), encoding="utf-8")
+    shared_by(other, "notes.md", "Deliveries on Friday\n", "Deliveries")
+    everywhere.write_text(
+        f'[includeIf "{when.format(folder=kept.as_posix())}"]\n\tpath = "{(tmp_path / "some").as_posix()}"\n', encoding="utf-8")
+    assert online.get_latest(str(kept))["brought_in"] == 1
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    assert online.share(str(kept)) == {"shared": 1}
+    assert refs(bare)[f"refs/heads/{branch(kept)}"] == git(kept, "rev-parse", "HEAD").strip()
+
+
+@pytest.mark.parametrize("kept_as", ["--object-format=sha256", "--ref-format=reftable"])
+def test_a_history_kept_in_another_way_shares_and_gets_the_latest(tmp_path, kept_as):
+    place, here, there = tmp_path / "online.git", tmp_path / "Here", tmp_path / "There"
+    for where, bare in ((place, ["--bare"]), (here, []), (there, [])):
+        if subprocess.run(["git", "init", "-q", *bare, kept_as, str(where)], check=False, capture_output=True, timeout=30).returncode:
+            pytest.skip("this git keeps no history in that way")
+    answered_by(ONLINE, place)
+    for folder in (here, there):
+        following(folder, ONLINE)
+    (here / "a.md").write_text("a\n", encoding="utf-8")
+    git(here, "add", "-A")
+    git(here, "commit", "-q", "-m", "A")
+    assert online.share(str(here)) == {"shared": 1} and online.share(str(here)) == {"shared": 0}
+    assert refs(place)[f"refs/heads/{branch(here)}"] == git(here, "rev-parse", "HEAD").strip()
+    git(there, "pull", "-q")
+    (there / "b.md").write_text("b\n", encoding="utf-8")
+    git(there, "add", "-A")
+    git(there, "commit", "-q", "-m", "B")
+    assert online.share(str(there)) == {"shared": 1}
+    assert online.get_latest(str(here))["brought_in"] == 1 and (here / "b.md").exists()
+
+
+def test_a_call_that_reaches_out_leaves_nothing_behind_and_no_address_in_a_file(kept, bare, tmp_path, monkeypatch):
+    import tempfile
+
+    scratch, seen = tmp_path / "scratch", []
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    monkeypatch.setattr(history, "_no_hooks", None)
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    real = history._start_and_wait
+
+    def reading(command, *args, **kwargs):
+        seen.extend(one.read_text(encoding="utf-8") for one in scratch.rglob("*") if one.is_file())
+        return real(command, *args, **kwargs)
+
+    monkeypatch.setattr(history, "_start_and_wait", reading)
+    online.share(str(kept))
+    online.get_latest(str(kept))
+    assert seen and not any("online.example" in text for text in seen)
+    assert [one for one in scratch.rglob("*") if one.is_file()] == []
+
+
+def test_a_push_address_in_the_settings_of_the_worktree_is_the_one_asked_and_sent_to(kept, bare, decoy):
+    """git reads them too (`extensions.worktreeConfig`): with one in each file there are two places, and nothing goes."""
+    git(kept, "config", "remote.origin.pushurl", ONLINE)
+    git(kept, "config", "extensions.worktreeConfig", "true")
+    written(kept, f'[remote "origin"]\n\tpushurl = {DECOY}\n', "config.worktree")
+    saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
+    before = refs(bare)
+    with pytest.raises(ValueError) as refused:
+        online.share(str(kept))
+    assert str(refused.value) == online._ONE_ADDRESS and refs(bare) == before and refs(decoy) == {}
 
 
 # ── the doors ─────────────────────────────────────────────────────────────────

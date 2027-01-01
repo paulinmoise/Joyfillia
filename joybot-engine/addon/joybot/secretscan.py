@@ -232,17 +232,19 @@ _ELEVEN = re.compile(rb"[A-Za-z0-9_\-]{11}")
 _JWT_HEAD = re.compile(rb"[A-Za-z0-9_\-]{0,4096}+")
 _JWT_REST = re.compile(rb"eyJ" + _T + rb"{8,}+\." + _T + rb"{8,}+")
 _BOT_DIGITS = re.compile(rb"\d{8,10}\Z")
-_A_DIGIT = re.compile(rb"\d")
+_WORDS = re.compile(rb"(?:[a-z]++|[A-Z][a-z]++|[A-Z]++)(?:-(?:[a-z]++|[A-Z][a-z]++|[A-Z]++))*+")
 _WORDS_AND_NUMBERS = re.compile(rb"(?:[a-z]++|\d{1,4}+)(?:-(?:[a-z]++|\d{1,4}+))*+")
 
 
 def _a_name(body: bytes) -> bool:
     """Whether what follows `sk-` is the rest of a name made of words, such as a file's or a branch's that begins with
     "desk-" or "task-", and not a key. What stands before is not asked: a letter there may be the end of an escape. The
-    body is a name when it holds no digit at all, or when every part of it between hyphens is small letters only or a
-    number of at most four digits. One part that mixes the two, or holds a capital, a `_` or a longer number, makes it
-    a key. A name taken for a key at every share teaches people to press the question away (brief 388)."""
-    return not _A_DIGIT.search(body) or _WORDS_AND_NUMBERS.fullmatch(body) is not None
+    body is a name in two cases, by its parts between hyphens. With no digit: each part is written as a word is, in
+    small letters, with one capital before small letters, or all in capitals (brief 394: a made-up key may hold no digit,
+    and its capitals then stand anywhere). With one: each part is small letters only or a number of at most four digits.
+    Any other part, an empty one too, makes it a key. A name taken for a key at every share teaches people to press the
+    question away (brief 388)."""
+    return _WORDS.fullmatch(body) is not None or _WORDS_AND_NUMBERS.fullmatch(body) is not None
 
 
 def _jwts(data: bytes, room: int) -> Iterable[tuple[int, int]]:
