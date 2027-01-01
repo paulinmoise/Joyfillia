@@ -41,6 +41,14 @@ _OWNER_WORD = "owner"
 """Words that hold this, and that the Owner did not say, are marked (`who_label`): a small model believed a Memory's
 own "the Owner corrected this". Not covered: look-alikes in another alphabet, other languages, the Owner's own name."""
 
+_OWNER_MARK = r"(?:the owner (?:said|corrected this)|as said by the owner(?:; the owner did not write or correct this)?)"
+_COPIED_MARK = re.compile(
+    rf"\([^()]*\b{_OWNER_MARK}, \d{{4}}-\d\d-\d\d\)|\b{_OWNER_MARK} \([^()]*, \d{{4}}-\d\d-\d\d\)", re.IGNORECASE
+)
+"""Joyfillia's own mark that names the Owner, as `recall_line` writes it and as it wrote it before brief 398. An Agent
+that saves a line it was given copies the mark into the new Memory's words, and a small model then believes it."""
+_LEFT_OUT = "[copied mark left out]"
+
 COMPANY = "Company memory"
 
 REMEMBER_TOOL = {
@@ -119,13 +127,21 @@ def date_label(memory: Memory) -> str:
     return (memory.edited_at or memory.recorded_at)[:10]
 
 
+def words(memory: Memory) -> str:
+    """A Memory's words as an Agent is given them, in its line and in the search's answer: on one line, a sign that
+    does not show written by its code, and without a copied mark unless the Owner wrote it. What is kept, and what the
+    Owner reads, does not change."""
+    text = shown.visible(" ".join(memory.text.split()), lines=True)
+    return text if memory.stated_by_owner else _COPIED_MARK.sub(_LEFT_OUT, text)
+
+
 def recall_line(memory: Memory, names: Mapping[int, str]) -> str:
     """Joyfillia's words first, where no Memory can stand, then the Memory's words in quotes. A model credited the
     Owner with a Memory's own "(…, the Owner corrected this, …)" while Joyfillia's words stood after it (brief 398)."""
     # One line, whatever the Memory or a name contains: a line break would read as a second Memory.
     who = who_label(memory)
     where = " ".join(where_label(memory, names).split())
-    text = shown.visible(" ".join(memory.text.split()), lines=True)
+    text = words(memory)
     if len(text) > _MAX_LINE_TEXT:
         text = text[:_MAX_LINE_TEXT].rstrip() + "…"
     # Quoted as JSON quotes it, after the cut, so that no quote sign or backslash in the words can end the quotes.

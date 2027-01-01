@@ -444,7 +444,7 @@ class BrainProvider(MemoryProvider):
             ok=True,
             memories=[
                 {
-                    "text": " ".join(memory.text.split()),
+                    "text": recall.words(memory),
                     "where": recall.where_label(memory, names),
                     "who": recall.who_label(memory),
                     "date": recall.date_label(memory),
