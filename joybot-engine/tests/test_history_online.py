@@ -743,6 +743,7 @@ def test_send_back_1_finding_5_a_first_contact_with_an_unknown_server_is_one_sen
 
 def test_send_back_1_finding_6_a_push_the_online_copy_declines_says_so(kept, bare):
     (bare / "hooks" / "pre-receive").write_text("#!/bin/sh\necho 'this branch is protected' >&2\nexit 1\n", encoding="utf-8", newline="\n")
+    (bare / "hooks" / "pre-receive").chmod(0o755)
     saved_here(kept, "prices.md", "Sponge 11\n", "Sponge up")
     before = refs(bare)
 

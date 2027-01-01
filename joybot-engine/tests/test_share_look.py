@@ -218,15 +218,15 @@ def test_a_save_shown_as_another_is_looked_at_as_it_goes(kept, bare):
     assert said(asked(kept)) == [("k.md", "key")]
 
 
-def test_older_saves_hidden_by_a_false_line_stop_the_share_in_words(kept, bare):
+def test_a_false_line_hides_no_older_save_from_the_look(kept, bare):
+    """git reads no such line since brief 391, so the key is found in the save it stands in, and asked about."""
     before = tip(kept)
     saved(kept, {"k.md": a_key()}, "With a key")
     last = saved(kept, {"k.md": "gone\n"}, "Without")
     (kept / ".git" / "info").mkdir(exist_ok=True)
     (kept / ".git" / "info" / "grafts").write_text(f"{last} {before}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="hidden") as refused:
-        online.share(str(kept))
-    assert "git" not in str(refused.value).lower() and on_line(bare, branch(kept)) == before
+    assert said(asked(kept)) == [("k.md", "key")]
+    assert on_line(bare, branch(kept)) == before
 
 
 def test_thousands_of_saves_are_looked_at(kept, bare):
