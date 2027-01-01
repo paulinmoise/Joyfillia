@@ -41,6 +41,7 @@ vi.mock('@/lib/haptics', () => ({
 
 vi.mock('@/lib/spoken-reply', () => ({
   adoptSpokenReplySession: vi.fn(),
+  assistantTurnKey: vi.fn(() => undefined),
   markAssistantIdSpoken: vi.fn(),
   resolveSpokenReply: vi.fn(() => null)
 }))

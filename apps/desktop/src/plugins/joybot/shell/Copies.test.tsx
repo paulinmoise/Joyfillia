@@ -26,7 +26,6 @@ vi.mock('../hermes', () => ({
   useConversationRows: () => engine.rows,
   useAgents: () => ({ agents: ['frank', 'shema', 'teta'].map(id => ({ id, name: id[0].toUpperCase() + id.slice(1) })), reach: 'ready' })
 }))
-vi.mock('../brain/useBrain', () => ({ useWorkspaces: () => [{ id: 4, name: 'MenyaAI', folder: 'D:\\Work\\MenyaAI' }] }))
 vi.mock('../face', () => ({ AgentFace: ({ id }: { id: string }) => <i data-testid={`face-${id}`} /> }))
 
 import { Copies } from './Copies'
@@ -45,7 +44,7 @@ let answer: { copies: Record<string, unknown>[]; archived?: Record<string, unkno
 const show = () =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Copies workspaceId={4} />
+      <Copies workspace={{ id: 4, name: 'MenyaAI', folder: 'D:\\Work\\MenyaAI', memberIds: [], readerIds: [], memoryCount: 0, tint: null }} />
     </QueryClientProvider>
   )
 
