@@ -1319,3 +1319,5 @@ Nothing here loses work in everyday use; where it could, it says so.
 ## Found by review 401 in the check at use (2 January 2027; open, owner: brief 400)
 
 - **On `main` since brief 368: a changed Library skill is read when it is asked for by an odd name** (`plugin:plain-words:.`): the check takes the name apart otherwise than the engine does, finds nothing, and lets the call go (`skill_use.py`, `_named_by`). By reading, not tried yet. Being closed in brief 400: the engine's own functions say which file a name leads to.
+- **Skills reach a prompt by roads the check at use does not see** (the engine's own, as brief 380 says): a person's own `/name`, bundles and preloaded skills.
+- **`skills_list` and the list of skills in an Agent's prompt show the name and description of every skill in a trusted folder,** also of one put there or changed after the start. Its words are refused, its description is read. Wants a brief: the list given to an Agent leaves out what the check would refuse.
