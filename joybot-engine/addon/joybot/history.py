@@ -42,10 +42,11 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from . import history_back as _back
@@ -270,7 +271,11 @@ def _start_and_wait(
 def _environment() -> dict[str, str]:
     """The computer's environment for one call, without what would point git at another history, change how it
     reads names, or hand it settings; and no object a call needs is fetched from a remote the folder names (a
-    partial clone's `uploadpack`, or an `ext::` command its `protocol.*` allows, brief 279, finding 4)."""
+    partial clone's `uploadpack`, or an `ext::` command its `protocol.*` allows, brief 279, finding 4).
+
+    A git that only looks takes no lock: a status would take the one of the folder's list, to write down what it saw,
+    just when a press needs it. And every object and every parent is the one the save itself names: whoever can write in
+    the folder can have git read another in its place (`git replace`, `info/grafts`) (brief 391, review 389)."""
     environment = {
         key: value for key, value in os.environ.items()
         if key not in _ELSEWHERE and key not in _PATTERNS and key not in _SETTINGS_HANDED
@@ -278,6 +283,9 @@ def _environment() -> dict[str, str]:
     }
     environment["GIT_TERMINAL_PROMPT"] = "0"  # nothing waits for a password nobody can type
     environment["GIT_NO_LAZY_FETCH"] = "1"
+    environment["GIT_OPTIONAL_LOCKS"] = "0"
+    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    environment["GIT_GRAFT_FILE"] = os.devnull
     return environment
 
 
@@ -337,9 +345,22 @@ def _run(
         raise ValueError(_TOO_SLOW_ONLINE if reaching is not None else _TOO_SLOW) from None
     if check and done.returncode != 0:
         if b"index.lock" in done.stderr:
-            raise ValueError(_LOCK_HELD if left == _lock.HELD else _LOCKED)
+            raise ValueError(_lock_said(left))
         raise ValueError(_TRY_AGAIN)
     return done
+
+
+def _lock_said(left: str | None) -> str:
+    return _LOCK_HELD if left == _lock.HELD else _LOCKED
+
+
+def _refuse_a_lock(folder: str) -> None:
+    """Refused in words when the folder's list is locked now, for a change that writes files before it needs the list. A
+    lock nobody holds is removed, as for any change (`_free_once`)."""
+    if os.path.lexists(_index_lock(folder)):
+        left = _free_once(folder)
+        if left not in (_lock.FREED, _lock.GONE):
+            raise ValueError(_lock_said(left))
 
 
 def _free_once(folder: str) -> str | None:
@@ -839,10 +860,11 @@ def ensure_history(folder: object) -> bool:
 @one_call()
 def changes(folder: object) -> dict:
     """Each file changed, new or removed since the last save. A folder with no history has none,
-    and is not given one. Only when there are any, what no save takes in (`look`): `own_history`,
-    folders with a history of their own; `not_looked_at`, changed files git was told not to look at."""
+    and is not given one; nor has one whose history holds no save yet (a first save a killed program cut off): nothing
+    changed since a save, and `ensure_history` makes the first. Only when there are any, what no save takes in (`look`):
+    `own_history`, folders with a history of their own; `not_looked_at`, changed files git was told not to look at."""
     whole = _folder(folder)
-    if not _kept(whole):
+    if not _kept(whole) or _without_a_save(whole):  # read from its files, for the panel asks this every 4 seconds
         return {"history": False, "changes": []}
     found, held = look(whole)
     return {"history": True, "changes": found, **_named_apart(held)}
@@ -923,14 +945,7 @@ def _everything_now(whole: str, index: str, rules: str) -> str:
 
     git("read-tree", "HEAD")
     saved = _held.read_index(_text(git("ls-files", "-v", "-s", "-z")))
-    excluded = os.path.join(whole, ".git", "info", "exclude")
-    try:
-        with open(excluded, "rb") as opened:
-            own_rules = opened.read(1 << 20).decode("utf-8", "replace")
-    except FileNotFoundError:
-        own_rules = ""
-    with open(rules, "w", encoding="utf-8", newline="\n") as written:  # later lines weigh more, as git reads them
-        written.write("\n".join([_global_rules(git), own_rules, *_saved_rules(git, "HEAD"), ""]))
+    _write_rules(git, whole, "HEAD", rules)
     git("add", "-u", "--", ".", slow=True)
     new = others()
     left = [name for name in new if name.endswith("/")] + others("--ignored")
@@ -943,6 +958,24 @@ def _everything_now(whole: str, index: str, rules: str) -> str:
     _refuse_hidden_links_outside(whole, new)
     _keep_new(whole, index, new)
     return _text(git("write-tree")).strip()
+
+
+def _write_rules(git, whole: str, save: str, rules: str, beside: Iterable[str] = ()) -> None:
+    """Write to the file `rules` what is left out of saves when the folder is as it is at `save`: the computer's own
+    rules, the folder's that no save holds, and those of the save. `beside`: files of rules in the folder that no save
+    holds either, so they stay when it goes there."""
+    try:
+        with open(os.path.join(whole, ".git", "info", "exclude"), "rb") as opened:
+            own_rules = opened.read(1 << 20).decode("utf-8", "replace")
+    except FileNotFoundError:
+        own_rules = ""
+    more = {}
+    for name in beside:
+        with contextlib.suppress(OSError), os.fdopen(system.open_read_only(os.path.join(whole, name)), "rb") as opened:
+            # one that is a link, or cannot be read, git passes by too
+            more[name] = opened.read(1 << 20).decode("utf-8", "replace")
+    with open(rules, "w", encoding="utf-8", newline="\n") as written:  # later lines weigh more, as git reads them
+        written.write("\n".join([_global_rules(git), own_rules, *_saved_rules(git, save, more), ""]))
 
 
 def _refuse_hidden_links_outside(whole: str, names: list[str]) -> None:
@@ -989,17 +1022,45 @@ def _size_of(path: str) -> int:
 # ── going back: to an older save, or to what one Undo all took away (brief 385) ──
 
 _MOST_COUNTED = 5000
-_counted: dict[tuple[str, str], tuple[int, int]] = {}
+_counted: dict[tuple[str, str], tuple[int, int] | None] = {}
 """How many files one Undo all took away, and how many were saved again since, by its hidden save and the last save:
-neither ever changes, so each is counted once (200 rows of 10 000 files take 3 seconds). Emptied at `_MOST_COUNTED`."""
+neither ever changes, so each is counted once (200 rows of 10 000 files take 3 seconds). None: it cannot be read.
+Emptied at `_MOST_COUNTED`."""
+_LIST_WAIT = 0.2
+"""Seconds between two tries to renew the folder's own list, after the files are written."""
+_LIST_TRIES = 10
 _WHOLE_FOLDER = ("-c", "core.sparseCheckout=false", "-c", "core.safecrlf=false")
 """For the private lists of files `_go_to` makes: every file counts, whatever the folder's settings leave out of sight,
 and line ends that would not come back the same stop nothing (the bytes are compared, not written)."""
 
 
 def _all_undone(whole: str) -> dict[str, _back.Undone]:
-    """What each Undo all took away and nobody brought back or let go yet, newest first, by the id of its hidden save."""
-    return _back.all_undone(_text(_run(whole, "for-each-ref", "--sort=-refname", f"--format={_back.UNDONE_FIELDS}", _UNDONE)))
+    """What each Undo all took away and nobody brought back or let go yet, newest first, by the id of its hidden save.
+    Anyone who can write in the folder can break one: it is passed over, and hides no other."""
+    listed = [(kept, ref) for kept, ref in (line.split(" ", 1) for line in _text(
+        _run(whole, "for-each-ref", "--sort=-refname", "--format=%(objectname) %(refname)", _UNDONE)).splitlines())]
+    read: list[str] = []
+    _each_half(list(dict.fromkeys(kept for kept, _ in listed)), lambda some: read.append(_text(_run(
+        whole, "log", "--no-walk=unsorted", "--ignore-missing", f"--format={_back.UNDONE_FIELDS}", "--stdin",
+        feed="".join(f"{kept}\n" for kept in some).encode()))))
+    return _back.all_undone(listed, "".join(read))
+
+
+def _each_half(asked: list[Any], read: Callable[[list[Any]], None]) -> list[Any]:
+    """`read` all of `asked` in one git. When git cannot, because one of them is broken, each half alone, and so on: what
+    cannot be read even alone is given back."""
+    if not asked:
+        return []
+    try:
+        read(asked)
+        return []
+    except ValueError as refused:
+        if str(refused) != _TRY_AGAIN:
+            raise
+    if len(asked) == 1:
+        return asked
+    half = len(asked) // 2
+    return [*_each_half(asked[:half], read), *_each_half(asked[half:], read)]
 
 
 def _one_undone(whole: str, kept: object) -> _back.Undone:
@@ -1054,8 +1115,9 @@ def bring_back(folder: object, kept: object, seen: object = None) -> dict:
     for name in _back.without_own(changing, standing)[1]:  # left out, it would be let go below and never come back
         raise ValueError(_back.IN_THE_WAY.format(_back.named(name)))
     _go_to(whole, last, changing)
-    for ref in one.refs:  # last, when every file is in the folder
-        _run(whole, "update-ref", "-d", ref, one.kept)
+    for ref in one.refs:  # last, when every file is in the folder; one that cannot go now stays listed, and nothing is lost
+        with contextlib.suppress(ValueError):
+            _run(whole, "update-ref", "-d", ref, one.kept, check=False)
     return {"brought_back": one.kept}
 
 
@@ -1072,13 +1134,18 @@ def undone(folder: object) -> dict:
     if len(_counted) + len(new) > _MOST_COUNTED:
         _counted.clear()
         new = found
-    differ = _differences(whole, [*((one.kept, one.base) for one in new), *((one.base, last) for one in new)])
-    for one in new:
-        took = _back.without_own(differ.get(one.kept, []))[0]
-        _counted[one.kept, last] = len(took), _back.on_top(took, differ.get(one.base, []))[1]
-    return {"seen": last, "undone": [
-        {"kept": one.kept, "at": one.at, "files": _counted[one.kept, last][0], "again": _counted[one.kept, last][1]}
-        for one in found]}
+
+    def count(some: list[_back.Undone]) -> None:
+        differ = _differences(whole, [*((one.kept, one.base) for one in some), *((one.base, last) for one in some)])
+        for one in some:
+            took = _back.without_own(differ.get(one.kept, []))[0]
+            _counted[one.kept, last] = len(took), _back.on_top(took, differ.get(one.base, []))[1]
+
+    for broken in _each_half(new, count):
+        _counted[broken.kept, last] = None
+    counts = [(one, _counted[one.kept, last]) for one in found]
+    return {"seen": last, "undone": [{"kept": one.kept, "at": one.at, "files": files[0], "again": files[1]}
+                                     for one, files in counts if files]}
 
 
 @one_call()
@@ -1094,13 +1161,20 @@ def let_go(folder: object, kept: object, yes: object) -> dict:
     return {"let_go": one.kept}
 
 
+def _own_line(whole: str, most: int | None = None) -> set[str]:
+    """The saves the folder itself was at, one after another: from the last save, each one's first parent (at most
+    `most`). A save made beside them, in a copy or by somebody else, and merged in later is none: the folder was never as
+    it is there, so going back to it would take out what was saved meanwhile."""
+    return set(_text(_run(whole, "rev-list", "--first-parent", *([] if most is None else [f"--max-count={most}"]), "HEAD",
+                          slow=True)).split())
+
+
 def _to_a_save(whole: str, save: object) -> tuple[str, list[_back.Change], list[str]]:
     """The last save, what going back to `save` changes in the folder, and the folders with a history of their own it
-    leaves as they are. `save` must be the whole id of a save in this folder's own past: not a hidden save's, nor one
-    of the online copy that was never brought in. Refused while the folder has changes."""
+    leaves as they are. `save` must be the whole id of a save of this folder's own line (`_own_line`): not a hidden
+    save's, nor one of the online copy that was never brought in. Refused while the folder has changes."""
     asked = save if isinstance(save, str) and _AN_ID.fullmatch(save) else None
-    if (asked is None or _text(_run(whole, "cat-file", "-t", asked, check=False)).strip() != "commit"
-            or _run(whole, "merge-base", "--is-ancestor", asked, "HEAD", check=False).returncode != 0):
+    if asked is None or asked not in _own_line(whole):
         raise LookupError("That is not a save of this folder.")
     standing = _own_beside_the_saves(whole)
     last = _last_save(whole)
@@ -1110,15 +1184,39 @@ def _to_a_save(whole: str, save: object) -> tuple[str, list[_back.Change], list[
 @one_call()
 def look_back(folder: object, save: object) -> dict:
     """What bringing back an older save would do, for the question asked first: how many files change, and by name the
-    folders with a history of their own, which stay as they are. Refused for every reason `back_to` would be. Nothing
-    is changed. `seen`, the last save this is true for, is given back to `back_to`."""
+    folders with a history of their own, which stay as they are. Only when there are any, files that are left out today
+    and would not be any more, by that save's own rules (`let_in`, at most `history_back.NAMED`, and `let_in_count`): the
+    next Save would take them in. Refused for every reason `back_to` would be, but a lock, which may be gone by the yes.
+    Nothing is changed. `seen`, the last save this is true for, is given back to `back_to`."""
     whole = _with_history(folder)
     last, changing, own = _to_a_save(whole, save)
     if not changing:
         raise ValueError("The folder is already as it was at this save.")
     with tempfile.TemporaryDirectory(prefix="joyfillia-look-") as scratch:
-        _may_go_to(whole, last, changing, os.path.join(scratch, "index"))
-    return {"files": len(changing), "own": own, "seen": last}
+        index = os.path.join(scratch, "index")
+        _may_go_to(whole, last, changing, index)
+        found = _let_in(whole, str(save), index, os.path.join(scratch, "rules"))
+    return {"files": len(changing), "own": own, "seen": last, **_back.let_in(found, holds_secrets)}
+
+
+def _let_in(whole: str, save: str, index: str, rules: str) -> list[str]:
+    """The files no save holds that are left out today and would not be with the folder as it is at `save`: those its
+    rules do not hide, nor a file of rules that no save holds either (a folder that leaves itself out). `index`: a private
+    list of the last save's files. Asked only of a folder with nothing unsaved, so all it finds is left out today."""
+    def git(*args: str, **more):
+        return _run(whole, *args, index=index, **more)
+
+    def shown() -> list[str]:
+        return [name for name in _names(git("ls-files", "-z", "--others", f"--exclude-from={rules}", slow=True))
+                if not name.endswith("/")]  # a folder with a history of its own: no Save takes it in
+
+    _write_rules(git, whole, save, rules)
+    found = shown()
+    beside = [name for name in found if name.rpartition("/")[2] == ".gitignore"]
+    if beside:
+        _write_rules(git, whole, save, rules, beside)
+        found = shown()
+    return found
 
 
 @one_call()
@@ -1142,7 +1240,8 @@ def _go_to(whole: str, last: str, changing: list[_back.Change], *, staged: bool 
     meanwhile, so a git that is ended leaves nothing behind.
 
     `staged`: the folder's own list then says so too, so the next Save keeps even a file that is left out by now. Not
-    for what Undo all took away: a file left out by now stays out of the next Save."""
+    for what Undo all took away: a file left out by now stays out of the next Save. A lock in the way of that list is met
+    before the first byte. Should another program take it meanwhile, the files came back all the same, and that is said."""
     if not changing:
         return
     with tempfile.TemporaryDirectory(prefix="joyfillia-back-") as scratch:
@@ -1153,23 +1252,57 @@ def _go_to(whole: str, last: str, changing: list[_back.Change], *, staged: bool 
                   sorted(changing, key=lambda one: one.stays)]  # taken away first: a file may become a folder
         _run(whole, *_WHOLE_FOLDER, "update-index", "--add", "-z", "--index-info", index=wanted, feed=_nul(orders))
         target = _text(_run(whole, "write-tree", index=wanted)).strip()
+        if staged:
+            _refuse_a_lock(whole)
+        # Once more, with no git between this and the write: git writes over a file the history leaves out, without a word.
+        _back.refuse_in_the_way(whole, changing)
         try:
             done = _run(whole, *_WHOLE_FOLDER, "read-tree", "-m", "-u", last, target, index=index, slow=True,
                         check=False).returncode == 0
         except ValueError:  # it took too long and was ended: said below, by what is in the folder
             done = False
-        if done and staged:  # each file's time in the folder's own list stays, so no unchanged file is read again
-            done = _run(whole, "read-tree", "-i", "-m", last, target, check=False).returncode == 0
-            _run(whole, "update-index", "-q", "--refresh", check=False, slow=True)
     if not done or _back.left_behind(whole, changing):
-        raise ValueError(_back.PART_WAY if _back.any_came_back(whole, changing, same_as_saved) else _back.NOT_NOW)
+        some, all_of_it = _back.came_back(whole, changing, same_as_saved)
+        if not all_of_it:
+            raise ValueError(_back.PART_WAY if some else _back.NOT_NOW)
+    if staged and not _list_renewed(whole, last, target):
+        left_out = _left_out_by_now(whole, [one.path for one in changing if one.stays])
+        if left_out:
+            raise ValueError(_back.NOT_IN_LIST.format(_back.listed(left_out)))
+
+
+def _list_renewed(whole: str, last: str, target: str) -> bool:
+    """Make the folder's own list say what the tree `target` holds, its files being written already. Each file's time in
+    it stays, so no unchanged file is read again. Another program's lock is waited for, a moment; False when it stays, or
+    the list was changed."""
+    for attempt in range(_LIST_TRIES):
+        if attempt:
+            time.sleep(_LIST_WAIT)
+        try:
+            done = _run(whole, "read-tree", "-i", "-m", last, target, check=False)
+        except ValueError:  # it took too long: the files are written, and the person is told of those alone
+            return False
+        if done.returncode == 0:
+            with contextlib.suppress(ValueError):  # only so that the next look is quick
+                _run(whole, "update-index", "-q", "--refresh", check=False, slow=True)
+            return True
+        if b"index.lock" not in done.stderr:
+            return False
+    return False
+
+
+def _left_out_by_now(whole: str, names: list[str]) -> list[str]:
+    """Those of these files, all in the folder, that its next Save leaves out: its rules, as they are now, hide them and
+    its list does not hold them."""
+    hidden = set(_names(_run(whole, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", check=False, slow=True)))
+    return [name for name in names if name in hidden]
 
 
 def _may_go_to(whole: str, last: str, changing: list[_back.Change], index: str) -> None:
     """Every reason to refuse, before a byte is written, each naming the file. `index` is made here: a private list of
     the last save's files, in which each file that will be written over or taken away was compared by its bytes, so a
     change git was told not to look at is found."""
-    _back.refuse_names(changing, windows=os.name == "nt")
+    _back.refuse_names(changing, windows=system.is_windows())
     going = {one.path for one in changing if one.is_there}
     for above in dict.fromkeys(one.path.rpartition("/")[0] for one in changing):
         out = leads_outside(whole, above) if above else None
@@ -1202,11 +1335,13 @@ def _saves(folder: str, most: int) -> dict:
         only_here = set(_text(_run(folder, "rev-list", f"--max-count={most}", "HEAD", "--not", "--remotes")).split())
     found = []
     records = [record for record in listed.split("\0") if record.strip()]
-    for record in records[:most]:
+    line_of_its_own = _own_line(folder, most) if most > 1 else set()  # the last alone is never offered
+    for place, record in enumerate(records[:most]):
         identity, by, at, line = record.split(_FIELD, 3)
         found.append({
             "id": identity, "line": line, "by": by, "at": at,
             "shared": only_here is not None and identity not in only_here,
+            "back": place > 0 and identity in line_of_its_own,
         })
     return {"history": True, "online": online, "saves": found, "older": len(records) > most}
 
@@ -1214,8 +1349,9 @@ def _saves(folder: str, most: int) -> dict:
 @one_call()
 def saves(folder: object, most: object = 50) -> dict:
     """The saves, newest first: each with its line, who made it, when, and whether it is only on this
-    computer or also on the folder's online copy. `online` says whether there is an online copy, `older` whether there
-    are saves older than the `most` asked for."""
+    computer or also on the folder's online copy (`shared`), and whether it can be brought back (`back`, `back_to`): a
+    save of the folder's own line, but the last, where the folder is already. `online` says whether there is an online
+    copy, `older` whether there are saves older than the `most` asked for."""
     if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= MOST_SAVES:
         raise ValueError(f"Ask for between 1 and {MOST_SAVES} saves.")
     whole = _folder(folder)
@@ -1415,27 +1551,27 @@ def _global_rules(git) -> str:
         return ""
 
 
-def _saved_rules(git, saved: str) -> list[str]:
-    """Every ignore rule of the save `saved`, as one list read from the top, later lines first in weight."""
+def _saved_rules(git, saved: str, beside: Mapping[str, str] = MappingProxyType({})) -> list[str]:
+    """Every ignore rule of the save `saved`, as one list read from the top, later lines first in weight. `beside`: more
+    files of rules, each name with its text."""
     listed = _text(git("ls-tree", "-r", "-z", "--full-tree", saved))
     files = []
     for entry in listed.split("\0"):
         info, tab, name = entry.partition("\t")
         parts = info.split()
         if tab and len(parts) == 3 and parts[1] == "blob" and name.rsplit("/", 1)[-1] == ".gitignore":
-            files.append((name.count("/"), name, parts[2]))
-    files.sort()
-    if not files:
-        return []
-    printed = git("cat-file", "--batch", feed=b"".join(blob.encode() + b"\n" for _, _, blob in files)).stdout
-    lines: list[str] = []
+            files.append((name, parts[2]))
+    texts = dict(beside)
+    printed = git("cat-file", "--batch", feed=b"".join(blob.encode() + b"\n" for _, blob in files)).stdout if files else b""
     at = 0
-    for _, name, _ in files:
+    for name, _ in files:
         header_end = printed.index(b"\n", at)
         size = int(printed[at:header_end].split()[2])
-        body = printed[header_end + 1: header_end + 1 + size]
+        texts[name] = printed[header_end + 1: header_end + 1 + size].decode("utf-8", "replace")
         at = header_end + 1 + size + 1
-        lines += _anchored(body.decode("utf-8", "replace"), name.rpartition("/")[0])
+    lines: list[str] = []
+    for name in sorted(texts, key=lambda name: (name.count("/"), name)):
+        lines += _anchored(texts[name], name.rpartition("/")[0])
     return lines
 
 

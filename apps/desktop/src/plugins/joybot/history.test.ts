@@ -111,7 +111,13 @@ describe('going back', () => {
     call.mockResolvedValueOnce({ files: 3, own: ['app', 7], seen: 's1' })
     expect(await historyApi.lookBack(4, 'a1')).toEqual({ files: 3, own: ['app'], seen: 's1' })
 
-    for (const odd of [{}, { files: 3 }, { files: '3', seen: 's1' }, { files: 3, seen: '' }]) {
+    call.mockResolvedValueOnce({ files: 3, own: [], seen: 's1', let_in: ['.env', 'a'], let_in_count: 7 })
+    expect(await historyApi.lookBack(4, 'a1')).toEqual({ files: 3, letIn: { names: ['.env', 'a'], count: 7 }, own: [], seen: 's1' })
+
+    // Files that would be let in and cannot be read are no "none": the person would not be told of them.
+    const odder = [{ let_in: ['.env'] }, { let_in: '.env', let_in_count: 1 }, { let_in: [7], let_in_count: 1 }, { let_in_count: 3 }, { let_in: ['a', 'b'], let_in_count: 1 }]
+
+    for (const odd of [{}, { files: 3 }, { files: '3', seen: 's1' }, { files: 3, seen: '' }, ...odder.map(one => ({ files: 3, own: [], seen: 's1', ...one }))]) {
       call.mockResolvedValueOnce(odd)
       await expect(historyApi.lookBack(4, 'a1')).rejects.toBeInstanceOf(NoAnswer)
     }

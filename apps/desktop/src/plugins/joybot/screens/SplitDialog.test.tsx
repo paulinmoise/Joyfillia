@@ -202,7 +202,9 @@ describe('SplitDialog', () => {
     show()
 
     expect(await screen.findByText('This folder has no history yet.')).toBeTruthy()
-    expect(screen.getByText(/first saves everything in it, files with keys or passwords too/)).toBeTruthy()
+    expect(screen.getByText(/first saves the files in it, those with keys or passwords too/)).toBeTruthy()
+    // And what that first save does not hold: "everything" was not true.
+    expect(screen.getByText(/It does not save what the folder’s own rules leave out, a folder with a history of its own, or Joyfillia’s notes\./)).toBeTruthy()
     expect(team.teamApi.start).not.toHaveBeenCalled()
     fireEvent.click(startButton())
 
@@ -217,7 +219,7 @@ describe('SplitDialog', () => {
     await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
     fireEvent.click(startButton())
 
-    expect(await screen.findByText(/first saves everything in it/)).toBeTruthy()
+    expect(await screen.findByText(/first saves the files in it/)).toBeTruthy()
     expect(team.teamApi.start.mock.calls[0][0]).not.toHaveProperty('firstSave')
     fireEvent.click(startButton())
     await waitFor(() => expect(team.teamApi.start).toHaveBeenCalledTimes(2))

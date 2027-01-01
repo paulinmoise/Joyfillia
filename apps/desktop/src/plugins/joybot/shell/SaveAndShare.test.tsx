@@ -246,6 +246,22 @@ describe('undo all', () => {
   })
 })
 
+describe('a press no answer came to', () => {
+  it('says that it is not known whether it was done, and reads the lists again', async () => {
+    api.undone.mockResolvedValue({ seen: 'b', undone: [{ kept: 'kept1', at: '2026-12-29T10:00:00Z', files: 4, again: 0 }] })
+    api.bringBack.mockRejectedValue(new NoAnswer(new Error("Error invoking remote method 'hermes:api': Error: Timed out")))
+    show()
+    await changesList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Bring them back' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'No answer came, so Joyfillia cannot say whether it was done. The lists show what is there now.'
+    )
+    expect(api.undone).toHaveBeenCalledTimes(3)
+    expect(api.changes).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('a folder with no history', () => {
   it('says so, explains once, and starts one only when asked', async () => {
     api.changes.mockResolvedValue({ history: false, changes: [] })

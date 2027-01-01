@@ -138,6 +138,35 @@ def test_a_look_never_removes_it(kept, later):
     assert place.exists()
 
 
+def test_an_older_save_meets_a_lock_before_the_first_byte(kept, later, monkeypatch):
+    """Review 389, F1: all was written, then it said "part-way", and with a lock left behind every later press failed."""
+    history.save(str(kept), "Dearer")
+    newest, older = [one["id"] for one in history.saves(str(kept))["saves"]]
+    place = left(kept)
+
+    def refused() -> str:
+        with pytest.raises(ValueError) as said:
+            history.back_to(str(kept), older, newest)
+        assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n" and place.exists()
+        return str(said.value)
+
+    assert refused() == MOMENT
+    with monkeypatch.context() as held:
+        held.setattr(lock, "free", lambda _: lock.HELD)
+        assert refused() == HELD
+
+    later(31)
+    assert history.back_to(str(kept), older, newest) == {"back_to": older}
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 10\n" and beside(place) == []
+
+
+def test_what_undo_all_took_comes_back_beside_a_lock_for_it_changes_no_list(kept):
+    undone = history.undo_all(str(kept))["kept"]
+    place = left(kept)
+    assert history.bring_back(str(kept), undone) == {"brought_back": undone}
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n" and place.exists()
+
+
 # ── once in a call, and a line in the log ─────────────────────────────────────
 
 

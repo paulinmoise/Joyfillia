@@ -444,6 +444,34 @@ def test_what_undo_all_took_from_where_a_sub_project_stands_now_is_refused_and_s
     assert (folder / "app" / "draft.txt").read_bytes() == b"draft\n" and undone(folder) == []
 
 
+@pytest.mark.parametrize("rule", [".git/info/exclude", ".gitignore", "global"])
+def test_an_edit_in_a_left_out_file_an_older_save_brought_back_is_never_lost_by_undo_all(tmp_path, rule):
+    """Review 389, F3: the older save's file is left out by now, so it came into the folder's list by going back; then
+    it is edited, and Undo all is pressed. Its words are in the hidden save, or the file stays."""
+    folder = saved(tmp_path, {"draft.txt": "as it was saved\n"})
+    older = git(folder, "rev-parse", "HEAD").strip()
+    (folder / "draft.txt").unlink()
+    write(folder, {"prices.md": "Sponge 11\n"})
+    if rule == ".gitignore":
+        write(folder, {rule: "draft.txt\n"})
+    history.save(str(folder), "No draft")
+    if rule == "global":
+        (tmp_path / "ignore").write_text("draft.txt\n", encoding="utf-8")
+        (tmp_path / "global.gitconfig").write_text(f"[core]\n\texcludesFile = {(tmp_path / 'ignore').as_posix()}\n", encoding="utf-8")
+    elif rule != ".gitignore":
+        write(folder, {rule: "draft.txt\n"})
+
+    back_to(folder, older)
+    assert (folder / "draft.txt").read_bytes() == b"as it was saved\n"
+    write(folder, {"draft.txt": "AND MY EDIT\n"})
+    kept = history.undo_all(str(folder))["kept"]
+
+    stays = (folder / "draft.txt").exists() and (folder / "draft.txt").read_bytes() == b"AND MY EDIT\n"
+    in_it = "draft.txt" in git(folder, "ls-tree", "-r", "--name-only", kept).split()
+    assert stays or (in_it and git(folder, "show", f"{kept}:draft.txt") == "AND MY EDIT\n")
+    assert (folder / "prices.md").read_bytes() == b"Sponge 11\n"
+
+
 # ── the two small decisions ──────────────────────────────────────────────────────────────────────────────────────
 
 
