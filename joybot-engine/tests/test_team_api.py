@@ -237,6 +237,123 @@ def test_a_folder_with_no_history_is_told_to_start_one_and_nothing_is_made(root,
     assert not (plain / ".git").exists() and not (plain / ".worktrees").exists()
 
 
+# ── a folder with no history gets one at the start (brief 386) ───────────────
+
+
+@pytest.fixture
+def plain(root, monkeypatch, tmp_path) -> Path:
+    """A Workspace's folder with files and no history."""
+    made = tmp_path / "Plain"
+    made.mkdir()
+    (made / "notes.md").write_text("hello\n", encoding="utf-8")
+    setup_home(root, monkeypatch, made)
+    return made
+
+
+def nothing_was_made(root, folder, kb, conn) -> None:
+    assert not (folder / ".git").exists() and not (folder / ".worktrees").exists()
+    assert in_store(root, lambda store: MissionBooks(store).list()) == []
+    assert board_tasks(kb, conn) == []
+
+
+@pytest.fixture
+def plain_board(plain, kb_of_plain):
+    from hermes_cli.kanban_db_connect import connect
+
+    opened = connect(board=kb_of_plain.create_board("joyfillia")["slug"])
+    yield opened
+    opened.close()
+
+
+@pytest.fixture
+def kb_of_plain(plain):
+    from hermes_cli import kanban_db
+
+    return kanban_db
+
+
+@pytest.fixture
+def plain_client(plain):
+    with serve(load_api("team_api_under_test")) as opened:
+        yield opened
+
+
+@pytest.mark.parametrize("files", [["notes.md"], []], ids=["with files", "empty"])
+def test_a_team_starts_in_a_folder_with_no_history_once_the_dialog_said_so(plain_client, plain, root, files):
+    if not files:
+        (plain / "notes.md").unlink()
+
+    started(plain_client, first_save=True)
+
+    assert git(plain, "log", "--format=%s").split("\n")[:-1] == [history.FIRST_LINE]
+    assert git(plain, "ls-files").split() == files
+    assert copy_names(plain) == ["mission-1-1", "mission-1-2"]
+    for name in ("mission-1-1", "mission-1-2"):
+        assert sorted(one for one in os.listdir(plain / ".worktrees" / name) if one != ".git") == files
+
+
+def test_the_history_joyfillia_started_raises_no_card(plain_client, plain, root, tmp_path):
+    """What git itself puts in a new history (here a hook from the person's own template) is Joyfillia's doing, not an
+    Agent's: the check of the history, which knew the folder without one, holds none of it."""
+    (tmp_path / "template" / "hooks").mkdir(parents=True)
+    (tmp_path / "template" / "hooks" / "pre-commit").write_text("#!/bin/sh\n", encoding="utf-8")
+    Path(os.environ["GIT_CONFIG_GLOBAL"]).write_text(f"[init]\n\ttemplateDir = {(tmp_path / 'template').as_posix()}\n", encoding="utf-8")
+
+    def look(store):
+        return watch.before(books_part.Books(store), agent="frank", tool="terminal", unwatched=False,
+                            redact=lambda text: text, note=lambda *_: None)
+
+    assert in_store(root, look) == []
+    started(plain_client, first_save=True)
+
+    assert in_store(root, look) == []
+    assert (plain / ".git" / "hooks" / "pre-commit").is_file()
+
+
+@pytest.mark.parametrize("said", [None, "yes", 1])
+def test_nothing_is_started_when_the_dialog_did_not_say_so(plain_client, plain, root, kb_of_plain, plain_board, said):
+    refused = plain_client.post("/teams", json=asked(first_save=said))
+
+    assert refused.status_code == 422 and "from the dialog" in refused.json()["detail"]
+    nothing_was_made(root, plain, kb_of_plain, plain_board)
+
+
+def test_a_folder_that_cannot_be_kept_is_refused_in_words_with_nothing_half_made(plain_client, plain, root, kb_of_plain, plain_board):
+    (plain / "app").mkdir()
+    git(plain / "app", "init", "-q")
+    (plain / "app" / "main.txt").write_text("x", encoding="utf-8")
+
+    refused = plain_client.post("/teams", json=asked(first_save=True))
+
+    assert refused.status_code == 422 and "could not be saved" in refused.json()["detail"]
+    nothing_was_made(root, plain, kb_of_plain, plain_board)
+    assert sorted(os.listdir(plain)) == ["app", "notes.md"]
+
+
+def test_a_wrong_team_makes_no_history(plain_client, plain, root, kb_of_plain, plain_board):
+    for wrong in ({"workers": []}, {"budget": "much"}, {"sentence": ""}):
+        assert plain_client.post("/teams", json=asked(first_save=True, **wrong)).status_code == 422
+    nothing_was_made(root, plain, kb_of_plain, plain_board)
+
+
+def test_a_second_press_during_the_first_save_starts_nothing(plain_client, plain):
+    with copies.one_at_a_time(str(plain)):
+        refused = plain_client.post("/teams", json=asked(first_save=True))
+
+    assert refused.status_code == 422 and "already changing this folder" in refused.json()["detail"]
+    assert not (plain / ".git").exists()
+
+
+def test_a_start_that_fails_after_the_first_save_says_that_the_history_stays(plain_client, plain, monkeypatch):
+    monkeypatch.setattr(doors_board(), "create_team", lambda *args, **kwargs: None)
+
+    refused = plain_client.post("/teams", json=asked(first_save=True))
+
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == f"{teams.NO_TASKS} {teams.HISTORY_STAYS}"
+    assert copy_names(plain) == [] and git(plain, "log", "--format=%s").strip() == history.FIRST_LINE
+
+
 def test_unsaved_changes_refuse_a_team_unless_the_owner_starts_it_with_a_line(client, home, cakes):
     (cakes / "prices.md").write_text("Sponge 11\nCarrot 12\nLemon 14\n", encoding="utf-8")
 

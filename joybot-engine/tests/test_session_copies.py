@@ -11,9 +11,12 @@ temporary file, so the real ones are never read or changed.
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -256,7 +259,25 @@ def client(root, monkeypatch):
         yield started
 
 
-def test_the_session_copy_doors_make_merge_and_throw_away(client, cakes):
+def bind(root, one: dict, cakes, session_id: str) -> None:
+    store = BrainStore(root / "joybot")
+    try:
+        sessions.held_copy(books_part.Books(store), session_id, one["path"], [("Kigali Cakes", str(cakes))], may_bind=True)
+    finally:
+        store.close()
+
+
+def merge_ended(client, ask: dict) -> dict:
+    """The end of a merge, as the strip reads it: asked again until it no longer goes on."""
+    for _ in range(600):
+        act = client.post("/sessions/copies/merge/state", json=ask).json()["merge"]
+        if not act["going"]:
+            return act
+        time.sleep(0.05)
+    raise AssertionError("the merge did not end")
+
+
+def test_the_session_copy_doors_make_merge_and_throw_away(client, cakes, root):
     workspace = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
     ask = {"workspace_id": workspace["id"]}
 
@@ -264,8 +285,10 @@ def test_the_session_copy_doors_make_merge_and_throw_away(client, cakes):
     assert sessions.is_session_copy(one["name"]) and Path(one["path"]).is_dir()
     (Path(one["path"]) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
     assert (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
-    merged = client.post("/sessions/copies/merge", json={**ask, "name": one["name"], "line": "Work of Frank"}).json()
-    assert merged["merged"] is True
+    bind(root, one, cakes, "s1")
+    begun = client.post("/sessions/copies/merge", json={**ask, "name": one["name"], "line": "Work of Frank"}).json()
+    ended = merge_ended(client, {**ask, "name": one["name"], "session_ids": ["s1"]})
+    assert ended["run"] == begun["run"] and ended["result"]["merged"] is True
     assert (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
 
     other = client.post("/sessions/copies/make", json=ask).json()["copy"]
@@ -273,6 +296,81 @@ def test_the_session_copy_doors_make_merge_and_throw_away(client, cakes):
     assert refused.status_code == 422 and "yes" in refused.json()["detail"]
     thrown = client.post("/sessions/copies/throw-away", json={**ask, "name": other["name"], "yes": True})
     assert thrown.json() == {"thrown_away": other["name"]}
+
+
+# ── a long merge is waited for (brief 386) ────────────────────────────────────
+
+
+@pytest.fixture
+def on_a_copy(client, cakes, root):
+    """A Session "s1" on a copy with a changed price, and what the merge doors are asked with."""
+    workspace = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(cakes)}).json()["workspace"]
+    one = client.post("/sessions/copies/make", json={"workspace_id": workspace["id"]}).json()["copy"]
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    bind(root, one, cakes, "s1")
+    return {"workspace_id": workspace["id"], "name": one["name"], "session_ids": ["s1"]}
+
+
+def test_a_merge_answers_at_once_goes_on_alone_and_a_second_press_starts_nothing(client, cakes, on_a_copy, monkeypatch):
+    doors = importlib.import_module("copies_api_under_test")._part("history_copies")
+    real, go, calls = doors.merge_copy, threading.Event(), []
+
+    def slow(*args):
+        calls.append(args)
+        assert go.wait(30)
+        return real(*args)
+
+    monkeypatch.setattr(doors, "merge_copy", slow)
+    try:
+        begun = client.post("/sessions/copies/merge", json=on_a_copy)
+        assert begun.status_code == 200 and begun.json()["going"] is True
+        state = client.post("/sessions/copies/merge/state", json=on_a_copy).json()["merge"]
+        assert (state["run"], state["going"], state["result"]) == (begun.json()["run"], True, None)
+        again = client.post("/sessions/copies/merge", json=on_a_copy)
+        assert again.status_code == 422 and "being merged" in again.json()["detail"]
+    finally:
+        go.set()
+
+    assert merge_ended(client, on_a_copy)["result"]["merged"] is True
+    assert len(calls) == 1 and (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+
+
+def test_a_clash_and_a_refusal_come_back_as_the_end_of_the_merge(client, cakes, on_a_copy):
+    (cakes / "prices.md").write_text("Sponge 9\n", encoding="utf-8")
+    client.post("/sessions/copies/merge", json=on_a_copy)
+    assert "unsaved changes" in merge_ended(client, on_a_copy)["refused"]
+
+    history.save(str(cakes), "Cheaper")
+    client.post("/sessions/copies/merge", json=on_a_copy)
+    result = merge_ended(client, on_a_copy)["result"]
+    assert result["merged"] is False and [one["path"] for one in result["clash"]] == ["prices.md"]
+
+
+def test_the_state_of_a_merge_is_given_only_to_the_session_the_copy_belongs_to(client, cakes, root, on_a_copy):
+    other = client.post("/sessions/copies/make", json={"workspace_id": on_a_copy["workspace_id"]}).json()["copy"]
+    bind(root, other, cakes, "s2")
+    client.post("/sessions/copies/merge", json=on_a_copy)
+    merge_ended(client, on_a_copy)
+
+    for ids in (["s2"], ["s9"], [], None, "s1"):
+        refused = client.post("/sessions/copies/merge/state", json={**on_a_copy, "session_ids": ids})
+        assert refused.status_code == 404, ids
+    assert client.post("/sessions/copies/merge/state", json={**on_a_copy, "workspace_id": 99}).status_code == 404
+    # Its own copy was never merged: nothing to tell, and nothing of the other's.
+    mine = {**on_a_copy, "name": other["name"], "session_ids": ["s2"]}
+    assert client.post("/sessions/copies/merge/state", json=mine).json() == {"merge": None}
+
+
+def test_a_copy_made_in_a_folder_with_no_history_leaves_the_notes_out_of_its_first_save(client, tmp_path):
+    plain = tmp_path / "Plain"
+    (plain / "brain").mkdir(parents=True)
+    (plain / "brain" / ".joyfillia-notes").write_text("", encoding="utf-8")
+    (plain / "brain" / "page.md").write_text("x", encoding="utf-8")
+    (plain / "a.md").write_text("x", encoding="utf-8")
+    client.post("/workspaces", json={"name": "Plain", "folder": str(plain)})
+
+    assert client.post("/sessions/copies/make", json={"folder": str(plain)}).json()["copy"]["history_started"] is True
+    assert git(plain, "ls-files").split() == ["a.md"]
 
 
 def test_a_copy_is_made_for_the_new_sessions_folder_only_when_it_is_a_workspaces_folder(client, cakes, tmp_path):

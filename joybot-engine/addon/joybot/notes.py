@@ -267,12 +267,6 @@ def notes_folder(folder: str | None) -> Path | None:
     return found
 
 
-def kept_out(folder: str) -> tuple[str, ...]:
-    """What to keep out of a folder's history when it first gets one: its notes folder, if it has one."""
-    found = notes_folder(folder)
-    return (found.name,) if found is not None and (found / MARKER).is_file() else ()
-
-
 # ── writing ──────────────────────────────────────────────────────────────────
 
 

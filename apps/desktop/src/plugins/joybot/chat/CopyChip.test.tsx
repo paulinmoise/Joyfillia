@@ -90,7 +90,7 @@ describe('the chip "In the folder / On a copy"', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: /On a copy/ }))
 
     await waitFor(() => expect(world.newChatInFolder).toHaveBeenCalledTimes(1))
-    expect(world.call).toHaveBeenCalledWith('/sessions/copies/make', { method: 'POST', body: { folder: CAKES } })
+    expect(world.call).toHaveBeenCalledWith('/sessions/copies/make', { method: 'POST', body: { folder: CAKES }, timeoutMs: 180_000 })
     expect(world.newChatInFolder).toHaveBeenCalledWith(COPY, { connectionId: 'local', profile: 'frank' }, 'Build a page for the prices')
     expect(await chip('On a copy')).toBeTruthy()
   })

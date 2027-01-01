@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 
 import type { JoyAgent } from '../agents'
 import { dollars } from '../books/model'
-import type { Workspace } from '../brain/api'
+import { timedOut, type Workspace } from '../brain/api'
 import { startOfToday } from '../brain/model'
 import { AgentFace } from '../face'
 import { historyApi } from '../history'
@@ -39,6 +39,13 @@ interface Row {
 }
 
 type Folder = 'clean' | 'no-history' | 'unknown' | 'unsaved'
+
+/** The folder's history as it is now: what a start does to it first is said from this. */
+const folderNow = (workspaceId: number): Promise<Folder> =>
+  historyApi.changes(workspaceId).then(
+    found => (!found.history ? 'no-history' : found.changes.length > 0 ? 'unsaved' : 'clean'),
+    () => 'unknown'
+  )
 
 /**
  * "Split this into workers" (JF-12): the split the Session's Agent proposed, for the Owner to change
@@ -122,10 +129,7 @@ export function SplitDialog({
       .catch(() => {
         // Not known: each worker thinks as its Agent's own setting says, and no chip is shown.
       })
-    historyApi
-      .changes(workspace.id)
-      .then(found => current && setFolder(!found.history ? 'no-history' : found.changes.length > 0 ? 'unsaved' : 'clean'))
-      .catch(() => current && setFolder('unknown'))
+    void folderNow(workspace.id).then(found => current && setFolder(found))
 
     return () => {
       current = false
@@ -136,7 +140,7 @@ export function SplitDialog({
   const others = workspace.memberIds.filter(id => may(id) && !rows.some(row => row.agent === id))
 
   const ready =
-    rows.length > 0 && rows.every(row => row.job.trim().length > 0) && sentence.trim().length > 0 && folder !== 'no-history' && !starting
+    rows.length > 0 && rows.every(row => row.job.trim().length > 0) && sentence.trim().length > 0 && !starting
 
   const start = async () => {
     if (!ready) {
@@ -146,6 +150,8 @@ export function SplitDialog({
     setError(null)
     setLimit(null)
     setStarting(true)
+
+    let asked = false
 
     try {
       // Free's limit on a team's workers: asked before anything is written, so a refusal leaves nothing changed.
@@ -181,6 +187,8 @@ export function SplitDialog({
         }
       }
 
+      asked = true
+
       const started = await teamApi.start({
         workspaceId: workspace.id,
         sessionId,
@@ -188,6 +196,8 @@ export function SplitDialog({
         sentence: sentence.trim(),
         workers: rows.map(row => ({ agent: row.agent, job: row.job.trim(), effort: row.effort })),
         ...(folder === 'unsaved' ? { line: text.unsavedLine } : {}),
+        // Only when the sentence about it was on screen: the add-on refuses a folder with no history without it.
+        ...(folder === 'no-history' ? { firstSave: true } : {}),
         ...(budget !== DEFAULT_MISSION_BUDGET ? { budget } : {}),
         // As the Budget: sent only when changed from the drawing's default, on.
         ...(acts ? {} : { actsByItself: false })
@@ -199,7 +209,9 @@ export function SplitDialog({
       const full = limitSentence(failed)
 
       setLimit(full)
-      setError(full ? null : (saidWhy(failed) ?? text.failed))
+      setError(full ? null : (saidWhy(failed) ?? (asked && timedOut(failed) ? text.noAnswer : text.failed)))
+      // It may be another folder now than the one the dialog spoke of, or one it could not read before.
+      setFolder(await folderNow(workspace.id))
       setStarting(false)
     }
   }

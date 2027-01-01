@@ -139,6 +139,14 @@ export interface CallOptions {
   timeoutMs?: number
 }
 
+/**
+ * How long a press is waited for when the add-on works on the folder's history before it answers (a first save, an
+ * online copy, unpacking a copy): the one place this is said. The add-on gives git 120 s, then up to 20 s to end it, so
+ * its own sentence comes first; the bridge's own 30 s would give up while the work goes on. Work that may take longer
+ * still is not waited for: it is started, and its end asked for (`long_acts.py`).
+ */
+export const LONG_WAIT_MS = 180_000
+
 export type Rest = <T>(path: string, opts?: CallOptions) => Promise<T>
 
 interface WireMemory {
@@ -565,6 +573,9 @@ export const brainApi = {
     return toTidy(await call<WireTidy>(`/tidy/proposals/${id}`, { method: 'POST', body: { answer, shown } }))
   }
 }
+
+/** Whether no answer came in the time the call was given: what it asked for may still be going on. */
+export const timedOut = (error: unknown): boolean => error instanceof Error && /\btimed out\b/i.test(error.message)
 
 /** The engine's own sentence for a refused value (an empty Memory, a name already used), else null.
  *  The desktop bridge reports a failed call as an Error whose message ends `422: {"detail":"…"}`. */

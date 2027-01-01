@@ -196,13 +196,50 @@ describe('SplitDialog', () => {
     expect(startButton().disabled).toBe(true)
   })
 
-  it('tells a folder with no history to start one first, and does not start', async () => {
+  // Brief 386, the ruling of 1 January 2027: a team gives the folder its history, and the dialog says so before the press.
+  it('says that a folder with no history gets one with a first save, keys too, and the press asks for it', async () => {
     history.historyApi.changes.mockResolvedValue({ history: false, changes: [] })
     show()
 
     expect(await screen.findByText('This folder has no history yet.')).toBeTruthy()
-    expect(screen.getByText(/Start keeping its history in Save and share/)).toBeTruthy()
-    expect(startButton().disabled).toBe(true)
+    expect(screen.getByText(/first saves everything in it, files with keys or passwords too/)).toBeTruthy()
+    expect(team.teamApi.start).not.toHaveBeenCalled()
+    fireEvent.click(startButton())
+
+    await waitFor(() => expect(team.teamApi.start).toHaveBeenCalledTimes(1))
+    expect(team.teamApi.start.mock.calls[0][0].firstSave).toBe(true)
+  })
+
+  it('does not ask for a first save when the folder could not be read, and shows the sentence once it is refused', async () => {
+    history.historyApi.changes.mockRejectedValueOnce(new Error('no answer')).mockResolvedValue({ history: false, changes: [] })
+    team.teamApi.start.mockRejectedValueOnce(new Error('422: {"detail":"This folder has no history yet. Start the workers from the dialog."}'))
+    show()
+    await waitFor(() => expect(select('Frank', 'How Frank thinks').value).toBe('plan'))
+    fireEvent.click(startButton())
+
+    expect(await screen.findByText(/first saves everything in it/)).toBeTruthy()
+    expect(team.teamApi.start.mock.calls[0][0]).not.toHaveProperty('firstSave')
+    fireEvent.click(startButton())
+    await waitFor(() => expect(team.teamApi.start).toHaveBeenCalledTimes(2))
+    expect(team.teamApi.start.mock.calls[1][0].firstSave).toBe(true)
+  })
+
+  it('does not say that the workers did not start when no answer came', async () => {
+    team.teamApi.start.mockRejectedValue(new Error('Timed out connecting to Joyfillia backend after 180000ms'))
+    show()
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'No answer came. The workers may still be starting: look at Missions before you press again.'
+    )
+  })
+
+  it('says that they did not start when the engine answered with a failure', async () => {
+    team.teamApi.start.mockRejectedValue(new Error('503: {"detail":"The task board cannot be reached, so no worker was started."}'))
+    show()
+    fireEvent.click(startButton())
+
+    expect((await screen.findByRole('alert')).textContent).toBe('The workers did not start. Try again.')
   })
 
   it('says unsaved changes are saved first, and starts with the line that saves them', async () => {

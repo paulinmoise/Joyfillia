@@ -1,5 +1,5 @@
 import { host, useValue } from '@hermes/plugin-sdk'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 
 import { useWorkspaces } from '../brain/useBrain'
 import { useSpeaker } from '../conversations'
@@ -11,9 +11,12 @@ import type { ClashFile } from '../team/api'
 import { ClashCard } from '../team/ClashCard'
 import { Button } from '../ui/components/Button'
 
-import { type BoundCopy, copiesApi } from './copies'
+import { type BoundCopy, copiesApi, type CopyMerged } from './copies'
 
 const text = t.shell.onACopy
+
+/** The merges whose end closed their Session: two strips may wait for the same end, and only one closes it. */
+const closed = new WeakSet<CopyMerged>()
 
 /**
  * Above the message box of a Session on its own copy of the Workspace's folder (brief 040): what it is on,
@@ -92,6 +95,8 @@ function Strip({
 }) {
   const [changed, setChanged] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
+  /** A merge of this copy went on when the strip was opened (brief 386). */
+  const [going, setGoing] = useState(false)
   const [sure, setSure] = useState(false)
   const [clash, setClash] = useState<ClashFile[] | null>(null)
   const [said, setSaid] = useState<null | string>(null)
@@ -101,7 +106,12 @@ function Strip({
 
     copiesApi
       .state(workspace.id, name)
-      .then(found => current && setChanged(found ? found.unmerged > 0 || found.unsaved !== false : null))
+      .then(found => {
+        if (current) {
+          setChanged(found ? found.unmerged > 0 || found.unsaved !== false : null)
+          setGoing(found?.merging === true)
+        }
+      })
       .catch(() => {
         // Not known: nothing is said about changes.
       })
@@ -127,9 +137,9 @@ function Strip({
   /** The copy is over: close the Session and land in the folder, told what happened. */
   const leave = (happened: string) => closeAndLand({ conversationId, agentId, folder: workspace.folder, line: happened })
 
-  const merge = () =>
+  const merge = (end: () => Promise<CopyMerged>) =>
     act(async () => {
-      const done = await copiesApi.merge(workspace.id, name, line)
+      const done = await end()
 
       if (!done.merged) {
         setClash(done.clash)
@@ -139,12 +149,21 @@ function Strip({
 
       setClash(null)
 
-      if (done.removed) {
-        await leave(text.merged(workspace.name))
-      } else {
+      if (!done.removed) {
         setSaid(done.note ?? text.notDone)
+      } else if (!closed.has(done)) {
+        closed.add(done)
+        await leave(text.merged(workspace.name))
       }
     })
+
+  const takeUp = useEffectEvent(() => void merge(() => copiesApi.follow(workspace.id, name)))
+
+  useEffect(() => {
+    if (going) {
+      takeUp()
+    }
+  }, [going])
 
   const throwAway = () =>
     act(async () => {
@@ -182,7 +201,7 @@ function Strip({
           </span>
         ) : (
           <span className="flex gap-2">
-            <Button disabled={busy} onClick={() => void merge()} size="md">
+            <Button disabled={busy} onClick={() => void merge(() => copiesApi.merge(workspace.id, name, line))} size="md">
               {busy ? text.merging : text.merge}
             </Button>
             <Button disabled={busy} onClick={() => setSure(true)} size="md" variant="outline">
