@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from urllib.parse import urlsplit
 
-from . import bash_names, bash_reaches, handed
+from . import bash_names, bash_reaches, handed, program_words
 from . import send_roads as roads
 from . import handoff as handoff_part
 from .handoff import Handoff
@@ -70,17 +70,7 @@ _MADE = re.compile(r"(?s)[$`]|^(?=.*%[A-Za-z_]\w*%).*%(?![0-9A-Fa-f]{2})")  # fi
 # What a command hands to another shell or program is read by one reader (`handed.py`, brief 184).
 _commands = handed.commands
 _program = handed.program
-
-
-def _option(words: list[str], *names: str) -> str:
-    """The value of `--name value` or `--name=value`; '' when it is not given."""
-    for index, word in enumerate(words):
-        for name in names:
-            if word == name:
-                return words[index + 1] if index + 1 < len(words) else ""
-            if word.startswith(name + "="):
-                return word[len(name) + 1:]
-    return ""
+_option, _plain = program_words.option, program_words.plain
 
 
 def _host(url: str) -> str:
@@ -255,10 +245,6 @@ def _web(words: list[str], proxied: bool = False) -> Send | None:
             to, subject, body = _mail_fields(request.data)
             return Send(kind="email", to=to, subject=subject, body=body, command="")
     return Send(kind="web", to=host)
-
-
-def _plain(words: list[str]) -> list[str]:
-    return [word for word in words if not word.startswith("-")]
 
 
 def _other(words: list[str]) -> Send | None:

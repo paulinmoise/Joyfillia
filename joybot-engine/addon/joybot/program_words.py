@@ -1,6 +1,8 @@
 """What a program's own words make it run (brief 343, review 342 point 4): sqlite3 given SQL (`sqlite_runs`), the
 recipes make reads (`makefiles`), and the command `git difftool` and `mergetool` run for each file (`git_tool_lines`).
 
+`option` and `plain` read any command's words, for `outside`.
+
 Words only, after the shell's quotes are taken off: the command reader (`handed`) asks these where it meets the
 program, so this module imports none of the add-on's.
 """
@@ -16,6 +18,22 @@ _SQLITE_VALUES = frozenset({"separator", "newline", "nullvalue", "vfs", "lookasi
 """sqlite3's switches that take the next word as their value."""
 _SQLITE_SCRIPTS = frozenset({"-cmd", "-init"})
 """sqlite3's switches that hand it a line or a file of its commands."""
+
+
+def option(words: list[str], *names: str) -> str:
+    """The value of `--name value` or `--name=value`; '' when it is not given."""
+    for index, word in enumerate(words):
+        for name in names:
+            if word == name:
+                return words[index + 1] if index + 1 < len(words) else ""
+            if word.startswith(name + "="):
+                return word[len(name) + 1:]
+    return ""
+
+
+def plain(words: list[str]) -> list[str]:
+    """The words that are no switch."""
+    return [word for word in words if not word.startswith("-")]
 
 
 def sqlite_runs(given: list[str]) -> bool:
