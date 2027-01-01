@@ -1,5 +1,6 @@
 """What a program's own words make it run (brief 343, review 342 point 4): sqlite3 given SQL (`sqlite_runs`), the
-recipes make reads (`makefiles`), and the command `git difftool` and `mergetool` run for each file (`git_tool_lines`).
+recipes make reads (`makefiles`), the command `git difftool` and `mergetool` run for each file (`git_tool_lines`), and
+the commands socat runs (`socat_runs`, brief 357).
 
 `option`, `plain`, `stuck`, `has_switch` and `setting` read any command's words, for `outside`.
 
@@ -111,6 +112,34 @@ def makefiles(given: list[str]) -> list[str]:
         elif word.startswith("-C") and len(word) > 2:
             folder = word[2:]
     return [os.path.join(folder, one) if folder else one for one in named or _MAKEFILES]
+
+
+_SOCAT_RUNS = re.compile(r"\s*(?:exec|system|shell):(.*)", re.IGNORECASE | re.DOTALL)
+_SOCAT_OPTION = re.compile(r"[A-Za-z][\w-]*(?:=\S*)?")
+
+
+def socat_runs(given: list[str]) -> list[str]:
+    """The commands socat runs (`EXEC:`, `SYSTEM:`, `SHELL:`, in any case, also after `!!`), each once: without the
+    options that end an address (`,pty,stderr`), and whole, as a comma or a `!!` may be the command's own."""
+    words: list[str] = []
+    for word in given:
+        if words and words[-1].endswith("\\") and _SOCAT_RUNS.match(words[-1].split("!!")[-1]):
+            words[-1] = f"{words[-1][:-1]} {word}"  # `EXEC:nc\ host\ 80`: one word to the shell, which the reader splits
+        else:
+            words.append(word)
+    found: list[str] = []
+    for word in words:
+        parts = word.split("!!")
+        whole = False
+        for at, part in enumerate(parts):
+            if runs := _SOCAT_RUNS.match(part):
+                cut = runs.group(1).split(",")
+                while len(cut) > 1 and _SOCAT_OPTION.fullmatch(cut[-1]):
+                    cut.pop()
+                # To the word's end once, for its first command: each one's own would read a long word many times over.
+                found += [",".join(cut), runs.group(1)] + ([] if whole else ["!!".join([runs.group(1), *parts[at + 1:]])])
+                whole = True
+    return list(dict.fromkeys(one for one in found if one.strip()))
 
 
 def git_tool_lines(given: list[str]) -> list[str]:
