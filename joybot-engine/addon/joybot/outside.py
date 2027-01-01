@@ -131,16 +131,14 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
     request, index = _Request(), 1
     taking = {*row.values, *row.method, *row.data, *row.url, *row.saved, *row.through, *row.unread, *row.unread_at}
     while index < len(words):
-        word, following = words[index], words[index + 1] if index + 1 < len(words) else ""
-        name, glued, value = word.partition("=")
-        at = next((at for at, letter in enumerate(word[1:], 1) if f"-{letter}" in taking), 0) * (word[:2] != "--")
-        if at:  # a short switch that takes a value, alone or last in a bundle; its value may be glued to it
-            name, glued = f"-{word[at]}", word[at + 1:]
-            value = glued
+        word = words[index]
+        name, value = program_words.stuck(word, taking)
         if not word.startswith("-") or word == "-":
             request.loose.append(word)
-        elif glued or name in taking:
-            value = value if glued else following
+        elif value is not None or name in taking:
+            if value is None:
+                index += 1
+                value = words[index] if index < len(words) else ""
             if name in row.method:
                 request.method = value
             elif name in row.data:
@@ -151,7 +149,6 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
                 request.sent.append(value)
             request.through = request.through or name in row.through
             request.unread = request.unread or name in row.unread or (name in row.unread_at and value[:1] == "@")
-            index += not glued
         index += 1
     return request
 
@@ -321,7 +318,7 @@ def _road(words: list[str]) -> Send | None:
     """A program of `send_roads.ROADS` that always sends (`telnet`, `nc`, an upload): to the host its row reads."""
     args = [word for before, word in pairwise(words) if not before.endswith(("<", ">"))]  # no arrow's file
     road = next((one for one in roads.ROADS.get(_program(words[0]), ()) if one.sends == roads.ALWAYS
-                 and (not one.form or {word.lower() for word in args} & set(one.form))), None)
+                 and (not one.form or program_words.has_switch(args, one.form, one.takes))), None)
     if road is None or any(re.match(road.unless, word) for word in args):
         return None
     hosts = [_host(found.group(1)) for word in args if (found := re.search(road.host, word))]

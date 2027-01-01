@@ -33,7 +33,8 @@ class Road(NamedTuple):
     blind: bool = False          # ALWAYS: a send even where no word holds a host (an upload whose address is unread)
     unless: str = r"(?!)"        # ALWAYS: a pattern of one word that makes it no send (`nc -l`: it listens)
     address: int | None = None   # MADE: which plain word after the form is the address; None: every word
-    takes: tuple[str, ...] = ()  # MADE: the switches whose value is the next word, so that word is not the address
+    takes: tuple[str, ...] = ()  # the switches with a value. MADE: the next word, which is not the address; ALWAYS:
+    #                              stuck to a short one, so its letters are not the form (`-oindex.iso` is no `-i`)
     saved: tuple[str, ...] = ()  # MADE, no fixed address: the switches whose value only names where output is kept
 
 
@@ -47,7 +48,8 @@ ROADS: dict[str, tuple[Road, ...]] = {
     "start-bitstransfer": (Road(ALWAYS, form=("upload", "-transfertype:upload"), host=URL, blind=True),),
     **dict.fromkeys(("awk", "gawk"), (Road(ALWAYS, host=INET, unless=r"(?s).*/inet[46]?/\w+/[^/\s]*/0/"),)),
     "aria2c": (Road(MADE, saved=("-d", "--dir", "-o", "--out", "-l", "--log")),
-               Road(ALWAYS, form=("-i", "--input-file"), host=r"(?!)", blind=True)),
+               Road(ALWAYS, form=("-i", "--input-file"), host=r"(?!)", blind=True,
+                    takes=tuple(f"-{one}" for one in "adjklmostuxMOTU"))),
     "nmap": (Road(MADE, saved=("-oN", "-oX", "-oG", "-oA", "-oS")),),
     "getent": (Road(MADE, form=("hosts", "ahosts", "ahostsv4", "ahostsv6")),),
     "certutil": (Road(ALWAYS, form=("-urlcache", "/urlcache"), host=URL, blind=True),),

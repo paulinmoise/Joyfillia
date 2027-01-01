@@ -1,7 +1,7 @@
 """What a program's own words make it run (brief 343, review 342 point 4): sqlite3 given SQL (`sqlite_runs`), the
 recipes make reads (`makefiles`), and the command `git difftool` and `mergetool` run for each file (`git_tool_lines`).
 
-`option` and `plain` read any command's words, for `outside`.
+`option`, `plain`, `stuck` and `has_switch` read any command's words, for `outside`.
 
 Words only, after the shell's quotes are taken off: the command reader (`handed`) asks these where it meets the
 program, so this module imports none of the add-on's.
@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 import os
 import re
+from collections.abc import Collection
 
 _SQLITE_VALUES = frozenset({"separator", "newline", "nullvalue", "vfs", "lookaside", "pagecache", "heap", "maxsize",
                             "mmap", "escape", "zip"})
@@ -34,6 +35,23 @@ def option(words: list[str], *names: str) -> str:
 def plain(words: list[str]) -> list[str]:
     """The words that are no switch."""
     return [word for word in words if not word.startswith("-")]
+
+
+def stuck(word: str, taking: Collection[str]) -> tuple[str, str | None]:
+    """A word as a switch: its name, and the value stuck to it, None where there is none: `--name=value`, or what
+    follows a short switch of `taking`, alone or last in a bundle (`-qO-`, `-U"$K"`)."""
+    short = word[:1] == "-" and word[:2] != "--"
+    at = next((at for at, letter in enumerate(word[1:], 1) if f"-{letter}" in taking), 0) if short else 0
+    if at:
+        return f"-{word[at]}", word[at + 1:] or None
+    name, equals, value = word.partition("=")
+    return name, value if equals else None
+
+
+def has_switch(words: list[str], names: Collection[str], takes: Collection[str]) -> bool:
+    """Whether one of `names` (small letters) stands among the words, in any case, alone or with its value stuck to
+    it. `takes`: the program's other switches with a value, which may hold any letter (`-oindex.iso` is no `-i`)."""
+    return any(stuck(word, {*names, *takes})[0].lower() in names for word in words)
 
 
 def sqlite_runs(given: list[str]) -> bool:
