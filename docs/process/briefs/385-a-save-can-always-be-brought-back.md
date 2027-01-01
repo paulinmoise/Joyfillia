@@ -198,3 +198,12 @@ Ending git in the middle of Undo all's `reset` left `.git/index.lock`. From then
 **Not seen, only Windows or the real app can show:** a file open in another program, names that differ by case, junctions, long paths, speed with an antivirus (`back_to` starts git 17 times). Still open: a file an Agent writes during git's own write can be lost, as in a merge. `VERSION` untouched.
 
 ## Verification
+
+1 January 2027, the Boss.
+
+- Read, whole: the add-on's diff, the screen's, the tests changed. In scope. No new dependency, no key, no check loosened, no engine file. The raised pins in `test_history_plants.py` are the new git calls, counted.
+- Joined on `joint-191` (`66de2a6c26b`) over 386. Two conflicts, both import lines or the wait: both imports kept; 385's own `FILES_WAIT_MS` dropped for `LONG_WAIT_MS` of `brain/api.ts`, the one place.
+- Run here on the join: `ruff` clean; `joybot.history` imports. **Not run here:** every test, types, screens, the real app. The computer is held by the whole suite of 190.
+- Seen and left: `bring_back` still answers a call with no `seen`; the panel always sends it. To go when `history.py` is split.
+- Open until 384 joins: its warning on a folder with its own history. Passed on to 384.
+- Waits for: review by another model with 384, then my Windows run and the walk.
