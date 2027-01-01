@@ -227,6 +227,206 @@ def test_bring_back_waits_until_the_folder_has_no_changes(kept):
     assert (kept / "notes.md").read_text(encoding="utf-8") == "August"
 
 
+# ── bringing back loses nothing (brief 385) ──────────────────────────────────
+
+
+def undone_then(kept, *, took: dict[str, str], saved: dict[str, str]) -> dict:
+    """Undo all takes `took` away; then `saved` is written and saved on top. What Undo all answered."""
+    write(kept, took)
+    undone = history.undo_all(str(kept))
+    write(kept, saved)
+    history.save(str(kept), "Saved after Undo all")
+    return undone
+
+
+def write(folder, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+
+
+def head(folder) -> str:
+    return git(folder, "rev-parse", "HEAD").strip()
+
+
+def test_bringing_back_leaves_what_a_newer_save_changed_and_added(kept):
+    """Threat: the whole folder is written as it was at the Undo all, so a newer save is taken out of it."""
+    undone = undone_then(kept, took={"notes.md": "July"}, saved={"site/index.html": "<h1>New</h1>", "extra.md": "New too"})
+
+    history.bring_back(str(kept), undone["kept"])
+
+    assert everything(kept) == {"notes.md": b"July", "site/index.html": b"<h1>New</h1>", "extra.md": b"New too"}
+    assert history.changes(str(kept))["changes"] == [{"path": "notes.md", "kind": "changed"}]
+
+
+def test_bringing_back_never_writes_over_a_file_the_history_leaves_out(kept):
+    undone = undone_then(kept, took={"keys.txt": "old"}, saved={".gitignore": "keys.txt\n"})
+    write(kept, {"keys.txt": "MINE"})
+    before = everything(kept)
+
+    with pytest.raises(ValueError, match=r"keys\.txt"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert everything(kept) == before
+    assert undone["kept"] in git(kept, "for-each-ref", "refs/joyfillia/undone/")
+
+
+def test_bringing_back_never_replaces_a_folder_that_holds_a_file_the_history_leaves_out(kept):
+    undone = undone_then(kept, took={"drafts": "a file"}, saved={".gitignore": "*.env\n"})
+    write(kept, {"drafts/mine.env": "MINE"})
+    before = everything(kept)
+
+    with pytest.raises(ValueError, match="drafts/mine.env"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert everything(kept) == before
+
+
+def test_bringing_back_never_takes_away_a_newer_saves_file_that_stands_in_the_way(kept):
+    undone = undone_then(kept, took={"plans/june.md": "June"}, saved={"plans": "now one file"})
+
+    with pytest.raises(ValueError, match="in the way.*plans"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert (kept / "plans").read_text(encoding="utf-8") == "now one file"
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_bringing_back_never_writes_over_a_change_git_was_told_not_to_look_at(kept, flag):
+    write(kept, {"notes.md": "July"})
+    undone = history.undo_all(str(kept))
+    git(kept, "update-index", flag, "notes.md")
+    write(kept, {"notes.md": "MINE"})
+    assert history.changes(str(kept))["changes"] == []
+
+    with pytest.raises(ValueError, match=r"notes\.md"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "MINE"
+
+
+def test_a_file_saved_again_since_comes_back_only_when_the_person_was_told(kept):
+    """Its older words come back as a change not saved yet; the newer ones stay in the newest save."""
+    undone = undone_then(kept, took={"notes.md": "July", "site/index.html": "<h1>July</h1>"}, saved={"notes.md": "August"})
+
+    with pytest.raises(ValueError, match="1 of them was saved again since"):
+        history.bring_back(str(kept), undone["kept"])  # nobody says what the question was drawn from
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "August"
+
+    history.bring_back(str(kept), undone["kept"], head(kept))
+    assert everything(kept) == {"notes.md": b"July", "site/index.html": b"<h1>July</h1>"}
+    assert git(kept, "show", "HEAD:notes.md") == "August"
+
+
+def test_bringing_back_is_refused_when_a_save_was_made_since_the_person_was_asked(kept):
+    seen = head(kept)
+    undone = undone_then(kept, took={"notes.md": "July"}, saved={"extra.md": "New"})
+    before = everything(kept)
+
+    for wrong in [seen, "", 7, "HEAD"]:
+        with pytest.raises(ValueError, match="A newer save was made"):
+            history.bring_back(str(kept), undone["kept"], wrong)
+    assert everything(kept) == before
+
+    history.bring_back(str(kept), undone["kept"], head(kept))
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "July"
+
+
+def test_a_file_ignored_since_comes_back_and_stays_out_of_the_next_save(kept):
+    undone = undone_then(kept, took={"draft.log": "mine", "notes.md": "July"}, saved={".gitignore": "*.log\n"})
+
+    history.bring_back(str(kept), undone["kept"])
+    history.save(str(kept), "July")
+
+    assert (kept / "draft.log").read_text(encoding="utf-8") == "mine"
+    assert "draft.log" not in git(kept, "ls-tree", "-r", "--name-only", "HEAD").split()
+
+
+def test_what_was_saved_since_just_as_it_was_undone_only_leaves_the_list(kept):
+    undone = undone_then(kept, took={"notes.md": "July"}, saved={"notes.md": "July"})
+
+    assert history.bring_back(str(kept), undone["kept"]) == {"brought_back": undone["kept"]}
+
+    assert history.changes(str(kept))["changes"] == []
+    assert git(kept, "for-each-ref", "refs/joyfillia/undone/") == ""
+
+
+class EngineEnded(BaseException):
+    """The engine was ended: nothing after that moment runs."""
+
+
+def stop_half_way(folder, monkeypatch, ended: BaseException) -> None:
+    """The next write of saved files into the folder stops when git wrote the first half of them, file by file as it
+    does, and `ended` is raised. Every other call of git is the real one."""
+    real = history._start_and_wait
+
+    def half(command, environment, limit, **more):
+        if "read-tree" not in command or "-u" not in command:
+            return real(command, environment, limit, **more)
+        monkeypatch.setattr(history, "_start_and_wait", real)
+        last, target = command[-2:]
+        names = git(folder, "diff-tree", "-r", "--name-only", "--no-renames", last, target).splitlines()
+        assert len(names) > 1
+        for name in names[:len(names) // 2]:
+            held = git(folder, "ls-tree", target, name)
+            if held:
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text(git(folder, "show", f"{target}:{name}"), encoding="utf-8", newline="\n")
+            else:
+                (folder / name).unlink()
+        raise ended
+
+    monkeypatch.setattr(history, "_start_and_wait", half)
+
+
+STOPS = [pytest.param(subprocess.TimeoutExpired("git", 120), ValueError, id="git is ended"),
+         pytest.param(EngineEnded(), EngineEnded, id="the engine is ended")]
+
+
+@pytest.mark.parametrize(("ended", "raised"), STOPS)
+def test_after_a_stop_half_way_undo_all_keeps_the_half_and_the_row_still_brings_all_back(kept, monkeypatch, ended, raised):
+    write(kept, {"notes.md": "July", "site/index.html": "<h1>July</h1>", "a.md": "a", "z.md": "z"})
+    wanted = everything(kept)
+    first = history.undo_all(str(kept))["kept"]
+    at_save = everything(kept)
+    stop_half_way(kept, monkeypatch, ended)
+
+    with pytest.raises(raised) as stopped:
+        history.bring_back(str(kept), first)
+    if raised is ValueError:
+        assert "Nothing is lost" in str(stopped.value) and "Undo all" in str(stopped.value)
+    half = everything(kept)
+    assert half not in (wanted, at_save)
+    assert history.changes(str(kept))["changes"]  # the person sees what came back
+
+    second = history.undo_all(str(kept))["kept"]
+    assert everything(kept) == at_save
+    assert {first, second} == set(git(kept, "for-each-ref", "--format=%(objectname)", "refs/joyfillia/undone/").split())
+
+    history.bring_back(str(kept), second)
+    assert everything(kept) == half
+    history.undo_all(str(kept))
+    history.bring_back(str(kept), first)
+    assert everything(kept) == wanted
+
+
+def test_a_file_written_while_it_is_brought_back_stays_as_it_was_written(kept, monkeypatch):
+    """Threat: an Agent writes in between. git compares each file's time once more and stops before the first byte."""
+    write(kept, {"notes.md": "July", "a.md": "a"})
+    undone = history.undo_all(str(kept))
+    real = history._start_and_wait
+
+    def written_just_before(command, *args, **more):
+        if "read-tree" in command and "-u" in command:
+            write(kept, {"notes.md": "AN AGENT'S"})
+        return real(command, *args, **more)
+
+    monkeypatch.setattr(history, "_start_and_wait", written_just_before)
+    with pytest.raises(ValueError, match="changed just now"):
+        history.bring_back(str(kept), undone["kept"])
+    assert everything(kept) == {"notes.md": b"AN AGENT'S", "site/index.html": b"<h1>Cakes</h1>"}
+
+
 # ── the list of saves, and the online copy ───────────────────────────────────
 
 

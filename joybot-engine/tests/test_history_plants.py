@@ -1036,7 +1036,7 @@ def test_the_two_lists_agree():
 
 GIT_CALLS: dict[str, int] = {
     "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 1, "changes": 3, "save": 12, "undo_all": 14,
-    "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
+    "bring_back": 15, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 17,
     "merge_copy": 39, "changed_files": 10, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12, "bring_back_copy": 33,
@@ -1047,7 +1047,8 @@ more since brief 326: it brings git's list of files up to date before it writes.
 reads the settings `init` left, once (finding 8, send-back 1). `copies` has two more since brief 365: a `status` for
 the files a copy's history leaves out, and `for-each-ref` for the copies the engine archived (`copies_archive.listed`).
 `bring_back_copy` is new with that brief: most of its calls
-read the archive's lists of names, one level at a time, before a file is written."""
+read the archive's lists of names, one level at a time, before a file is written. `bring_back` was 6 until brief 385:
+it wrote over what it had not looked at. Nine more compare each file with the last save and write only those Undo all took."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 

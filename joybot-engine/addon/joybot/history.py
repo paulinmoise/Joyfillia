@@ -34,6 +34,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -46,6 +47,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from . import history_back as _back
 from .folder import is_junction  # the same answer on every Python the project allows (brief 173)
 
 FIRST_LINE = "Joyfillia started keeping this folder's history"
@@ -711,22 +713,159 @@ def undo_all(folder: object) -> dict:
     return {"kept": kept}
 
 
+# ── going back: to what one Undo all took away (brief 385) ──
+
+_SAVE_FIRST = "Save or undo what changed first, then bring this back."
+_NOT_SAVED = "This file holds a change that is not saved, so nothing was changed: {}. Save or undo it, then bring this back."
+_NEWER_SAVE = "A newer save was made since you were asked, so nothing was changed. Look again, then bring this back."
+_OPEN = "A file is open in another program, so nothing was changed: {}. Close it, then try again."
+_SAVED_AGAIN = "{} of them {} saved again since, so nothing was changed. Look again, then bring this back."
+_PART_WAY = ("It stopped part-way. Nothing is lost: what came back is under Not saved yet. "
+             "Use Undo all, then bring this back again.")
+_NOT_NOW = "This was not brought back: something in the folder changed just now. Look under Not saved yet, then try again."
+_WHOLE_FOLDER = ("-c", "core.sparseCheckout=false", "-c", "core.safecrlf=false")
+"""For the private lists of files `_go_to` makes: every file counts, whatever the folder's settings leave out of sight,
+and line ends that would not come back the same stop nothing (the bytes are compared, not written)."""
+
+
+@dataclass(frozen=True)
+class _Undone:
+    """What one Undo all took away: its hidden save, the save it went back to (its one parent), when, and its refs."""
+
+    kept: str
+    base: str
+    at: str
+    refs: tuple[str, ...]
+
+
+def _all_undone(whole: str) -> dict[str, _Undone]:
+    """What each Undo all took away and nobody brought back or let go yet, newest first, by the id of its hidden save."""
+    listed = _text(_run(whole, "for-each-ref", "--sort=-refname",
+                        "--format=%(objectname) %(refname) %(creatordate:iso-strict) %(parent)", _UNDONE))
+    found: dict[str, _Undone] = {}
+    for line in listed.splitlines():
+        kept, ref, at, *parents = line.split(" ")
+        if len(parents) == 1 and _AN_ID.fullmatch(parents[0]):
+            before = found.get(kept)
+            found[kept] = _Undone(kept, parents[0], before.at if before else at, (*(before.refs if before else ()), ref))
+    return found
+
+
+def _one_undone(whole: str, kept: object) -> _Undone:
+    one = _all_undone(whole).get(kept) if isinstance(kept, str) and _AN_ID.fullmatch(kept) else None
+    if one is None:
+        raise LookupError("That is not something Undo all kept.")
+    return one
+
+
+def _last_save(whole: str) -> str:
+    return _text(_run(whole, "rev-parse", "--verify", "-q", "HEAD^{commit}")).strip()
+
+
+def _differences(whole: str, pairs: Iterable[tuple[str, str]]) -> dict[str, list[_back.Change]]:
+    """The changes from one save to another, for each pair (to, from), by the id of the save they lead to."""
+    feed = "".join(f"{to} {start}\n" for to, start in dict.fromkeys(pairs) if to != start).encode()
+    return _back.differences(_run(whole, "diff-tree", "--stdin", "-r", "-z", "--no-renames", "--raw", feed=feed,
+                                  slow=True).stdout) if feed else {}
+
+
+def _as_asked(last: str, seen: object) -> None:
+    """Refused when the last save is not the one the person's question was drawn from (`seen`)."""
+    if seen != last:
+        raise ValueError(_NEWER_SAVE)
+
+
 @one_call()
-def bring_back(folder: object, kept: object) -> dict:
-    """Bring back what one Undo all took away. Refused while the folder has changes, so nothing is mixed."""
+def bring_back(folder: object, kept: object, seen: object = None) -> dict:
+    """Bring back the files one Undo all took away, each as it was then, as changes not saved yet; every other file
+    stays as a newer save has it. Refused while the folder has changes, so nothing is mixed. `seen`: the last save
+    when the person was asked. Without it, refused when one of the files was saved again since: nobody was told."""
     whole = _with_history(folder)
-    if not isinstance(kept, str) or not _AN_ID.fullmatch(kept):
-        raise LookupError("That is not something Undo all kept.")
-    listed = _text(_run(whole, "for-each-ref", "--format=%(objectname) %(refname)", _UNDONE))
-    named = [line.split(" ", 1)[1] for line in listed.splitlines() if line.split(" ", 1)[0] == kept]
-    if not named:
-        raise LookupError("That is not something Undo all kept.")
+    one = _one_undone(whole, kept)
+    last = _last_save(whole)
+    if seen is not None:
+        _as_asked(last, seen)
+    found = _differences(whole, [(one.kept, one.base), (one.base, last)])
+    changing, again = _back.on_top(found.get(one.kept, []), found.get(one.base, []))
+    if again and seen is None:
+        raise ValueError(_SAVED_AGAIN.format(again, "was" if again == 1 else "were"))
     if _changes(whole):
-        raise ValueError("Save or undo what changed first, then bring this back.")
-    _run(whole, "restore", f"--source={kept}", "--worktree", "--", ".", slow=True)
-    for ref in named:
-        _run(whole, "update-ref", "-d", ref)
-    return {"brought_back": kept}
+        raise ValueError(_SAVE_FIRST)
+    _go_to(whole, last, _back.without_own(changing)[0])
+    for ref in one.refs:  # last, when every file is in the folder
+        _run(whole, "update-ref", "-d", ref, one.kept)
+    return {"brought_back": one.kept}
+
+
+def _go_to(whole: str, last: str, changing: list[_back.Change]) -> None:
+    """Write these changes to what the last save `last` holds into the folder, as changes not saved yet.
+
+    Only after `_may_go_to`: every file written over or taken away is then in the last save, so a stop half-way loses
+    nothing. git's two-save write does it, with a private list of files: each file whose time changed since it was
+    compared stops it before the first byte, none is written through a link, and the folder's own list is not locked
+    meanwhile, so a git that is ended leaves nothing behind."""
+    if not changing:
+        return
+    with tempfile.TemporaryDirectory(prefix="joyfillia-back-") as scratch:
+        index, wanted = os.path.join(scratch, "index"), os.path.join(scratch, "wanted")
+        _may_go_to(whole, last, changing, index)
+        _run(whole, *_WHOLE_FOLDER, "read-tree", last, index=wanted)
+        orders = [f"{one.to_mode if one.stays else '0'} {one.to}\t{one.path}" for one in
+                  sorted(changing, key=lambda one: one.stays)]  # taken away first: a file may become a folder
+        _run(whole, *_WHOLE_FOLDER, "update-index", "--add", "-z", "--index-info", index=wanted, feed=_nul(orders))
+        target = _text(_run(whole, "write-tree", index=wanted)).strip()
+        try:
+            done = _run(whole, *_WHOLE_FOLDER, "read-tree", "-m", "-u", last, target, index=index, slow=True,
+                        check=False).returncode == 0
+        except ValueError:  # it took too long and was ended: said below, by what is in the folder
+            done = False
+    if done and not any(_still_there(whole, one, changing) for one in changing):
+        return
+    raise ValueError(_PART_WAY if any(_came_back(whole, one) for one in changing) else _NOT_NOW)
+
+
+def _may_go_to(whole: str, last: str, changing: list[_back.Change], index: str) -> None:
+    """Every reason to refuse, before a byte is written, each naming the file. `index` is made here: a private list of
+    the last save's files, in which each file that will be written over or taken away was compared by its bytes, so a
+    change git was told not to look at is found."""
+    _back.refuse_names(changing, windows=os.name == "nt")
+    going = {one.path for one in changing if one.is_there}
+    for above in dict.fromkeys(one.path.rpartition("/")[0] for one in changing):
+        out = leads_outside(whole, above) if above else None
+        if out and out not in going:  # a link that is itself taken away is gone before anything is written
+            raise ValueError(_back.LINK_OUT.format(_back.named(out)))
+    _back.refuse_in_the_way(whole, changing)
+    asked = b"".join(f"{one.to}\n".encode() for one in changing if one.stays)
+    answers = _text(_run(whole, "cat-file", "--batch-check", feed=asked, slow=True)).splitlines() if asked else []
+    sizes = {said[0]: int(said[2]) for said in map(str.split, answers) if len(said) == 3 and said[1] == "blob"}
+    _back.refuse_contents(changing, sizes, free=shutil.disk_usage(whole).free)
+    _back.refuse_links(changing, {held: _run(whole, "cat-file", "blob", held).stdout for held in _back.links(changing)})
+    opened = _back.held_open(whole, changing)
+    if opened:
+        raise ValueError(_OPEN.format(_back.named(opened)))
+    _run(whole, *_WHOLE_FOLDER, "read-tree", last, index=index)
+    there = [one.path for one in changing if one.is_there]
+    _run(whole, *_WHOLE_FOLDER, "update-index", "--remove", "-z", "--stdin", index=index, feed=_nul(there), slow=True)
+    unsaved = _names(_run(whole, "diff-index", "--cached", "--name-only", "-z", last, index=index))
+    if unsaved:
+        raise ValueError(_NOT_SAVED.format(_back.named(unsaved[0])))
+
+
+def _still_there(whole: str, one: _back.Change, changing: list[_back.Change]) -> bool:
+    """Whether a file that was to be taken away is there all the same: git only warns when it cannot remove one."""
+    if one.stays or not os.path.lexists(os.path.join(whole, *one.path.split("/"))):
+        return False
+    return not any(other.stays and (_same(other.path) == _same(one.path) or other.path.startswith(one.path + "/"))
+                   for other in changing)
+
+
+def _came_back(whole: str, one: _back.Change) -> bool:
+    """Whether the folder now holds what this change was to bring."""
+    path = os.path.join(whole, *one.path.split("/"))
+    try:
+        return same_as_saved(path, one.to_mode, one.to) if one.stays else not os.path.lexists(path)
+    except OSError:
+        return False
 
 
 def _saves(folder: str, most: int) -> dict:
