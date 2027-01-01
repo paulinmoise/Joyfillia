@@ -67,7 +67,7 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
-1 January 2027, Opus 5.6, high, Linux. Commit `ee34b3320a`, then `joint-191` merged in (`def220b2c8`). Items 1 to 9 are built; no ruled fix turned out wrong.
+1 January 2027, Opus 5.6, high, Linux. Commit `ee34b3320a`, then `joint-191` with 394 merged in (`c49c80f9e1`; `_run`'s head and the counts' note met, both kept). Items 1 to 9 are built; no ruled fix turned out wrong.
 
 **Built**
 - **K1:** `_at_a_pointer` in `history.py`: only an empty folder, or nothing, holds nothing. A file, link or junction there is `Held.instead`: the copy stays and names it, and the panel has one more "Not in your saves" line.
@@ -79,7 +79,8 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 **Ran** (Python 3.14.9, Node 26.15.1)
 - The 14 files of "Done when": 2,666 passed, 19 skipped, 19 xfailed, 0 failed. `line_ends`, `online`, `unsaved`, `watch`, `own_words`, `import_cycles`: 553 passed, 13 skipped, 1 failed (`…declines_says_so`, run on the base too: it fails there).
-- Screens: 65 files, 774 passed. `ruff`, `typecheck`, eslint: no error. Engine diff: empty. The diff read for keys: none.
+- **Joined with 394:** the same 20 files: 3,239 passed, 32 skipped, 19 xfailed, 0 failed (that one passes now); `share_look` and `secretscan`: 530 passed, 2 skipped. Screens: 65 files, 779 passed. `ruff`, `typecheck`, eslint and the engine diff again: clean.
+- Before the join, screens: 65 files, 774 passed. `ruff`, `typecheck`, eslint: no error. Engine diff: empty. The diff read for keys: none.
 - Seen failing on the base first: 44 tests for items 1 and 3 to 9, and 36 of the 111 in `test_history_line_ends.py` (computer, person, folder; the other 75 hold the places that were right). The lock tests hold what was there. 29 rules broken on purpose: 26 caught, and the other 3 after a test was added or put right.
 - 50,000 files, base to now: undo one file 2.75 to 2.90 s, bring it back 0.94 to 1.19 s; undo 20,000 new files 7.15 to 7.40 s. The panel's look: about 0.2 s.
 
