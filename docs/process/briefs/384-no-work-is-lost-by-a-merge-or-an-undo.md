@@ -66,16 +66,17 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
-Written 1 January 2027 on `e00cf18599`. No code yet. Tried on throwaway folders with the real modules (git 2.56, Python 3.14, Linux). Base: `test_history.py` 56 passed; `test_history_copies.py` 138 passed, 6 skipped; `test_session_copies.py` 38 passed; `test_team_api.py` 94 passed, 1 skipped.
+Written 1 January 2027 on `e00cf18599`; the same day, the orchestrator's two facts from 385 taken in (one hidden save; a lock left behind), and 386's approach read. No code yet. Tried on throwaway folders with the real modules (git 2.56, Python 3.14, Linux). Base: `test_history.py` 56 passed; `test_history_copies.py` 138 passed, 6 skipped; `test_session_copies.py` 38 passed; `test_team_api.py` 94 passed, 1 skipped.
 
 ### What the trials showed
 
-B1 (roads a and b), B2 and S1 happen as the review says. Four more roads to the same loss, all reproduced:
+B1 (roads a and b), B2 and S1 happen as the review says. Five more, all reproduced: three roads to the same loss, and two that stop every Save for ever.
 
 1. **`git init` inside a folder that is already saved** (`site/`): no list shows it. The merge says removed, and the saves made in there go with it.
 2. **A file marked "do not look at it"** (`update-index --assume-unchanged`, `--skip-worktree`): its change is in no list. The merge says it worked, the folder keeps the old words, the copy is deleted.
 3. **Undo all's `reset --hard` deletes too, before the clean:** where the last save has a *file* `out` and the folder now has a sub-project or a left-out folder `out/`, all of `out/` is gone.
-4. **A `git init` with no save inside** stops every Save, Undo all and first history with "Try again in a moment", for ever.
+4. **A lock left behind is not only Undo all's.** A Save that passes its 120 seconds is ended hard by Joyfillia itself, and leaves `.git/index.lock` too. So does any Agent's git that is ended.
+5. **A `git init` with no save inside** stops every Save, Undo all and first history with "Try again in a moment", for ever.
 
 ### The rule, and who owns it
 
@@ -102,16 +103,35 @@ B1 (roads a and b), B2 and S1 happen as the review says. Four more roads to the 
 
 1. A private list: the last save, each changed file, and each new file the *last save's* rules do not hide (`_saved_rules`, already built for the wall).
 2. Refused, naming it, when a left-out file or a sub-project stands where the last save has a file or a folder; when a way leads out through a link.
-3. A dry run of step 5. Then **one** hidden save, its parent the last save.
-4. Its ref is written.
+3. A dry run of step 5. Then **one** hidden save.
+4. Its ref is written, `refs/joyfillia/undone/<time>`, as today.
 5. `read-tree -m -u <kept> HEAD` with the private list, in place of `reset --hard` and `clean`. git removes only what the kept save holds, and refuses before writing if a file changed since it was kept. Then the folder's own list is set to the last save.
+
+**What 385 stands on, kept true and held by a test:** all that was taken away sits in that one hidden save; its first parent is the save the folder went back to; everything taken away is the difference between the two, and nothing else is in it. It is whole before the first byte is touched, so nothing is ever added to it or put on top of it.
 
 Tried with a rule added, taken away, changed, in a new rules file, and in a sub-folder; a file turned folder and the reverse; a marked file; a sub-project beside it: the folder is at its last save and every byte comes back. A file written late is never lost: a changed one refuses the undo, a new one stays.
 
 - **A rule taken away:** `.env` showed as new only because its rule went. It is neither kept nor removed, as the last save would have it.
-- **Stops:** before 4, nothing happened. Between 4 and 5, nothing is removed. Inside 5, all is in the kept save, and a second press finishes. `.git/index.lock` is held only for the last short step, which nearly closes what 385 saw.
+- **Stops:** before 4, nothing happened. Between 4 and 5, nothing is removed. Inside 5, all is in the kept save, and a second press finishes. The folder's own lock is held only for the last short step.
 - **Rejected:** keeping more after the `reset` (the review's "should"): a stop or a slow disk then falls in the middle, and the kept save is rewritten. Leaving the hidden files on the disk: "Bring them back" then refuses.
 - **The price:** with a new rules file that hides `node_modules`, those files go into the kept save: 50,000 files, 5 seconds and 200 MB here; slower on Windows. Past git's 120 seconds it refuses with nothing touched. An `.env` under a brand new rule goes into the kept save too, on this computer only (Share sends the branch alone).
+
+### A lock nobody holds
+
+**What the trials showed.** Whether a file is open proves nothing: a git that waits for its editor has the lock for minutes with the file closed. "Some git is running" is too wide: Joyfillia's own looks, and other programs' gits in other folders, would hold it for ever. What does tell them apart: **only a git that was started before the lock was made, and is at work in this very history, can hold it.**
+
+**Nobody holds it** only when all of these are true. What cannot be told counts as held.
+
+1. It is a plain file, and the same one, untouched, for 30 seconds. This only covers programs that lock without a git of their own, for a blink. It never decides alone.
+2. No running git program that is older than the lock is at work here: by the folder it stands in, its words, or its settings that name a history (psutil, which the add-on reads in `health.py` today). Found in all three ways of starting it; gone once it was ended; 3 ms here.
+3. No program has the file open. On Windows a file in use refuses the move in the next step.
+4. The folder is on this computer's own disk. On a shared drive the holder may be another computer.
+
+**Who removes it: Joyfillia, and only when a change it was asked for meets the lock.** Never a look, a timer, or an Agent. In the one place every such call goes through (`history._run`): git has refused before it changed anything, so the lock is moved aside, looked at once more (the same file, else it is put back), deleted, and the call runs once again. So Save, Undo all, a merge, 385's `bring_back` and 386's first save all get it, and neither of those two functions is touched.
+
+**When it is held, or cannot be told:** "Another program has not finished changing this folder's history. Close it, or restart this computer, then try again." After a restart no older git is left, so the next press goes through. Under 30 seconds: today's "Try again in a moment", which is then true.
+
+**Not covered:** a git that runs inside Windows' own Linux, on a Windows folder, is not seen: its lock counts as nobody's after 30 untouched seconds if its editor stands open that long. A shared drive's lock stays until the person removes it. The locks beside the branches (`HEAD.lock`) are held for a blink and stop a save too; the same function can take them later. I propose a known issue for the three.
 
 ### S1. A copy that left its branch
 
@@ -121,7 +141,7 @@ Tried with a rule added, taken away, changed, in a new rules file, and in a sub-
 - **Row and question:** "It left the line of saves it began on. Merging brings in what it holds now."
 - Throwing away removes the copy and its own branch. A branch the Agent made stays: it is not ours.
 
-`bring_back_copy`: `_copy` goes inside the `try`, and the half-made copy is removed by the place `worktree add` was given.
+`bring_back_copy` (the copy's, not 385's `bring_back`): `_copy` goes inside the `try`, and the half-made copy is removed by the place `worktree add` was given.
 
 ### What it costs on 50,000 files in 5,000 folders (here; Windows will be slower)
 
@@ -131,7 +151,8 @@ Tried with a rule added, taken away, changed, in a new rules file, and in a sub-
 
 ### Files
 
-- `history.py` (`left_out`, `save`, `undo_all`, `ensure_history`, `_changes`); new `history_holds.py`, pure: from git's lists to the answer and its sentence.
+- `history.py`: `left_out`, `save`, `undo_all`, `_changes`, and `_run`'s own part for every `add` (`_submodules_left_out`), which now leaves out new sub-projects too. So the first save gets it and **`ensure_history` is not touched** (386's), nor `bring_back` (385's).
+- New `history_lock.py`: whose a lock is. The decision is pure; the programs, the clock and the disk are handed in. New `history_holds.py`, pure: from git's lists to the answer and its sentence.
 - `history_copies.py` is at 599 lines: `_listed` and `_admin` move to a new `copies_found.py`, the rule of which folders are our copies.
 - `session_copies.py`, `teams.py`, `plugin_api.py`: the answer passed on.
 - Screens: `SaveAndShare.tsx`, `Copies.tsx`, `copiesList.ts`, `chat/copies.ts`, `team/api.ts`, `history.ts` and the three words files. One line where a line stands today.
@@ -142,32 +163,35 @@ Tried with a rule added, taken away, changed, in a new rules file, and in a sub-
 2. **B1, Save:** sub-project named and left out, the rest saved, with and without a save inside; first history; an old pointer kept.
 3. **Marked files**, both marks, by merge and by Undo all.
 4. **B2:** the cases above, "Bring them back" byte for byte after each; the two refusals; a stop before, between and after; a late write; two presses at once; Undo all twice.
-5. **S1:** `switch -c`, `checkout -b`, `--detach`, a deleted branch, `--orphan`: listed, merged, thrown away, saves left behind.
-6. **`bring_back_copy`**, then the doors and the screens. "Done when", the Report.
+5. **The lock:** a git ended hard in the middle of a Save and of Undo all, then the next press goes through; a commit with its editor open is never touched, started in each of the three ways; a git in another folder, or started later, does not count; a lock that changes or is replaced between two looks stays; a lock that is a link or a folder; programs that cannot be read; two presses at once.
+6. **S1:** `switch -c`, `checkout -b`, `--detach`, a deleted branch, `--orphan`: listed, merged, thrown away, saves left behind.
+7. **`bring_back_copy`**, then the doors and the screens. "Done when", the Report.
 
 ### Existing tests that must change (named, not touched yet)
 
-- `test_history_plants.py` pins how many git calls each call makes, and the history's files. The numbers of `changes`, `save`, `undo_all`, `ensure_history`, `copies`, `make_copy`, `merge_copy`, `throw_away`, `kept_files` and `bring_back_copy` move; the new files join its list. No plant is loosened.
+- `test_history_plants.py` pins how many git calls each call makes, and the history's files. The numbers of `changes`, `save`, `undo_all`, `ensure_history` (one more listing for each `add`), `copies`, `make_copy`, `merge_copy`, `throw_away`, `kept_files` and `bring_back_copy` move; the new files join its list. No plant is loosened.
 - I found no test that holds B1, B2 or S1.
 
 ### Risks
 
-- **With 385.** Its contract holds: one hidden save, its parent the last save, and the difference is exactly what was taken away. We both edit `history.py`, `SaveAndShare.tsx` and the pinned numbers. Whoever joins second runs both sets.
+- **With 386.** One of its cases changes under mine: a folder with an inner `git init` that holds no save will no longer fail its first save; it is left out by name. 386's test for a failed first save needs another cause (a link that leads out, a slow git). Its slice 2 also removes the lock with the whole `.git`; the two do not meet.
+- **With 385.** Its contract holds (above). We both edit `history.py`, `SaveAndShare.tsx` and the pinned numbers. Whoever joins second runs both sets.
 - **`_saved_rules` rewrites rules to one list.** If it reads an odd pattern otherwise than git, the file is kept and removed, or left and shown. Neither loses it.
 - **Still open:** saves made with no branch and then left by switching back stand only in git's own log of moves; they go with the copy. And an Agent writing in the instant between the last look and the removal: the doors refuse while a call runs.
 - **Only Windows or the real app can show:** `.GIT` and `GIT~1`, junctions, a file in use half-way through Undo all, line ends under git's Windows setting, the speed.
 
 ### The two questions
 
-Today's problem: yes, each road is shut before anything is removed. The next change: easier, since whoever adds a removal asks one function. Against it: `history.py` (1,942 lines) grows by about 60; the brief puts the rule there. I name it as debt, with 385's.
+Today's problem: yes, each road is shut before anything is removed. The next change: easier, since whoever adds a removal asks one function. Against it: `history.py` (1,942 lines) grows by about 70; the brief puts the rule there. I name it as debt, with 385's.
 
 ### Questions, each with my proposal
 
 1. **Marked files and the two `reset --hard` cases** were not in the review. Take them in? I propose yes: same loss, same function.
 2. **Saves left behind** on a copy's first branch: keep the copy and say so, never merge them unasked. Agreed?
 3. **Undo all keeps what a brand new rule hid** (`node_modules`, `.env`) at the price above. Agreed?
-4. **The wait:** the screen gives up on Undo all after 30 seconds. I propose 180 for that press, as 385 does for its two.
-5. **The two new files** and the screens' files "In scope" does not name.
+4. **The wait:** the screen gives up on Undo all after 30 seconds. I propose 180 for that press, by the one `LONG_WAIT_MS` that 386 proposes.
+5. **The lock:** Joyfillia removes it by the four conditions, without asking the person. Agreed? The other choice is a question to the person, who cannot know the answer.
+6. **The three new files** and the screens' files "In scope" does not name.
 
 ## Report
 
