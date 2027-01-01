@@ -26,6 +26,14 @@ URL_OR_NAME = (r"^(?!-)([A-Za-z][A-Za-z0-9+.-]*://\S+|(?:localhost|[A-Za-z0-9-]+
 (`/inet/tcp/0/HOST/80`; a host built in the program is ''); that or a name."""
 
 
+WITH_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
+HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(:\d+)?(/\S*)?$")
+REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+FILLED_IN = re.compile(r"(?s)[$`]|^(?=.*%[A-Za-z_]\w*%).*%(?![0-9A-Fa-f]{2})")  # when it runs; not `%C3%A9t%C3%A9`
+"""How a word of a request is known: an address with `://`; one without; `user@host:path`; this PC; a part filled in."""
+
+
 class Road(NamedTuple):
     sends: str                   # ALWAYS or MADE
     form: tuple[str, ...] = ()   # one of these words (any case) must be among its words: a verb or a switch; () any
@@ -85,6 +93,7 @@ class Switches(NamedTuple):
     through: tuple[str, ...] = ()    # a proxy, or another address than the URL names: a local address is no proof
     unread: tuple[str, ...] = ()     # a file holding what is sent or asked for
     unread_at: tuple[str, ...] = ()  # the same when its value starts with `@` (`-H @file`)
+    aside: tuple[str, ...] = ()      # set: every loose word is an address but the one after these, whose value it is
     fed: bool = False                # what it is fed (a pipe, `<`) is the body, whatever the method (brief 357)
     unfed: tuple[str, ...] = ()      # the switches that leave what it is fed unread; `--no-…` takes one back
     settings: tuple[str, ...] = ()   # its value `name=value` is read as the switch `--name=value` (brief 357)
@@ -103,6 +112,20 @@ CURL = Switches(
     through=("-x", "--proxy", "--resolve", "--connect-to", "--preproxy", "--socks4", "--socks4a", "--socks5",
              "--socks5-hostname", "--config", "-K"),  # a file may name any address, also beside a local one
     unread=("--config", "-K"), unread_at=("--header", "-H"),
+    # A switch that is not here counts its value as an address, so it asks beside a local one: left out on purpose are
+    # those that reach elsewhere (`--doh-url`, `--dns-servers`, `--ipfs-gateway`, `--proxy1.0`).
+    aside=tuple(f"--{one}" for one in (
+        "abstract-unix-socket alt-svc aws-sigv4 capath cert-type ciphers continue-at create-file-mode crlfile curves "
+        "delegation dns-interface dns-ipv4-addr dns-ipv6-addr ech egd-file engine etag-compare expect100-timeout "
+        "ftp-account ftp-alternative-to-user ftp-method ftp-port ftp-ssl-ccc-mode happy-eyeballs-timeout-ms "
+        "haproxy-clientip hostpubmd5 hostpubsha256 hsts interface ip-tos keepalive-cnt keepalive-time key-type krb "
+        "limit-rate local-port login-options mail-auth mail-from mail-rcpt max-filesize max-redirs netrc-file noproxy "
+        "parallel-max pass pinnedpubkey proto proto-default proto-redir proxy-cacert proxy-capath proxy-cert "
+        "proxy-cert-type proxy-ciphers proxy-crlfile proxy-header proxy-key proxy-key-type proxy-pass "
+        "proxy-pinnedpubkey proxy-service-name proxy-tls13-ciphers proxy-tlsauthtype proxy-tlspassword proxy-tlsuser "
+        "pubkey quote random-file rate request-target retry-delay retry-max-time sasl-authzid service-name "
+        "socks5-gssapi-service speed-limit speed-time telnet-option tftp-blksize time-cond tls-max tls13-ciphers "
+        "tlsauthtype tlspassword tlsuser trace-config unix-socket url-query variable vlan-priority").split()),
 )
 WGET = Switches(
     values=("--header", "--user", "--password", "--user-agent", "--referer", "--http-user", "--http-password",
@@ -115,6 +138,12 @@ WGET = Switches(
            "--save-cookies", "--warc-file", "--rejected-log"),
     through=("--http-proxy", "--https-proxy", "--ftp-proxy", "-i", "--input-file", "--input"),
     unread=("-i", "--input-file", "--input"),
+    aside=tuple(f"--{one}" for one in (  # as curl's
+        "accept-regex bind-dns-address ca-directory certificate-type ciphers compression connect-timeout crl-file "
+        "cut-dirs default-page dns-timeout egd-file exclude-domains follow-tags ftp-password ftp-user hsts-file "
+        "ignore-tags local-encoding max-redirect pinnedpubkey prefer-family private-key-type progress random-file "
+        "read-timeout regex-type reject-regex remote-encoding report-speed restrict-file-names retry-on-http-error "
+        "secure-protocol start-pos use-askpass waitretry warc-dedup warc-header warc-max-size warc-tempdir").split()),
     settings=("-e", "--execute"),  # the proxies and `--input` are names of settings (`-e http_proxy=…`, `-e input=…`)
 )
 HTTPIE = Switches(  # also xh, which reads the same

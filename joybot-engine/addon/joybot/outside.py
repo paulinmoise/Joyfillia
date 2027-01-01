@@ -62,13 +62,8 @@ class Send:
 
 # ── reading a command line ───────────────────────────────────────────────────
 
-_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
-_HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(:\d+)?(/\S*)?$")
-_REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
-_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
-_MADE = re.compile(r"(?s)[$`]|^(?=.*%[A-Za-z_]\w*%).*%(?![0-9A-Fa-f]{2})")  # filled in when it runs; not `%C3%A9t%C3%A9`
+_URL, _HOSTLIKE, _REMOTE_PATH, _LOCAL_HOSTS = roads.WITH_SCHEME, roads.HOSTLIKE, roads.REMOTE_PATH, roads.LOCAL_HOSTS
 # What a command hands to another shell or program is read by one reader (`handed.py`, brief 184).
-_commands = handed.commands
 _program = handed.program
 _option, _plain = program_words.option, program_words.plain
 
@@ -109,10 +104,11 @@ class _Request:
     unread: bool = False                # what it sends is written where this cannot read it
     through: bool = False               # it goes through a proxy, or to another address than its URL names
     fed: bool = False                   # what it is fed is its body (`send_roads.Switches.fed`)
+    more: list[str] | None = None       # the loose words, where the program takes each for an address
     sent: list[str] | None = None       # every other value it is given but where it keeps its answer (brief 351)
 
     def __post_init__(self) -> None:
-        self.data, self.urls, self.loose, self.sent = [], [], [], []
+        self.data, self.urls, self.loose, self.more, self.sent = [], [], [], [], []
 
 
 # PowerShell takes a parameter's name cut short. The names that make a request a send come first.
@@ -136,6 +132,7 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
         name, value = program_words.stuck(word, taking)
         if not word.startswith("-") or word == "-":
             request.loose.append(word)
+            request.more += [word] if row.aside and words[index - 1] not in row.aside else []
         elif value is not None or name in taking:
             if value is None:
                 index += 1
@@ -156,6 +153,7 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
             request.through = request.through or name in row.through
             request.unread = request.unread or name in row.unread or (name in row.unread_at and value[:1] == "@")
         index += 1
+    request.more = [word for word in program_words.unarrowed(request.more) if re.search(r"\w", word)]
     request.fed = row.fed and (not {*row.unfed} & {*program_words.unarrowed(words)}
                                or any(f"--no-{name.lstrip('-')}" in words for name in row.unfed))
     return request
@@ -242,6 +240,7 @@ def _web(words: list[str], proxied: bool = False, fed: bool = False) -> Send | N
     urls = request.urls + [word for word in request.loose if _URL.match(word)]
     if not urls:
         urls = [word for word in request.loose if _HOSTLIKE.match(word)][:1]
+    urls += request.more if urls else []  # none that reads as one: it asks, as it did
     detour = proxied or request.through
     outside_urls = [url for url in urls if detour or not _is_local(_host(url))]
     if urls and not outside_urls:
@@ -376,7 +375,7 @@ def _made(words: list[str], proxied: bool = False) -> Send | None:
         else:
             sent = _plain([word for at, word in enumerate(rest) if not at or rest[at - 1] not in road.takes])
             sent = sent[road.address:road.address + 1] + [word for word in rest if "://" in word]
-    if (named := next((word for word in sent if _MADE.search(word)), None)) is None:
+    if (named := next((word for word in sent if roads.FILLED_IN.search(word)), None)) is None:
         return None
     hosts = [_host(word) for word in (named, *sent) if "://" in word]
     return Send(kind="web", to=next((host for host in hosts if not _is_local(host)), "") or named)
@@ -404,7 +403,7 @@ def _handoff_send(words: list[str]) -> Send | None:
 
 def _handoffs(command: str, depth: int = 0, here: str | None = None) -> list[Handoff]:
     found: list[Handoff] = []
-    for words in _commands(command):
+    for words in handed.commands(command):
         read = handed.read(words, here)
         started = handoff_part.read(read.words) if read.words else None
         found += [started] if started is not None else []
