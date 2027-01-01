@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import budget as budget_rules
+from .copies_found import THIS
 
 MOST_WORKERS = 6
 COPIES = ".worktrees"
@@ -29,14 +30,17 @@ EFFORTS = {"quickly": "low", "through": "medium", "hard": "high"}
 hard"), and as the engine's board takes it for one Task."""
 
 NO_HISTORY = (
-    "This folder has no history yet. Start keeping its history in Save and share, in the Files tool, "
-    "then start the workers."
+    "This folder has no history yet. Start the workers from the dialog, which says first that Joyfillia starts "
+    "one and saves what is in the folder."
 )
+HISTORY_STAYS = "The folder's history was started, with a first save, and stays."
+"""Said with a refusal that came after the first save: that save is whole, and a save is never thrown away."""
 UNSAVED = (
     "This folder has unsaved changes. Start the workers from the dialog, which saves them first, so every "
     "worker starts from them."
 )
-NO_BOARD = "The task board cannot be reached, so no worker was started. Nothing was left behind."
+NO_TASKS = "The task board cannot be reached, so no worker was started."
+NO_BOARD = f"{NO_TASKS} Nothing was left behind."
 NO_BUDGET = "A Mission's Budget is an amount in dollars from $0.01 to $10,000."
 
 
@@ -125,7 +129,10 @@ def whose(store: Any, workspace_id: int, names: Collection[str]) -> dict[str, di
 
 
 class NoBoard(Exception):
-    """The board made no Tasks for the team. Everything made for it was taken back."""
+    """The board made no Tasks for the team. Everything made for it was taken back. Its words are for the person."""
+
+    def __init__(self, words: str = NO_BOARD) -> None:
+        super().__init__(words)
 
 
 @dataclass(frozen=True)
@@ -204,7 +211,9 @@ def start(
 ) -> tuple[Any, list[Any]]:
     """Start the team the Owner pressed "Start N workers" for. Returns the Mission and its workers.
 
-    Everything is checked before anything is made. Then the history check looks once, so whatever
+    Everything is checked before anything is made. A folder with no history is then given one, with a first save
+    of what is there (`history.ensure_history`), only when `first_save` says that the dialog told the person so
+    before the press (ledger, 1 January 2027). Then the history check looks once, so whatever
     appeared in the folder's history before the start is held; the Mission is opened, one copy is made
     per worker (the folder's unsaved changes saved first, with the Owner's `line`), the history check
     takes in only what those copies made, and one Task per worker is put on the board, each in its copy.
@@ -229,10 +238,16 @@ def start(
     if budget is None:
         raise ValueError(NO_BUDGET)
     now = history.changes(folder)
-    if not now["history"]:
+    first = not now["history"]
+    if first and asked.get("first_save") is not True:
         raise ValueError(NO_HISTORY)
     if now["changes"] and not line:
         raise ValueError(UNSAVED)
+    if first:
+        if board is None:
+            raise NoBoard
+        with copies.one_at_a_time(folder):
+            history.ensure_history(folder)
 
     look()
     mission = books.open_team(sentence, workspace.id, lead, session, budget=budget)
@@ -267,26 +282,30 @@ def start(
                 f"The workers did not start. {', '.join(kept)} already held work, so Joyfillia kept it: "
                 "it is in Save and share, under Copies, where you can throw it away."
             ) from failed
+        if first and isinstance(failed, (NoBoard, ValueError)):
+            if isinstance(failed, NoBoard):
+                raise NoBoard(f"{NO_TASKS} {HISTORY_STAYS}") from failed
+            raise ValueError(f"{failed} {HISTORY_STAYS}") from failed
         raise
     return books.get(mission.id), books.tasks(mission.id)
 
 
 def _take_back(mission_id: int, ids: list[str], made: list[str], *, folder: str, books: Any, board: Any, copies: Any) -> list[str]:
     """Undo a start that failed part-way: nothing of it may run, and no empty copy is left. Nothing is
-    ever merged: a copy that already holds work is kept, and its name comes back (review 018)."""
+    ever merged: a copy that already holds work is kept, and its name comes back (review 018). Each is looked at whole,
+    as before any removal (`history_copies.held`)."""
     if board is not None:
         try:
             board.stop(ids, mission_id=mission_id)
         except Exception:
             pass
-    try:
-        listed = {one["name"]: one for one in copies.copies(folder)["copies"]}
-    except Exception:
-        listed = {}
     kept = []
     for name in made:
-        one = listed.get(name)
-        if one is None or one.get("unmerged") or one.get("unsaved") is not False:
+        try:
+            held = copies.held(folder, name)
+        except Exception:
+            held = None
+        if held is None or held:
             kept.append(name)  # work in it, or it cannot be told: kept, listed, for the Owner
             continue
         try:
@@ -333,9 +352,12 @@ def merge_done(
             notes.append(f"{name}'s copy is no longer there, so its work was not merged.")
             continue
         except ValueError as refused:
+            said = str(refused)
+            if said.startswith(THIS):
+                said = f"{name}'s copy{said[len(THIS):]}"
             if not merged:
-                raise
-            return {"merged": merged, "clash": None, "notes": notes, "refused": str(refused)}
+                raise ValueError(said) from refused
+            return {"merged": merged, "clash": None, "notes": notes, "refused": said}
         if not answer.get("merged"):
             clash = {"position": kept.position, "agent": kept.agent, "title": kept.title, "files": answer.get("clash", [])}
             return {"merged": merged, "clash": clash, "notes": notes}
@@ -343,7 +365,7 @@ def merge_done(
         merged.append(kept.position)
         if answer.get("note"):
             if stop_at_kept:
-                return {"merged": merged, "clash": None, "notes": notes, "refused": _kept(name, answer.get("kept_files"))}
+                return {"merged": merged, "clash": None, "notes": notes, "refused": _kept(name, answer.get("why"))}
             notes.append(answer["note"])
     return {"merged": merged, "clash": None, "notes": notes}
 
@@ -384,11 +406,12 @@ def _still_on_it(name: str) -> str:
     return f"{name} is still working, or may be set going again. Wait until it is done, or stop the team."
 
 
-def _kept(name: str, files: Collection[str] | None) -> str:
-    """A worker's work is in, and its copy is still there: for files the history leaves out, or files in use."""
-    if files:
-        return (f"{name}'s work was merged, but its copy holds files its history leaves out, which would be lost: "
-                f"{', '.join(files)}. Keep what you need, then throw the copy away in the Terminal tool.")
+def _kept(name: str, why: str | None) -> str:
+    """A worker's work is in, and its copy is still there: for what it holds that no save keeps (`why`, the history's
+    own words, `history_holds.Held.why`), or for files in use."""
+    if why:
+        still = f"its copy {why[3:]}" if why.startswith("it ") else f"its copy is still there, because {why}"
+        return f"{name}'s work was merged, but {still}. Keep what you need, then throw the copy away in the Terminal tool."
     return (f"{name}'s work was merged, but something on this computer is using the files of its copy, so the copy "
             "is still there. Close what uses them.")
 
@@ -396,12 +419,12 @@ def _kept(name: str, files: Collection[str] | None) -> str:
 def _copy_in_the_way(kept: Any, name: str, *, folder: str, copies: Any) -> str | None:
     """Why a copy whose work was merged is still there, or None once it is gone. One that was only in use is
     tried again: its work is in the folder already, so this merge only removes it."""
-    files = copies.kept_files(folder, kept.copy)
-    if files is None:
+    held = copies.held(folder, kept.copy)
+    if held is None:
         return None
-    if not files and copies.merge_copy(folder, kept.copy).get("removed"):
+    if not held and copies.merge_copy(folder, kept.copy).get("removed"):
         return None
-    return _kept(name, files)
+    return _kept(name, held.why())
 
 
 def _not_in(seen: Any, *, folder: str, copies: Any, history: Any, names: Mapping[str, str]) -> str | None:

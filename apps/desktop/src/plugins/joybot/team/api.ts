@@ -1,6 +1,6 @@
 // Calls to a team in JoyBot's web API (the `/teams` doors in joybot-engine/addon/joybot/dashboard/plugin_api.py),
 // and the one place their snake_case shapes become the shapes the screens use (brief 016).
-import { call } from '../brain/api'
+import { call, LONG_WAIT_MS } from '../brain/api'
 import type { Failure, TaskStatus } from '../missions/api'
 import { type AgentCommand, agentCommands } from '../work'
 
@@ -23,9 +23,11 @@ export interface TeamWorker {
   /** What the task board says of its Task. Null when the board could not be read. */
   status: null | TaskStatus
   failedReason: Failure | null
-  /** A merged copy kept for files its history leaves out: those files. Only while that copy is there. */
-  /** Why the copy of a merged worker is still there: files its history leaves out, or none when its files were in use. */
+  /** Why the copy of a merged worker is still there: what it holds that no save keeps, by name; none when its files were
+   *  in use. Only while that copy is there. */
   keptFiles?: string[]
+  /** The same as the add-on's own words, to stand after "because". */
+  keptWhy?: string
 }
 
 /** A team's own Budget (brief 027) and what counts against it: dollars on a key, and each run on the
@@ -187,6 +189,7 @@ interface WireWorker {
   status: null | TaskStatus
   failed_reason: Failure | null
   kept_files?: null | string[]
+  kept_why?: null | string
 }
 
 interface WireProblem {
@@ -222,7 +225,8 @@ export function toTeam(wire: null | undefined | WireTeam): null | Team {
       copyEnded: worker.copy_ended,
       status: worker.status,
       failedReason: worker.failed_reason,
-      ...(worker.kept_files ? { keptFiles: worker.kept_files } : {})
+      ...(worker.kept_files ? { keptFiles: worker.kept_files } : {}),
+      ...(worker.kept_why ? { keptWhy: worker.kept_why } : {})
     })),
     ...(wire.budget !== undefined ? { budget: wire.budget } : {}),
     ...(wire.problems
@@ -294,7 +298,7 @@ async function started(path: string, body?: Record<string, unknown>): Promise<st
 
 export const teamApi = {
   /** Starts the team the Owner pressed "Start N workers" for. With `line`, the folder's unsaved
-   *  changes are saved first. A team the engine refuses rejects with its own sentence (`saidWhy`). */
+   *  changes are saved first; with `firstSave`, a folder with no history is given one, with a first save. A team the engine refuses rejects with its own sentence (`saidWhy`). */
   async start(asked: {
     workspaceId: number
     sessionId: string
@@ -302,6 +306,8 @@ export const teamApi = {
     sentence: string
     workers: StartWorker[]
     line?: string
+    /** Only when the dialog said so before the press (brief 386). */
+    firstSave?: boolean
     /** The team's own Budget, in dollars. Left out when it is the engine's own $2.00. */
     budget?: number
     /** "<Boss> acts on reports by itself" (brief 039). Left out when it is the dialog's own default, on. */
@@ -316,9 +322,11 @@ export const teamApi = {
         sentence: asked.sentence,
         workers: asked.workers,
         ...(asked.line ? { line: asked.line } : {}),
+        ...(asked.firstSave ? { first_save: true } : {}),
         ...(asked.budget !== undefined && asked.budget !== DEFAULT_MISSION_BUDGET ? { budget: asked.budget } : {}),
         ...(asked.actsByItself !== undefined ? { acts_by_itself: asked.actsByItself } : {})
-      }
+      },
+      timeoutMs: LONG_WAIT_MS
     })
 
     return { missionId: wire.mission.id, team: toTeam(wire.team) }

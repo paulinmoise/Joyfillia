@@ -23,7 +23,8 @@ export const team = {
     unsaved: 'Your folder has changes that are not saved. Starting saves them first, so every worker starts from them.',
     unsavedLine: 'Saved before the workers started',
     noHistory: 'This folder has no history yet.',
-    noHistoryNote: 'Start keeping its history in Save and share, in the Files tool. Then the workers can start.',
+    noHistoryNote:
+      'Starting the workers keeps one from now on, and first saves the files in it, those with keys or passwords too. It does not save what the folder’s own rules leave out, a folder with a history of its own, or Joyfillia’s notes. The history stays on this computer unless you share it.',
     noWorkers: 'Add a worker to start.',
     budget: 'Budget for this Mission',
     reportsTo: (boss: string) => `Each one reports to ${boss} when it is done`,
@@ -33,7 +34,8 @@ export const team = {
     cancel: 'Cancel',
     start: (count: number) => (count === 1 ? 'Start 1 worker' : `Start ${count} workers`),
     starting: 'Starting…',
-    failed: 'The workers did not start. Try again.'
+    failed: 'The workers did not start. Try again.',
+    noAnswer: 'No answer came. The workers may still be starting: look at Missions before you press again.'
   },
   reports: {
     boss: 'Boss',
@@ -102,8 +104,9 @@ export const team = {
     throwYes: 'Yes, throw it away',
     throwNo: 'Keep it',
     throwFailed: 'That did not work. Try again.',
+    keptBecause: (why: string) => `Its copy is still there, because ${why}.`,
     keptFor: (files: readonly string[]) => `Its copy was kept for files its history leaves out: ${files.join(', ')}`,
-    keptInUse: 'Its copy is still there: something on this computer is using its files. Close what uses them.'
+    keptInUse: 'Its copy is still there, perhaps because something on this computer is using its files. Close what uses them.'
   },
   /** "Save, merge and close all" (brief 364): its button, its question, and what it did. */
   closeAll: {

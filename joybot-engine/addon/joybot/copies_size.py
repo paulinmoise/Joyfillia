@@ -32,10 +32,19 @@ class Size:
     more: bool
 
 
-def made_at(admin: Path) -> str | None:
+def made(admin: Path) -> float | None:
     """When a copy was made: git writes `commondir` in the copy's place in the history (`admin`) then, and never again."""
     try:
-        return datetime.fromtimestamp((admin / "commondir").stat().st_mtime, UTC).isoformat()
+        return (admin / "commondir").stat().st_mtime
+    except OSError:
+        return None
+
+
+def made_at(admin: Path) -> str | None:
+    """`made`, as the list of copies says it."""
+    at = made(admin)
+    try:
+        return None if at is None else datetime.fromtimestamp(at, UTC).isoformat()
     except (OSError, ValueError, OverflowError):
         return None  # shown as not known
 

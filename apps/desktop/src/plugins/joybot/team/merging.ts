@@ -24,7 +24,7 @@ export const isRecord = (value: unknown): value is Record<string, unknown> => ty
 const isVersion = (value: unknown): value is ClashVersion =>
   isRecord(value) && typeof value.is === 'string' && (value.text === null || typeof value.text === 'string')
 
-const isClashFile = (value: unknown): value is ClashFile =>
+export const isClashFile = (value: unknown): value is ClashFile =>
   isRecord(value) && typeof value.path === 'string' && isVersion(value.folder) && isVersion(value.copy)
 
 /** The worker a merge stopped at, read as unknown; null when it is not that shape. */

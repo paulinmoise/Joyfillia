@@ -46,11 +46,16 @@ describe('teamApi.start', () => {
     expect(answer).toEqual({ missionId: 4, team: TEAM })
     expect(rest).toHaveBeenCalledWith('/teams?profile=default', {
       method: 'POST',
-      body: { workspace_id: 1, session_id: 'boss-1', lead: 'teta', sentence: 'Launch week', workers }
+      body: { workspace_id: 1, session_id: 'boss-1', lead: 'teta', sentence: 'Launch week', workers },
+      timeoutMs: 180_000
     })
 
     await teamApi.start({ workspaceId: 1, sessionId: 'boss-1', lead: 'teta', sentence: 'Launch week', workers, line: 'Saved before the workers started' })
     expect(rest.mock.calls[1][1].body.line).toBe('Saved before the workers started')
+    expect(rest.mock.calls[1][1].body).not.toHaveProperty('first_save')
+
+    await teamApi.start({ workspaceId: 1, sessionId: 'boss-1', lead: 'teta', sentence: 'Launch week', workers, firstSave: true })
+    expect(rest.mock.calls[2][1].body.first_save).toBe(true)
   })
 })
 
@@ -155,6 +160,13 @@ describe('toTeam, a merged copy kept for files its history leaves out', () => {
 
     expect(team?.workers[0].keptFiles).toEqual(['.env', 'node_modules/'])
     expect(team?.workers[1].keptFiles).toBeUndefined()
+  })
+
+  it('passes on why, in the words of the history', () => {
+    const why = '1 of its saves is not in the folder'
+    const team = toTeam({ ...WIRE_TEAM, workers: [{ ...WIRE_TEAM.workers[0], kept_files: [], kept_why: why }] })
+
+    expect(team?.workers[0]).toMatchObject({ keptFiles: [], keptWhy: why })
   })
 })
 

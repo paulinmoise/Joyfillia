@@ -20,6 +20,7 @@ from contextlib import suppress
 
 from . import history as _history
 from .history import _changes, _run, _text
+from .shown import visible
 
 MOST_NAMED = 20
 """The most kept-out files named when a merged copy is kept for them."""
@@ -48,8 +49,7 @@ def _what_changes(folder: str, old: str, merged: str) -> list[dict]:
         fields = header.lstrip(":").split(" ")
         if len(fields) == 5 and path:
             if not _plain_path(path):
-                shown = path.replace("\n", "\\n").replace("\r", "\\r")
-                raise ValueError(f"The merge names a file Joyfillia will not write: {shown}. Nothing was merged.")
+                raise ValueError(f"The merge names a file Joyfillia will not write: {visible(path)}. Nothing was merged.")
             found.append({"path": path, "how": fields[4][:1], "mode": fields[0], "into_mode": fields[1],
                           "blob": fields[2], "into": fields[3]})
     return found
@@ -63,20 +63,20 @@ def _in_the_way(folder: str, changing: list[dict]) -> str | None:
     for one in changing:
         found = _history.leads_outside(folder, one["path"])
         if found:
-            return f"The merge would write through a link that leads outside this folder: {found}. Nothing was merged."
+            return f"The merge would write through a link that leads outside this folder: {visible(found)}. Nothing was merged."
     removed = {one["path"] for one in changing if one["how"] in ("D", "T")}
     for one in changing:
         if one["how"] != "A":
             continue
         kept_out = "A file in the folder that its history does not keep is in the way of this merge: {}. Move it out of the folder, then merge again."
         if os.path.lexists(os.path.join(folder, one["path"])):
-            return kept_out.format(one["path"])
+            return kept_out.format(visible(one["path"]))
         parts = one["path"].split("/")
         for depth in range(1, len(parts)):
             above = "/".join(parts[:depth])
             whole = os.path.join(folder, above)
             if os.path.lexists(whole) and not os.path.isdir(whole) and above not in removed:
-                return kept_out.format(above)
+                return kept_out.format(visible(above))
     return None
 
 
@@ -109,7 +109,8 @@ def _in_use(folder: str, changing: list[dict]) -> str | None:
         if os.path.lexists(aside) or not _move(here, aside, tries=1):
             return one["path"]
         if not _move(aside, here):
-            raise ValueError(f"A file could not be put back in its place after a check: {one['path']}. It is at {aside}.")
+            raise ValueError(f"A file could not be put back in its place after a check: {visible(one['path'])}. It is at "
+                             f"{visible(aside)}.")
     return None
 
 
@@ -119,9 +120,11 @@ def _left_by_a_check(folder: str, changes: list[dict]) -> str | None:
     in the folder, an Agent included, could leave one, to have a file of its choosing put at a real name."""
     for change in changes:
         if change["path"].endswith(_ASIDE) and change["kind"] == "new":
-            aside, real = change["path"], change["path"][:-len(_ASIDE)]
+            there = os.path.lexists(os.path.join(folder, change["path"][:-len(_ASIDE)]))
+            aside = visible(change["path"])
+            real = aside[:-len(_ASIDE)]
             said = f"{aside} is a copy of {real} left by a check that was cut short, so nothing was merged"
-            if os.path.lexists(os.path.join(folder, real)):
+            if there:
                 return (f"{said}. {real} is there too: compare the two, keep what you need in {real}, and delete "
                         f"{aside}, then merge again.")
             return f"{said}: rename it back to {real}, or delete it, then merge again."
@@ -355,7 +358,7 @@ def _put_back(folder: str, old: str, merged: str, changing: list[dict], made: li
 
 
 def _named(paths: list[str]) -> str:
-    return ", ".join(paths[:MOST_NAMED])
+    return ", ".join(visible(path) for path in paths[:MOST_NAMED])
 
 
 def _write(folder: str, old: str, merged: str, changing: list[dict]) -> None:

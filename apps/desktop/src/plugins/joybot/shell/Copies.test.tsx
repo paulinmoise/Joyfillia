@@ -218,6 +218,27 @@ describe('throwing away', () => {
     )
   })
 
+  it('names a folder with a history of its own in the question, and says when the copy left its branch', async () => {
+    answer = { copies: [{ ...prices, own_history: ['app'], left_its_branch: true }] }
+    show()
+    const found = await row('June prices')
+    expect(found.getByText('Not in the folder yet')).toBeTruthy()
+    expect(found.getByText('It left the line of saves it began on. Merging brings in what it holds now.')).toBeTruthy()
+    fireEvent.click(found.getByText('Throw it away'))
+    expect((await screen.findByRole('dialog')).querySelector('p')?.textContent).toBe(
+      'It holds work that is not in the folder: the folder app, with a history of its own. That work cannot be brought back. The folder stays as it is.'
+    )
+  })
+
+  it('says why a merge would refuse a copy that left its branch, and nothing of a merge when that is not known', async () => {
+    const why = 'This copy left the line of saves it began on, and 2 of the saves it would bring in were not made in it.'
+    answer = { copies: [{ ...prices, left_its_branch: true, not_merged: why }, { ...prices, name: 'other', whose: null, left_its_branch: true, unsaved: null }] }
+    show()
+    expect((await row('June prices')).getByText(why)).toBeTruthy()
+    expect(screen.getByText('It left the line of saves it began on.')).toBeTruthy()
+    expect(screen.queryByText(/Merging brings in/)).toBeNull()
+  })
+
   it("throws a Session's copy away through its own door, then closes the Session and reads the list again", async () => {
     show()
     fireEvent.click((await row('Birthday page')).getByText('Throw it away'))

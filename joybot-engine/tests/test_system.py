@@ -826,6 +826,14 @@ def test_a_pipe_is_opened_without_waiting_for_a_writer(tmp_path):
     os.close(system.open_read_only(str(tmp_path / "pipe")))  # returns at once: the caller says it is not a file
 
 
+def test_a_file_a_program_has_open_is_held_on_windows_alone(tmp_path):
+    plain = tmp_path / "plain.txt"
+    plain.write_text("hello", encoding="utf-8")
+    with open(plain, encoding="utf-8"):
+        assert system.held_by_another(str(plain)) is ON_WINDOWS
+    assert system.held_by_another(str(plain)) is False
+
+
 # ── what the path module asks of a place (brief 237a) ────────────────────────
 
 

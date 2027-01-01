@@ -395,13 +395,20 @@ describe('a merged worker whose copy was kept', () => {
     expect(within(frank).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
   })
 
-  it('says its files are in use, and names none, when nothing was left out of its history', () => {
+  it('says why in the words of the history, when it gives them', () => {
+    const why = '1 of its saves is not in the folder'
+    const behind = { ...kept, team: { ...kept.team, workers: [{ ...kept.team.workers[0], keptFiles: [], keptWhy: why }] } }
+    render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={behind} />)
+    expect(screen.getByText('Its copy is still there, because 1 of its saves is not in the folder.')).toBeTruthy()
+  })
+
+  it('says its files may be in use, and names none, when the look finds nothing in it', () => {
     const inUse = { ...kept, team: { ...kept.team, workers: [{ ...kept.team.workers[0], keptFiles: [] }] } }
     render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={inUse} />)
     const frank = screen.getByRole('region', { name: 'Frank · Pricing page' })
 
     expect(within(frank).queryByText(/files its history leaves out/)).toBeNull()
-    expect(within(frank).getByText('Its copy is still there: something on this computer is using its files. Close what uses them.')).toBeTruthy()
+    expect(within(frank).getByText('Its copy is still there, perhaps because something on this computer is using its files. Close what uses them.')).toBeTruthy()
     expect(within(frank).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
   })
 

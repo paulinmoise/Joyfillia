@@ -82,6 +82,22 @@ describe('the list of copies', () => {
   })
 })
 
+describe('a copy with more in it than git says', () => {
+  it('reads the folders with a history of their own, and that it left its branch', async () => {
+    call.mockResolvedValueOnce({ copies: [{ ...wire, own_history: ['app'], left_its_branch: true, not_merged: 'Why not.' }, { ...wire, own_history: [7], not_merged: 7 }] })
+    const [one, strange] = (await copiesList.read(4)).copies
+
+    expect(one).toMatchObject({ ownHistory: ['app'], leftItsBranch: true, notMerged: 'Why not.' })
+    expect(strange.ownHistory).toBeUndefined()
+    expect(strange.leftItsBranch).toBeUndefined()
+    expect(strange.notMerged).toBeUndefined()
+  })
+
+  it('holds work when a folder in it has a history of its own', () => {
+    expect(held(copy({ ownHistory: ['app'] }))).toBe('work')
+  })
+})
+
 describe('what a copy holds', () => {
   it('says nothing new only when its saves, its changes and its left out files are all known to be none', () => {
     expect(held(copy({}))).toBe('nothing')

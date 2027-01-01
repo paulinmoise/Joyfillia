@@ -232,7 +232,19 @@ _ELEVEN = re.compile(rb"[A-Za-z0-9_\-]{11}")
 _JWT_HEAD = re.compile(rb"[A-Za-z0-9_\-]{0,4096}+")
 _JWT_REST = re.compile(rb"eyJ" + _T + rb"{8,}+\." + _T + rb"{8,}+")
 _BOT_DIGITS = re.compile(rb"\d{8,10}\Z")
-_A_DIGIT = re.compile(rb"\d")
+_WORDS = re.compile(rb"(?:[a-z]++|[A-Z][a-z]++|[A-Z]++)(?:-(?:[a-z]++|[A-Z][a-z]++|[A-Z]++))*+")
+_WORDS_AND_NUMBERS = re.compile(rb"(?:[a-z]++|\d{1,4}+)(?:-(?:[a-z]++|\d{1,4}+))*+")
+
+
+def _a_name(body: bytes) -> bool:
+    """Whether what follows `sk-` is the rest of a name made of words, such as a file's or a branch's that begins with
+    "desk-" or "task-", and not a key. What stands before is not asked: a letter there may be the end of an escape. The
+    body is a name in two cases, by its parts between hyphens. With no digit: each part is written as a word is, in
+    small letters, with one capital before small letters, or all in capitals (brief 394: a made-up key may hold no digit,
+    and its capitals then stand anywhere). With one: each part is small letters only or a number of at most four digits.
+    Any other part, an empty one too, makes it a key. A name taken for a key at every share teaches people to press the
+    question away (brief 388)."""
+    return _WORDS.fullmatch(body) is not None or _WORDS_AND_NUMBERS.fullmatch(body) is not None
 
 
 def _jwts(data: bytes, room: int) -> Iterable[tuple[int, int]]:
@@ -268,8 +280,8 @@ def _shapes(data: bytes) -> tuple[list[tuple[int, int, str]], bool]:
         room = MOST_FINDINGS + 1
         for match in pattern.finditer(data):
             start, end = match.span()
-            if kind == "key" and data[start:start + 3] == b"sk-" and not _A_DIGIT.search(data, start, end):
-                continue  # a word with hyphens, such as a style's name
+            if kind == "key" and data[start:start + 3] == b"sk-" and _a_name(data[start + 3:end]):
+                continue
             if kind == "key" and data[start:start + 3] == b":AA":
                 digits = _BOT_DIGITS.search(data[max(0, start - 10):start])
                 if not digits:
@@ -390,7 +402,7 @@ def _two_byte_reading(data: bytes, encoding: str, offset: int) -> tuple[bytes, s
 class _Run:
     """One pack's findings, what has been unpacked so far, what waits to be searched, and its deadline."""
 
-    def __init__(self, vault_match: VaultMatch | None):
+    def __init__(self, vault_match: VaultMatch | None, seconds: float | None = None):
         self.vault_match = vault_match
         self.findings: list[Finding] = []
         self.ids: set[str] = set()
@@ -398,7 +410,7 @@ class _Run:
         self.opened = 0
         self.pictures = 0
         self.members = 0
-        self.deadline = time.monotonic() + MOST_SECONDS
+        self.deadline = time.monotonic() + (MOST_SECONDS if seconds is None else seconds)
         self.waiting: list[tuple[str, str, bytes]] = []
         self.waiting_bytes = 0
 
@@ -545,6 +557,15 @@ class _Run:
         return shown_name
 
     # --- One file, and what is inside it --------------------------------------------------------
+
+    def files(self, files: Iterable[tuple[str, bytes]]) -> None:
+        """Every file by its name and its bytes: the one search `pack` and `check_files` share."""
+        for name, data in files:
+            shown = self.name(name)
+            if _env_file(name):
+                self.add(shown, "", 0, "env-file")
+            self.check(shown, data)
+        self.flush()
 
     def check(self, path: str, data: bytes) -> None:
         """One file of the pack: searched, opened where a key lands by accident, and refused when it
@@ -1451,12 +1472,7 @@ def pack(
 
         # The check reads the packed bytes back: what it checks is what is sent.
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for member in archive.infolist():
-                shown = run.name(member.filename)
-                if _env_file(member.filename):
-                    run.add(shown, "", 0, "env-file")
-                run.check(shown, archive.read(member))
-        run.flush()
+            run.files((member.filename, archive.read(member)) for member in archive.infolist())
     except _TooSlow:
         run.findings.append(Finding("", "", 0, "too-slow", False, "too-slow"))
 
@@ -1664,4 +1680,21 @@ def check_text(name: str, text: str, vault_match: VaultMatch | None = None) -> t
         return (*run.findings, Finding(name, "", 0, "too-slow", False, "too-slow"))
     if run.many:
         return (*run.findings, Finding(name, "", 0, "many", False, "many"))
+    return tuple(run.findings)
+
+
+def check_files(
+    files: Iterable[tuple[str, bytes]], *, vault_match: VaultMatch | None = None, seconds: float | None = None,
+) -> tuple[Finding, ...]:
+    """The findings in files held in memory, each by a name and its bytes, by the same search as `pack`: nothing is
+    written or packed, and nothing is logged. For the saves that are about to go online (`share_look.py`). A check
+    that has not finished within `seconds` (MOST_SECONDS when not given) says so in one more finding, and so does
+    one with more findings than are listed: then not every file was looked at."""
+    run = _Run(vault_match, seconds)
+    try:
+        run.files(files)
+    except _TooSlow:
+        return (*run.findings, Finding("", "", 0, "too-slow", False, "too-slow"))
+    if run.many:
+        return (*run.findings, Finding("", "", 0, "many", False, "many"))
     return tuple(run.findings)

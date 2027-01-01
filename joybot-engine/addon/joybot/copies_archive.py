@@ -32,6 +32,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import history as _history
+from . import history_back as _back
 from .history import _run, _text
 from .merge_writes import _plain_path
 
@@ -69,8 +70,6 @@ _LATEST = 253402300799  # the last second of the year 9999
 
 TOO_MUCH = "This copy holds more than Joyfillia brings back at once. It is kept as it is."
 STRANGE = "This copy was put away in a way Joyfillia does not know, so it will not bring back what it holds."
-RULES = ("This folder's history has rules in .git/info/attributes that change files as they are written. "
-         "Joyfillia brings nothing back until they are removed.")
 
 
 @dataclass(frozen=True)
@@ -87,6 +86,11 @@ class Archive:
 
 
 # ── kept from it ──────────────────────────────────────────────────────────────
+
+
+def is_ours(lock: str) -> bool:
+    """Whether a copy's lock is one Joyfillia wrote."""
+    return lock.strip() in (LOCK, _OLD_LOCK)
 
 
 def lock_again(admin: Path) -> None:
@@ -316,7 +320,7 @@ def check(folder: str, one: Archive) -> None:
     """Refused in words, before anything is written, when the archive could write outside its copy, is bigger than
     `MOST_FILES` and `MOST_BYTES`, does not fit on the disk, or when a rule of the folder would change its bytes."""
     if _history._sets_attributes(os.path.join(folder, ".git", "info", "attributes")):
-        raise ValueError(RULES)
+        raise ValueError(_back.OWN_RULES)
     index = _commits(folder, [one.index]).get(one.index, b"")
     staged = re.match(rb"tree ([0-9a-f]+)\n", index)
     if staged is None:

@@ -54,6 +54,6 @@ it('draws none of a line while it runs in', async () => {
 it('draws one plain sentence for an answer of only such lines', async () => {
   const { container } = render(thread(LINES))
 
-  await waitFor(() => expect(container.textContent).toContain('Done. The changes are in Save and share.'))
+  await waitFor(() => expect(container.textContent).toContain('Done. The changes are ready for you to save or merge.'))
   expect(container.textContent).not.toMatch(/CHANGED|SAVE:/)
 })

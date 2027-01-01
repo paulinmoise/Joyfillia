@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as BrainApi from '../brain/api'
 import type * as History from '../history'
 
-const api = vi.hoisted(() => ({ changes: vi.fn(), saves: vi.fn(), save: vi.fn(), undoAll: vi.fn(), bringBack: vi.fn(), start: vi.fn() }))
+const api = vi.hoisted(() => ({ changes: vi.fn(), saves: vi.fn(), save: vi.fn(), undoAll: vi.fn(), bringBack: vi.fn(), start: vi.fn(), undone: vi.fn() }))
 
 // Each list is asked for when shown and again on refetch, as the app's data layer does.
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -66,11 +66,39 @@ beforeEach(() => {
   api.undoAll.mockResolvedValue('kept1')
   api.bringBack.mockResolvedValue(undefined)
   api.start.mockResolvedValue(undefined)
+  api.undone.mockResolvedValue({ seen: 'b', undone: [] })
 })
 
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+describe('what no save takes in', () => {
+  it('names a folder with a history of its own, and a file it may not look at, under the save box', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [], ownHistory: ['app'], notLookedAt: ['prices.md'] })
+    show()
+    expect(await screen.findByText('Not in your saves: app. It has a history of its own.')).toBeTruthy()
+    expect(screen.getByText('Not in your saves: what changed in prices.md. The folder’s history was told not to look at it.')).toBeTruthy()
+  })
+
+  it('names a file that stands where the saves have a folder with a history of its own', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [], inItsPlace: ['app'] })
+    show()
+    expect(await screen.findByText('Not in your saves: app. They have a folder with a history of its own there.')).toBeTruthy()
+  })
+
+  it('counts the names past the first five', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [], ownHistory: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })
+    show()
+    expect(await screen.findByText('Not in your saves: a, b, c, d, e and 2 more. They have a history of their own.')).toBeTruthy()
+  })
+
+  it('says nothing of it when every change goes into the save', async () => {
+    show()
+    await changesList()
+    expect(screen.queryByText(/Not in your saves/)).toBeNull()
+  })
 })
 
 describe('what changed', () => {
@@ -185,39 +213,58 @@ describe('undo all', () => {
     expect(api.undoAll).not.toHaveBeenCalled()
   })
 
-  it('then offers "Bring them back" until the next change', async () => {
+  it('then lists what it took away, as the add-on keeps it, and brings it back', async () => {
     show()
     await changesList()
     fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
     api.changes.mockResolvedValue({ history: true, changes: [] })
+    api.undone.mockResolvedValue({ seen: 'b', undone: [{ kept: 'kept1', at: new Date().toISOString(), files: 4, again: 0 }] })
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Undo all' })).getByRole('button', { name: 'Undo all' }))
 
     await waitFor(() => expect(api.undoAll).toHaveBeenCalledWith(4))
     const back = await screen.findByRole('button', { name: 'Bring them back' })
 
-    api.changes.mockResolvedValue({ history: true, changes: FOUR })
+    api.bringBack.mockImplementation(async () => {
+      api.changes.mockResolvedValue({ history: true, changes: FOUR })
+      api.undone.mockResolvedValue({ seen: 'b', undone: [] })
+    })
     fireEvent.click(back)
 
-    await waitFor(() => expect(api.bringBack).toHaveBeenCalledWith(4, 'kept1'))
+    await waitFor(() => expect(api.bringBack).toHaveBeenCalledWith(4, 'kept1', 'b'))
     expect(await screen.findByText('4 changes since your last save')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull())
   })
 
-  it('stops offering "Bring them back" after a save', async () => {
+  it('still lists it after a new change, after a save, and when the view was closed and opened', async () => {
+    api.undone.mockResolvedValue({ seen: 'b', undone: [{ kept: 'kept1', at: '2026-12-29T10:00:00Z', files: 4, again: 1 }] })
     show()
     await changesList()
-    fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
-    api.changes.mockResolvedValue({ history: true, changes: [] })
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Undo all' })).getByRole('button', { name: 'Undo all' }))
-    await screen.findByRole('button', { name: 'Bring them back' })
+    expect(await screen.findByRole('button', { name: 'Bring them back' })).toBeTruthy()
 
-    // Something changes again: the offer goes, since what it would bring back would mix.
-    api.changes.mockResolvedValue({ history: true, changes: [FOUR[0]] })
     fireEvent.change(screen.getByRole('textbox', { name: 'What this save is about' }), { target: { value: 'One more' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.undone).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: 'Bring them back' })).toBeTruthy()
 
-    await waitFor(() => expect(api.save).toHaveBeenCalled())
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull())
+    cleanup()
+    show()
+    expect(await screen.findByRole('button', { name: 'Bring them back' })).toBeTruthy()
+  })
+})
+
+describe('a press no answer came to', () => {
+  it('says that it is not known whether it was done, and reads the lists again', async () => {
+    api.undone.mockResolvedValue({ seen: 'b', undone: [{ kept: 'kept1', at: '2026-12-29T10:00:00Z', files: 4, again: 0 }] })
+    api.bringBack.mockRejectedValue(new NoAnswer(new Error("Error invoking remote method 'hermes:api': Error: Timed out")))
+    show()
+    await changesList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Bring them back' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'No answer came, so Joyfillia cannot say whether it was done. The lists show what is there now.'
+    )
+    expect(api.undone).toHaveBeenCalledTimes(3)
+    expect(api.changes).toHaveBeenCalledTimes(2)
   })
 })
 

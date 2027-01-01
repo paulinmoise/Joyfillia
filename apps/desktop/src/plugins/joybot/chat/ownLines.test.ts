@@ -153,9 +153,11 @@ describe('a message on its way to the screen', () => {
     expect(inJoyfilliasWords(kept)).toBe(kept)
   })
 
-  it('says one plain sentence when the answer is only such lines', () => {
-    expect(texts(withoutOwnLines(message([call, said(LINES)])))).toEqual(['Done. The changes are in Save and share.'])
-    expect(t.shell.reply.onlyChanges).toBe('Done. The changes are in Save and share.')
+  // Brief 386: on a copy the changes are not in Save and share, and a message is turned into words once, before it is
+  // known whether its Session is on a copy. So the one sentence names no place, and is true on a copy and off one.
+  it('says one plain sentence when the answer is only such lines, true on a copy and off one', () => {
+    expect(texts(withoutOwnLines(message([call, said(LINES)])))).toEqual(['Done. The changes are ready for you to save or merge.'])
+    expect(t.shell.reply.onlyChanges).not.toMatch(/Save and share|folder|copy/)
   })
 
   it.each([{ pending: true }, { interim: true }, { error: 'No answer' }, { interrupted: true }])('does not say "Done" of an answer that is %j', state => {

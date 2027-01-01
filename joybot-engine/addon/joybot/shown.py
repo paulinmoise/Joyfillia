@@ -152,6 +152,20 @@ def visible(text: str, *, mark: str | None = None, lines: bool = False) -> str:
     return "".join(out)
 
 
+def visible_lines(text: str) -> str:
+    """Text written in lines (a worker's report, what a command printed) with every sign that does not show written by
+    its code: `visible(lines=True)`, its line ends and tabs kept. The one way such text is drawn: a worker's report to
+    the Boss (`reports.py`) and a worker's pane (`task_work.py`) call it."""
+    return "\n".join(
+        "\t".join(_drawn(part) for part in line.split("\t")) for line in text.replace("\r\n", "\n").split("\n")
+    )
+
+
+def _drawn(part: str) -> str:
+    # Plain letters all show: most such text is only that, and is not looked at sign by sign.
+    return part if part.isascii() and part.isprintable() else visible(part, lines=True)
+
+
 def _lines_of(text: str) -> list[str]:
     """Text written in lines, as `shows_as_is(lines=True)` reads it: split at each line break, a tab read as a space."""
     return text.replace("\r\n", "\n").replace("\t", " ").split("\n")

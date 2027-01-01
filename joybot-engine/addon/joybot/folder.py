@@ -145,6 +145,11 @@ def notes_folder(folder: str) -> str:
     return first
 
 
+def kept_out_of_history(folder: str) -> tuple[str, ...]:
+    """What a folder's first save leaves out (`history.ensure_history`): its notes, where Joyfillia writes them."""
+    return tuple(name for name in (NOTES, NOTES_BESIDE) if _marked(os.path.join(folder, name)))
+
+
 def _notes_names(folder: str) -> set[str]:
     """The names of every folder of `folder` held as its notes: the notes folder, and any folder that
     holds the marker (both, when both do)."""
