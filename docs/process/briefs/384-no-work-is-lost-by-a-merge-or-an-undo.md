@@ -66,6 +66,109 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
+Written 1 January 2027 on `e00cf18599`. No code yet. Tried on throwaway folders with the real modules (git 2.56, Python 3.14, Linux). Base: `test_history.py` 56 passed; `test_history_copies.py` 138 passed, 6 skipped; `test_session_copies.py` 38 passed; `test_team_api.py` 94 passed, 1 skipped.
+
+### What the trials showed
+
+B1 (roads a and b), B2 and S1 happen as the review says. Four more roads to the same loss, all reproduced:
+
+1. **`git init` inside a folder that is already saved** (`site/`): no list shows it. The merge says removed, and the saves made in there go with it.
+2. **A file marked "do not look at it"** (`update-index --assume-unchanged`, `--skip-worktree`): its change is in no list. The merge says it worked, the folder keeps the old words, the copy is deleted.
+3. **Undo all's `reset --hard` deletes too, before the clean:** where the last save has a *file* `out` and the folder now has a sub-project or a left-out folder `out/`, all of `out/` is gone.
+4. **A `git init` with no save inside** stops every Save, Undo all and first history with "Try again in a moment", for ever.
+
+### The rule, and who owns it
+
+`history.py`: **nothing is removed unless a save, or the kept save, holds it.** One function answers what is not held: `left_out(folder, wholly=False)`.
+
+- `own`: folders with a history of their own (new ones, pointers saved earlier whose folder holds anything, and with `wholly` a `.git` of any kind or spelling in any folder git lists).
+- `ignored`: files the rules leave out (`_kept_out` moves here).
+- `marked`: marked files whose bytes differ from the save.
+- It also gives the one sentence that says why. `history_copies.py`, `session_copies.py` and `teams.py` pass it on and decide nothing. `_changes` no longer counts a sub-project as a change.
+
+### B1. What Save does with a sub-project
+
+**It leaves it out, by name, and saves the rest.** A new pointer is never written: it names a save that exists nowhere else, so it looks kept and is not. Pointers saved earlier stay as they are. Rejected: taking the files in as ordinary ones (it would pass by the sub-project's own rules, its `.env` included, and split its history); refusing the Save (one `git init` would block the person).
+
+- **Save and share**, one line under the save box: "Not in your saves: app. It has a history of its own."
+- **Merge:** the rest is merged and the copy stays: "Merged. The copy is kept, because app has a history of its own and is not in the folder. Move what you need into the folder, then throw the copy away."
+- **Before any removal** everything is asked afresh: changes, saves not in the folder, `left_out(wholly)`, and a whole walk for a `.git` or a folder that cannot be read. Any of them: the copy stays.
+- **Throw it away** always works after the yes, so no Agent can make a copy stay for ever. The list and the question now name the sub-project instead of "Nothing new". The Session's strip and a team's failed start read the same answer.
+- **Marked files, in a copy:** the marks are taken off before its save, only for files that are there, so the work comes in as any change. In the person's own folder they are theirs: named, not touched.
+
+### B2. Undo all
+
+**It judges by the rules of the last save, the ones in force when it is done, and keeps everything before it touches a byte.**
+
+1. A private list: the last save, each changed file, and each new file the *last save's* rules do not hide (`_saved_rules`, already built for the wall).
+2. Refused, naming it, when a left-out file or a sub-project stands where the last save has a file or a folder; when a way leads out through a link.
+3. A dry run of step 5. Then **one** hidden save, its parent the last save.
+4. Its ref is written.
+5. `read-tree -m -u <kept> HEAD` with the private list, in place of `reset --hard` and `clean`. git removes only what the kept save holds, and refuses before writing if a file changed since it was kept. Then the folder's own list is set to the last save.
+
+Tried with a rule added, taken away, changed, in a new rules file, and in a sub-folder; a file turned folder and the reverse; a marked file; a sub-project beside it: the folder is at its last save and every byte comes back. A file written late is never lost: a changed one refuses the undo, a new one stays.
+
+- **A rule taken away:** `.env` showed as new only because its rule went. It is neither kept nor removed, as the last save would have it.
+- **Stops:** before 4, nothing happened. Between 4 and 5, nothing is removed. Inside 5, all is in the kept save, and a second press finishes. `.git/index.lock` is held only for the last short step, which nearly closes what 385 saw.
+- **Rejected:** keeping more after the `reset` (the review's "should"): a stop or a slow disk then falls in the middle, and the kept save is rewritten. Leaving the hidden files on the disk: "Bring them back" then refuses.
+- **The price:** with a new rules file that hides `node_modules`, those files go into the kept save: 50,000 files, 5 seconds and 200 MB here; slower on Windows. Past git's 120 seconds it refuses with nothing touched. An `.env` under a brand new rule goes into the kept save too, on this computer only (Share sends the branch alone).
+
+### S1. A copy that left its branch
+
+- **Listed** when it stands at `.worktrees/<good name>` and has Joyfillia's lock, or its branch is there, or it is on it. Still checked by `_admin` before git runs in it.
+- **Its work is what it holds now.** Merge brings in the save the copy stands on, whatever branch or none; for every other copy that is the same save as today. Saves it left behind on its first branch may be an idea the Agent dropped, so they are never merged unasked: the copy stays and says how many.
+- **No common start with the folder** (`--orphan`): refused in words, with where its files are.
+- **Row and question:** "It left the line of saves it began on. Merging brings in what it holds now."
+- Throwing away removes the copy and its own branch. A branch the Agent made stays: it is not ours.
+
+`bring_back_copy`: `_copy` goes inside the `try`, and the half-made copy is removed by the place `worktree add` was given.
+
+### What it costs on 50,000 files in 5,000 folders (here; Windows will be slower)
+
+- **Each look today:** 118 ms for the folder, 235 ms for a copy.
+- **Added to each look:** 37 ms (one read of git's list). For a copy also 16 ms (one look for `.git` in each folder).
+- **Only before a removal:** the whole walk, 73 ms. **Only at Undo all:** about 140 ms, plus what is kept.
+
+### Files
+
+- `history.py` (`left_out`, `save`, `undo_all`, `ensure_history`, `_changes`); new `history_holds.py`, pure: from git's lists to the answer and its sentence.
+- `history_copies.py` is at 599 lines: `_listed` and `_admin` move to a new `copies_found.py`, the rule of which folders are our copies.
+- `session_copies.py`, `teams.py`, `plugin_api.py`: the answer passed on.
+- Screens: `SaveAndShare.tsx`, `Copies.tsx`, `copiesList.ts`, `chat/copies.ts`, `team/api.ts`, `history.ts` and the three words files. One line where a line stands today.
+
+### Slices, each with the tests seen failing first
+
+1. **B1, never removed:** roads a and b, two levels down, `.git` as folder, file and link, empty, with no save, a real submodule, under a left-out folder, in a saved folder; by merge, by Session merge, by "Save, merge and close all"; `drop_unused`; the list before a throw-away.
+2. **B1, Save:** sub-project named and left out, the rest saved, with and without a save inside; first history; an old pointer kept.
+3. **Marked files**, both marks, by merge and by Undo all.
+4. **B2:** the cases above, "Bring them back" byte for byte after each; the two refusals; a stop before, between and after; a late write; two presses at once; Undo all twice.
+5. **S1:** `switch -c`, `checkout -b`, `--detach`, a deleted branch, `--orphan`: listed, merged, thrown away, saves left behind.
+6. **`bring_back_copy`**, then the doors and the screens. "Done when", the Report.
+
+### Existing tests that must change (named, not touched yet)
+
+- `test_history_plants.py` pins how many git calls each call makes, and the history's files. The numbers of `changes`, `save`, `undo_all`, `ensure_history`, `copies`, `make_copy`, `merge_copy`, `throw_away`, `kept_files` and `bring_back_copy` move; the new files join its list. No plant is loosened.
+- I found no test that holds B1, B2 or S1.
+
+### Risks
+
+- **With 385.** Its contract holds: one hidden save, its parent the last save, and the difference is exactly what was taken away. We both edit `history.py`, `SaveAndShare.tsx` and the pinned numbers. Whoever joins second runs both sets.
+- **`_saved_rules` rewrites rules to one list.** If it reads an odd pattern otherwise than git, the file is kept and removed, or left and shown. Neither loses it.
+- **Still open:** saves made with no branch and then left by switching back stand only in git's own log of moves; they go with the copy. And an Agent writing in the instant between the last look and the removal: the doors refuse while a call runs.
+- **Only Windows or the real app can show:** `.GIT` and `GIT~1`, junctions, a file in use half-way through Undo all, line ends under git's Windows setting, the speed.
+
+### The two questions
+
+Today's problem: yes, each road is shut before anything is removed. The next change: easier, since whoever adds a removal asks one function. Against it: `history.py` (1,942 lines) grows by about 60; the brief puts the rule there. I name it as debt, with 385's.
+
+### Questions, each with my proposal
+
+1. **Marked files and the two `reset --hard` cases** were not in the review. Take them in? I propose yes: same loss, same function.
+2. **Saves left behind** on a copy's first branch: keep the copy and say so, never merge them unasked. Agreed?
+3. **Undo all keeps what a brand new rule hid** (`node_modules`, `.env`) at the price above. Agreed?
+4. **The wait:** the screen gives up on Undo all after 30 seconds. I propose 180 for that press, as 385 does for its two.
+5. **The two new files** and the screens' files "In scope" does not name.
+
 ## Report
 
 ## Verification
