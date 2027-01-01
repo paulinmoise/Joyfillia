@@ -30,7 +30,7 @@ The words are those of the [glossary](../GLOSSARY.md). The features are in [the 
 
 **2. Each worker in its own copy of the folder.** A worker's Task runs in a copy of the Workspace's folder that Joyfillia makes inside it, in a hidden folder the engine already uses for copies. It reads and changes only its copy. Its commands show in the Terminal tool, one pane each, as drawn.
 
-**3. Reports, and the Boss acting on them.** When a worker finishes it reports to the Boss: what it did and which files. With "acts on reports by itself" on, the Boss reads the report and goes on (merges, or sends the worker back) at most 6 times an hour; the next report waits its turn above the message box. With it off, each report is a line in the conversation that waits for the Owner's click. A switch on each worker says whether it reports at all. When the Boss steps down, its workers are kept and listed as Sessions of their own.
+**3. Reports, and the Boss acting on them.** When a worker finishes it reports to the Boss: what it did and which files. With "acts on reports by itself" on, the Boss reads the report and goes on (it plans and speaks; merging and sending a worker back stay the Owner's press, ruling of 1 January 2027) at most 6 times an hour; the next report waits its turn above the message box. With it off, each report is a line in the conversation that waits for the Owner's click. A switch on each worker says whether it reports at all. When the Boss steps down, its workers are kept and listed as Sessions of their own.
 
 **4. Merging back, one at a time.** "Merge what is done" brings each finished copy into the Workspace's folder, one after the other. Where two changes touch the same lines, the merge stops, nothing is changed, and a yellow card asks the Owner, as drawn ("Keep the price list", "Show me both"). The work of a copy that is not merged is never thrown away unless the Owner presses "Throw this away" and answers yes. A merged copy is removed.
 
@@ -42,7 +42,7 @@ The words are those of the [glossary](../GLOSSARY.md). The features are in [the 
 
 **8. A Budget for one Mission.** Set in the dialog, $2.00 unless changed. Work on a key counts against it; work on a plan counts as runs. When it is reached, every worker of that Mission pauses and the Owner is asked, as with the Company's Budget.
 
-**9. Problems go to the Chief of Staff.** A worker whose run fails or stalls is tried once more. If it fails again, the Chief of Staff says so in plain words in Needs you, and says whether it can try another way or what only the Owner can fix.
+**9. Problems go to the Chief of Staff.** A worker whose run fails or stalls is tried once more. If it fails again, the Chief of Staff says so in plain words in Needs you, and says what only the Owner can fix; to try another way, stop the Mission and start a new one.
 
 **10. A Mission from the box on Home.** The box sends to the Chief of Staff as today. When what is asked is a job for a team, the Chief of Staff answers with a card: "This is a job for a team. Start a Mission in MenyaAI?", with the split proposed. Nothing starts, and nothing is paid for, until the Owner presses it.
 
