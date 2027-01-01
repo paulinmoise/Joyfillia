@@ -1,18 +1,27 @@
 import { useQuery } from '@hermes/plugin-sdk'
-import { createContext, type FormEvent, useContext, useEffect, useState } from 'react'
+import { createContext, type FormEvent, useContext, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
-import { type ChangeKind, historyApi, NoAnswer, onlyHere, plainPath, whenLabel } from '../history'
+import { visible } from '../brain/notes'
+import { historyApi, NoAnswer, onlyHere, type ShareAsk } from '../history'
 import { t } from '../i18n'
-import { cn } from '../ui/cn'
-import { SectionLabel, Tag, type TagTone } from '../ui/components/Badge'
+import { SectionLabel } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
-import { IconFile } from '../ui/components/icons'
+
+import { ChangeRow } from './ChangeRow'
+import { Copies } from './Copies'
+import { type Press, TextButton } from './press'
+import { Saved } from './Saved'
+import { useSaveLine } from './saveLine'
+import { ShareQuestion } from './ShareQuestion'
+import { Undone } from './Undone'
 
 const text = t.shell.panel.files.saves
 const REFRESH_MS = 4_000
+/** Slower: what Undo all took away changes only by a press, which reads it again. */
+const UNDONE_REFRESH_MS = 30_000
 
 /**
  * Places the tool panel gives this view outside its white card: one in the panel's heading row (for
@@ -20,8 +29,6 @@ const REFRESH_MS = 4_000
  * view is shown on its own, both are drawn inside the view.
  */
 export const PanelPlaces = createContext<{ foot: HTMLElement | null; heading: HTMLElement | null }>({ foot: null, heading: null })
-
-const KIND_TONE: Record<ChangeKind, TagTone> = { changed: 'info', new: 'ok', removed: 'quiet', renamed: 'quiet' }
 
 /** The add-on's own words when it refused, or ours when it said nothing or no answer came. */
 const said = (error: unknown, ours: string = text.failed) =>
@@ -32,10 +39,10 @@ type Doing = 'getLatest' | 'other' | 'save' | 'share'
 
 /**
  * The second view of the Files tool (JF-11): what changed in the Workspace's folder since the last
- * save, a save with a line, Undo all (which can be brought back), and the saves, newest first.
- * Each change shows its file and its kind; the sentence and who made it come later from the Agent.
+ * save, a save with a line, Undo all, what it took away (`Undone`), the copies, and the saves (`Saved`).
+ * Each change is a `ChangeRow`; the line of the save is an Agent's proposal until the Owner types (`useSaveLine`).
  * When the folder has an online copy, "Get the latest" and "Share them" (only the Owner's own press
- * shares; an Agent's share waits on the Approvals screen).
+ * shares; an Agent's share waits on the Approvals screen). What may hold a key is asked about first (`ShareQuestion`).
  */
 export function SaveAndShare({ onBack, workspace }: { onBack: () => void; workspace: Workspace }) {
   const changes = useQuery({
@@ -66,26 +73,28 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     refetchInterval: REFRESH_MS
   })
 
+  // From the add-on, never kept only here: it is still listed when this view was closed or something was saved.
+  const undone = useQuery({
+    queryKey: ['joybot', 'history', 'undone', workspace.id],
+    queryFn: async () => historyApi.undone(workspace.id),
+    enabled: changes.data?.history === true,
+    refetchInterval: UNDONE_REFRESH_MS
+  })
+
   const places = useContext(PanelPlaces)
-  const [line, setLine] = useState('')
+  const top = useRef<HTMLDivElement>(null)
+  const { by, line, saved, type } = useSaveLine(changes.data?.proposed)
   const [doing, setDoing] = useState<Doing | null>(null)
   const [failed, setFailed] = useState<null | string>(null)
   const [asking, setAsking] = useState(false)
-  // What the last Undo all kept, to bring back, until something changes again or is saved.
-  const [kept, setKept] = useState<null | string>(null)
+  // Why the last Share sent nothing, in the Workspace it was pressed in.
+  const [question, setQuestion] = useState<null | { ask: ShareAsk; workspaceId: number }>(null)
 
   const changed = changes.data?.changes ?? []
   const listed = saves.data?.saves ?? []
   const foot = onlyHere(listed)
-  const now = new Date()
 
-  useEffect(() => {
-    if (kept && changed.length > 0) {
-      setKept(null)
-    }
-  }, [kept, changed.length])
-
-  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch(), review.refetch()])
+  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), undone.refetch(), online.refetch(), review.refetch()])
 
   const busy = doing !== null
 
@@ -107,8 +116,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
 
     void act(async () => {
       await historyApi.save(workspace.id, line.trim())
-      setLine('')
-      setKept(null)
+      saved()
       await readAgain()
     }, 'save')
   }
@@ -116,24 +124,27 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
   const undoAll = () => {
     setAsking(false)
     void act(async () => {
-      const keptNow = await historyApi.undoAll(workspace.id)
-
-      // Read first, so the changes just taken away do not count as a new change.
+      await historyApi.undoAll(workspace.id)
       await readAgain()
-      setKept(keptNow)
     })
   }
 
-  const bringBack = () => {
-    if (!kept) {
-      return
-    }
+  const press: Press = async work => {
+    setDoing('other')
+    setFailed(null)
 
-    void act(async () => {
-      await historyApi.bringBack(workspace.id, kept)
-      setKept(null)
+    try {
+      if ((await work()) === 'came back') {
+        top.current?.scrollIntoView?.({ block: 'start' })
+      }
+
+      return null
+    } catch (error) {
+      return error instanceof NoAnswer ? text.notKnown : said(error)
+    } finally {
       await readAgain()
-    })
+      setDoing(null)
+    }
   }
 
   const start = () =>
@@ -149,15 +160,19 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       await readAgain()
 
       if (got.clash.length > 0) {
-        setFailed(text.clash(got.clash.map(one => one.path)))
+        setFailed(text.clash(got.clash.map(one => visible(one.path))))
       }
     }, 'getLatest', text.noAnswer)
 
-  const share = () =>
+  const share = (yes?: string) => {
+    setQuestion(null)
     void act(async () => {
-      await historyApi.share(workspace.id)
+      const { ask } = await (yes === undefined ? historyApi.share(workspace.id) : historyApi.share(workspace.id, yes))
+
       await readAgain()
+      setQuestion(ask ? { ask, workspaceId: workspace.id } : null)
     }, 'share', text.noAnswer)
+  }
 
   // Opens the page in the Owner's browser; the address is the add-on's, and only https is ever opened.
   const reviewPage = review.data?.address?.startsWith('https://') ? review.data.address : null
@@ -192,7 +207,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
         {text.back}
       </Button>
       {hasOnline && foot.count > 0 && (
-        <Button disabled={busy} onClick={share}>
+        <Button disabled={busy} onClick={() => share()}>
           {doing === 'share' ? text.sharing : text.share}
         </Button>
       )}
@@ -207,6 +222,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div ref={top} />
         {(failed || unread) && (
           <p className="px-5 pt-3 text-small font-semibold text-stop-ink" role="alert">
             {failed ?? said(changes.error, text.unreachable)}
@@ -230,16 +246,10 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
             <div className="flex shrink-0 items-center gap-3 border-b border-ink/8 py-3.5 pr-5 pl-5">
               <h3 className="shrink-0 text-strong font-bold">{text.notSaved}</h3>
               <p className="min-w-0 flex-1 truncate text-small text-ink-quiet">{changed.length > 0 ? text.since(changed.length) : ''}</p>
-              {kept ? (
-                <button className="shrink-0 text-small font-bold underline underline-offset-2" disabled={busy} onClick={bringBack} type="button">
-                  {text.bringBack}
-                </button>
-              ) : (
-                changed.length > 0 && (
-                  <button className="shrink-0 text-small font-bold underline underline-offset-2" disabled={busy} onClick={() => setAsking(true)} type="button">
-                    {text.undoAll}
-                  </button>
-                )
+              {changed.length > 0 && (
+                <TextButton disabled={busy} onClick={() => setAsking(true)}>
+                  {text.undoAll}
+                </TextButton>
               )}
             </div>
 
@@ -247,23 +257,9 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
               <p className="border-b border-ink/8 px-5 py-4 text-body text-ink-soft">{text.nothing}</p>
             ) : (
               <ul aria-label={text.changesLabel} className="flex shrink-0 flex-col">
-                {changed.map(change => {
-                  const { name } = plainPath(change.path)
-
-                  return (
-                    <li className="flex items-center gap-3 border-b border-ink/8 py-2.5 pr-5 pl-5" key={`${change.kind}:${change.path}`}>
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-tile bg-ink/6">
-                        <IconFile size={15} />
-                      </span>
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-body font-bold">{name}</span>
-                        <span className="truncate font-mono text-small text-ink-soft">{change.path}</span>
-                        {change.kind === 'renamed' && change.was && <span className="truncate text-caption text-ink-quiet">{text.was(change.was)}</span>}
-                      </div>
-                      <Tag tone={KIND_TONE[change.kind]}>{text.kind[change.kind]}</Tag>
-                    </li>
-                  )
-                })}
+                {changed.map(change => (
+                  <ChangeRow change={change} key={`${change.kind}:${change.path}`} />
+                ))}
               </ul>
             )}
 
@@ -276,7 +272,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
                   className="h-11 min-w-0 flex-1 rounded-field border border-line bg-white px-3.5 text-body outline-none placeholder:text-placeholder"
                   id={`joy-save-line-${workspace.id}`}
                   maxLength={200}
-                  onChange={event => setLine(event.target.value)}
+                  onChange={event => type(event.target.value)}
                   placeholder={text.aboutHint}
                   value={line}
                 />
@@ -284,27 +280,31 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
                   {doing === 'save' ? text.saving : text.save}
                 </Button>
               </div>
-              <p className="text-small text-ink-soft">{text.aboutNote}</p>
+              <p className="text-small text-ink-soft">{by ? `${text.aboutBy(by)} ${text.aboutNote}` : text.aboutNote}</p>
+              <NotInSaves names={changes.data.ownHistory} words={text.ownHistory} />
+              <NotInSaves names={changes.data.inItsPlace} words={text.inItsPlace} />
+              <NotInSaves names={changes.data.notLookedAt} words={text.notLookedAt} />
             </form>
 
-            <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
-              <h3 className="text-strong font-bold">{text.saved}</h3>
-              <span className="text-small text-ink-quiet">{text.newest}</span>
-            </div>
-            {listed.length === 0 ? (
-              <p className="px-5 py-3 text-body text-ink-soft">{text.noSaves}</p>
-            ) : (
-              <ul aria-label={text.saved} className="flex shrink-0 flex-col pb-2">
-                {listed.map(one => (
-                  <li className="flex items-center gap-3 px-5 py-2.5" key={one.id}>
-                    <span aria-hidden className={cn('size-3 shrink-0 rounded-full border-[2.5px] border-ink', one.shared && 'bg-ink')} />
-                    <span className="min-w-0 flex-1 truncate text-body font-semibold">{one.line}</span>
-                    <span className="hidden w-[150px] shrink-0 truncate text-small text-ink-soft sm:block">{text.byWhen(one.by, whenLabel(one.at, now))}</span>
-                    <Tag tone={one.shared ? 'ok' : 'quiet'}>{one.shared ? text.sharedTag : text.onlyHereTag}</Tag>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <Undone
+              busy={busy}
+              key={`undone:${workspace.id}`}
+              list={undone.data}
+              press={press}
+              unread={undone.isError && !undone.data}
+              workspaceId={workspace.id}
+            />
+
+            <Copies key={workspace.id} workspaceId={workspace.id} />
+
+            <Saved
+              busy={busy}
+              key={`saved:${workspace.id}`}
+              older={saves.data?.older === true}
+              press={press}
+              saves={listed}
+              workspaceId={workspace.id}
+            />
           </>
         )}
       </div>
@@ -315,6 +315,10 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
         <div className="flex shrink-0 items-center gap-2 border-t border-ink/8 py-2.5 pr-2.5 pl-5">{footParts}</div>
       )}
       {getLatestButton && places.heading && createPortal(getLatestButton, places.heading)}
+
+      {question?.workspaceId === workspace.id && (
+        <ShareQuestion ask={question.ask} key={question.ask.id} onNo={() => setQuestion(null)} onYes={() => share(question.ask.id)} />
+      )}
 
       {asking && (
         <Dialog onClose={() => setAsking(false)} title={text.undoTitle}>
@@ -329,4 +333,9 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       )}
     </div>
   )
+}
+
+/** What the next save does not take in, by name; nothing when there is none. */
+function NotInSaves({ names, words }: { names?: string[]; words: (names: string, one: boolean) => string }) {
+  return names ? <p className="text-small text-ink-soft">{words(t.copies.firstOf(names), names.length === 1)}</p> : null
 }

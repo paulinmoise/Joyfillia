@@ -3,7 +3,7 @@
 // and hands its list of messages in; like `conversations`, this file imports nothing from the app.
 import { useSyncExternalStore } from 'react'
 
-import { pathsChanged, plainCommand, runsCommand } from '../work'
+import { callResult, pathsChanged, plainCommand, runsCommand } from '../work'
 
 /** Hermes's live list of the messages on screen: read it, and be told when it changes. */
 export interface MessagesSource {
@@ -105,7 +105,7 @@ export function replyWork(list: readonly unknown[], ids: readonly string[]): Rep
       }
 
       const toolName = words(part.toolName)
-      const result = fields(part.result)
+      const result = callResult(part.result)
 
       if (part.result === undefined || part.result === null) {
         // Only the reply still being written is doing anything: an old call with no answer is just unfinished.

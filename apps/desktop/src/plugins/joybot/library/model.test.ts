@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { LibraryItem } from './api'
-import { alsoAdds, isAdded, narrow, pathsAdded, sectionsOf, usesSkills } from './model'
+import { alsoAdds, isAdded, isUsed, narrow, pathsAdded, sectionsOf, usesSkills } from './model'
 
 const item = (id: string, kind: LibraryItem['kind'], name: string, line = '', over: Partial<LibraryItem> = {}): LibraryItem => ({
   id,
@@ -68,5 +68,21 @@ describe('what an item adds', () => {
   it('knows what is added', () => {
     expect(isAdded(['shop'], SHELF[1])).toBe(true)
     expect(isAdded(['shop'], SHELF[0])).toBe(false)
+  })
+
+  it('says the plan line on a design pack that writes a skill', () => {
+    const pack = item('calm', 'design-pack', 'Calm', '', { adds: ['.agents/skills/follow-the-design-pack/SKILL.md', 'design-pack/Design.md'] })
+
+    expect(usesSkills(pack)).toBe(true)
+  })
+
+  it('takes an item for used unless its own skill is one no Agent uses', () => {
+    const state = { usedBy: [], why: 'others', names: [], more: 0, skill: '.agents/skills/plain', seen: null } as const
+
+    expect(isUsed(undefined)).toBe(true)
+    expect(isUsed({ ...state, names: [], why: null })).toBe(true)
+    expect(isUsed({ ...state, names: [] })).toBe(false)
+    // A kit works by its files; what it says of the skill it brought is told on its page.
+    expect(isUsed({ ...state, names: [], skill: null })).toBe(true)
   })
 })

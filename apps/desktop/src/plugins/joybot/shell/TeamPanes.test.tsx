@@ -8,9 +8,9 @@ import { forgetClashes, useClash } from '../team/clash'
 import { forgetShownMerges } from '../team/merging'
 import type { TeamAtWork } from '../team/useTeams'
 
-const api = vi.hoisted(() => ({ merge: vi.fn(), page: vi.fn(), refreshTeams: vi.fn(), throwAway: vi.fn() }))
+const api = vi.hoisted(() => ({ commands: vi.fn(), merge: vi.fn(), page: vi.fn(), refreshTeams: vi.fn(), throwAway: vi.fn() }))
 
-vi.mock('../team/api', async original => ({ ...(await original<typeof TeamApi>()), teamApi: { merge: api.merge, throwAway: api.throwAway } }))
+vi.mock('../team/api', async original => ({ ...(await original<typeof TeamApi>()), teamApi: { commands: api.commands, merge: api.merge, throwAway: api.throwAway } }))
 vi.mock('../missions/api', async original => ({ ...(await original<typeof MissionsApi>()), missionsApi: { page: api.page } }))
 vi.mock('../team/useTeams', async original => ({ ...(await original<object>()), refreshTeams: api.refreshTeams }))
 
@@ -78,6 +78,7 @@ const press = async () => {
 }
 
 beforeEach(() => {
+  api.commands.mockResolvedValue({ onPlan: false, commands: [] })
   api.page.mockResolvedValue({ tasks: [task(1, '3 cakes, 3 prices, 1 table.'), task(2, ''), task(3, '')] })
 })
 
@@ -108,6 +109,42 @@ describe('the team’s Terminal panes', () => {
     await waitFor(() => expect(within(frank).getByText('3 cakes, 3 prices, 1 table.')).toBeTruthy())
     expect(api.page).toHaveBeenCalledWith(7)
     expect(within(screen.getByRole('region', { name: 'Shema · Questions page' })).getByText('It has not said anything yet.')).toBeTruthy()
+  })
+
+  it('shows in each worker’s pane its own commands, under what it said, and asks again when the team’s poll answers', async () => {
+    api.commands.mockImplementation((_: number, position: number) =>
+      Promise.resolve({ onPlan: false, commands: [{ id: 'a', command: `echo ${position}`, output: '', running: false, failed: false, refused: false }] })
+    )
+    const { rerender } = panes()
+
+    for (const [name, position] of [['Frank · Pricing page', 1], ['Shema · Questions page', 2], ['Teta · Words for the page', 3]] as const) {
+      await waitFor(() => expect(within(screen.getByRole('region', { name })).getByRole('log').textContent).toBe(`$ echo ${position}`))
+    }
+
+    expect(within(screen.getByRole('region', { name: 'Shema · Questions page' })).getByText('What it said')).toBeTruthy()
+    expect(api.commands.mock.calls).toEqual([[7, 1], [7, 2], [7, 3]])
+
+    rerender(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={{ ...TEAM }} />)
+    await waitFor(() => expect(api.commands).toHaveBeenCalledTimes(6))
+  })
+
+  it('keeps what a worker said when its commands cannot be read', async () => {
+    api.commands.mockResolvedValue(null)
+    panes()
+
+    const frank = screen.getByRole('region', { name: 'Frank · Pricing page' })
+    await waitFor(() => expect(within(frank).getByText('Its commands cannot be read now.')).toBeTruthy())
+    expect(within(frank).getByText('3 cakes, 3 prices, 1 table.')).toBeTruthy()
+  })
+
+  it('starts a pane anew for another team, never with the commands of the one before', async () => {
+    api.commands.mockResolvedValueOnce({ onPlan: false, commands: [{ id: 'a', command: 'echo first team', output: '', running: false, failed: false, refused: false }] })
+    const { rerender } = panes()
+    await waitFor(() => expect(screen.getByText('echo first team')).toBeTruthy())
+
+    api.commands.mockReturnValue(new Promise(() => undefined))
+    rerender(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={{ ...TEAM, missionId: 8 }} />)
+    expect(screen.queryByText('echo first team')).toBeNull()
   })
 })
 
@@ -355,6 +392,23 @@ describe('a merged worker whose copy was kept', () => {
     const frank = screen.getByRole('region', { name: 'Frank · Pricing page' })
 
     expect(within(frank).getByText('Its copy was kept for files its history leaves out: .env, notes/draft.txt')).toBeTruthy()
+    expect(within(frank).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
+  })
+
+  it('says why in the words of the history, when it gives them', () => {
+    const why = '1 of its saves is not in the folder'
+    const behind = { ...kept, team: { ...kept.team, workers: [{ ...kept.team.workers[0], keptFiles: [], keptWhy: why }] } }
+    render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={behind} />)
+    expect(screen.getByText('Its copy is still there, because 1 of its saves is not in the folder.')).toBeTruthy()
+  })
+
+  it('says its files may be in use, and names none, when the look finds nothing in it', () => {
+    const inUse = { ...kept, team: { ...kept.team, workers: [{ ...kept.team.workers[0], keptFiles: [] }] } }
+    render(<TeamPanes boss={<p>the Boss’s commands</p>} bossDot="bg-agent-stella" bossName="Stella" staff={STAFF} team={inUse} />)
+    const frank = screen.getByRole('region', { name: 'Frank · Pricing page' })
+
+    expect(within(frank).queryByText(/files its history leaves out/)).toBeNull()
+    expect(within(frank).getByText('Its copy is still there, perhaps because something on this computer is using its files. Close what uses them.')).toBeTruthy()
     expect(within(frank).getByRole('button', { name: 'Throw this away' })).toBeTruthy()
   })
 

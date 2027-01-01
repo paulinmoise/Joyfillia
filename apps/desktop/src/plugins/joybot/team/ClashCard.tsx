@@ -1,6 +1,7 @@
 // The clash card of JF-02 (brief 016), for a team's merge and for a Session on its own copy (brief 040).
 import { useState } from 'react'
 
+import { visible } from '../brain/notes'
 import { t } from '../i18n'
 import { AlertBadge } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
@@ -42,7 +43,7 @@ export function ClashCard({ files, name, onKeep }: { files: ClashFile[]; name: s
           <p className="text-body text-ink-soft">{words.files(paths.length, name)}</p>
           <ul className="flex flex-wrap gap-x-3 font-mono text-small">
             {paths.map(path => (
-              <li key={path}>{path}</li>
+              <li key={path}>{visible(path)}</li>
             ))}
           </ul>
         </div>
@@ -67,7 +68,7 @@ export function ClashCard({ files, name, onKeep }: { files: ClashFile[]; name: s
 
       <div className="flex gap-2 pl-9">
         <Button disabled={keeping} onClick={() => void keep()} size="md">
-          {keeping ? words.keeping : paths.length === 1 ? words.keep(paths[0]) : words.keepMany}
+          {keeping ? words.keeping : paths.length === 1 ? words.keep(visible(paths[0])) : words.keepMany}
         </Button>
         <Button onClick={() => setBoth(now => !now)} size="md" variant="outline">
           {both ? words.hideBoth : words.showBoth}
@@ -81,7 +82,7 @@ function Version({ label, path, version }: { label: string; path: string; versio
   return (
     <section aria-label={label} className="flex min-w-0 flex-col overflow-hidden rounded-row bg-ink text-on-ink">
       <p className="truncate px-3 pt-2 text-caption font-bold text-on-ink-muted">
-        {label} · {path}
+        {label} · {visible(path)}
       </p>
       <pre className="max-h-[220px] overflow-auto px-3 pt-1 pb-2.5 font-mono text-small leading-[19px] break-all whitespace-pre-wrap">
         {version.is === 'text' ? version.text : version.is === 'removed' ? words.removed : words.notShown}

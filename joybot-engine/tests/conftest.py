@@ -94,9 +94,11 @@ def witnesses_of_its_own(tmp_path_factory, monkeypatch):
     """Every test keeps the store's witnesses (send back 1 of review 194) in a folder of its own, never in the
     computer's: a store a test makes is witnessed there, and nowhere else. The product reads only `LOCALAPPDATA`
     (send back 2): a test replaces `witness.folder` itself, and a program a test starts gets a `LOCALAPPDATA` of its
-    own."""
+    own. Both copies of the add-on a test may load, as in `a_home_of_its_own`: the web API's wrote into the computer's
+    own folder until brief 368's builder found out why a second run with the same `--basetemp` failed."""
     own = tmp_path_factory.mktemp("witness")
-    monkeypatch.setattr(part("witness"), "folder", lambda: own)
+    for one in (part("witness"), _owner_api_part("witness")):
+        monkeypatch.setattr(one, "folder", lambda: own)
 
 
 @pytest.fixture

@@ -18,17 +18,19 @@ import importlib.util
 import ipaddress
 import json
 import os
+import re
 import secrets
 import sys
 import threading
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import Path as InPath
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
 
@@ -777,7 +779,7 @@ def start_a_folders_history(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         fresh = not os.path.lexists(os.path.join(folder, ".git"))
-        made = _part("history").ensure_history(folder, kept_out=_part("notes").kept_out(folder))
+        made = _part("history").ensure_history(folder)
         if fresh:
             # Joyfillia made this history itself: the watch takes in what is in it, and holds none of it.
             _part("history_watch").taken_in(_part("books").Books(store), payload.get("workspace_id"))
@@ -786,9 +788,13 @@ def start_a_folders_history(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/changes")
 def what_changed_in_a_folder(payload: dict = Body(...)) -> dict:
-    """Each file changed, new or removed since the last save. Nothing is changed, and no history is started."""
+    """Each file changed, new or removed since the last save, with what the Agent that changed it said of it, where
+    that is known (`own_words.py`). Nothing is changed, and no history is started."""
     with _store() as store, _refusals():
-        return _part("history").changes(_folder_of(store, payload.get("workspace_id")))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        changed = _part("history").changes(folder)
+        return _part("history").as_shown(
+            _part("own_words").beside(store, payload["workspace_id"], folder, changed, lambda: _names(store)))
 
 
 @router.post("/folders/history/save")
@@ -811,11 +817,43 @@ def undo_all_in_a_folder(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/bring-back")
 def bring_back_what_was_undone(payload: dict = Body(...)) -> dict:
-    """Bring back what one Undo all took away."""
+    """Bring back the files one Undo all took away. `seen`: the last save when the person was asked."""
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         with _part("history_copies").one_at_a_time(folder):
-            return _part("history").bring_back(folder, payload.get("kept"))
+            return _part("history").bring_back(folder, payload.get("kept"), payload.get("seen"))
+
+
+@router.post("/folders/history/undone")
+def what_was_undone_in_a_folder(payload: dict = Body(...)) -> dict:
+    """What each Undo all took away in a Workspace's folder and nobody brought back or let go, newest first."""
+    with _store() as store, _refusals():
+        return _part("history").undone(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/let-go")
+def let_go_of_what_was_undone(payload: dict = Body(...)) -> dict:
+    """Stop keeping what one Undo all took away. Refused unless `yes` is true itself, the Owner's own answer."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").let_go(folder, payload.get("kept"), payload.get("yes"))
+
+
+@router.post("/folders/history/look-back")
+def what_an_older_save_would_change(payload: dict = Body(...)) -> dict:
+    """What bringing back an older save would do to a Workspace's folder, for the question. Nothing is changed."""
+    with _store() as store, _refusals():
+        return _part("history").look_back(_folder_of(store, payload.get("workspace_id")), payload.get("save"))
+
+
+@router.post("/folders/history/back-to")
+def bring_an_older_save_back(payload: dict = Body(...)) -> dict:
+    """Make a Workspace's folder as it was at an older save, as changes not saved yet. Every save stays."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").back_to(folder, payload.get("save"), payload.get("seen"))
 
 
 @router.post("/folders/history/saves")
@@ -846,9 +884,10 @@ def get_the_latest(payload: dict = Body(...)) -> dict:
 def share_the_saves(payload: dict = Body(...)) -> dict:
     """Send the saves only on this computer to the folder's online copy: the current branch only.
     Only the Owner's own press reaches this door; an Agent that shares from its terminal asks first
-    on the Approvals screen."""
+    on the Approvals screen. What may hold a key is asked about first (`ask`) and nothing is sent; `yes`
+    is the id of that question."""
     with _store() as store, _refusals():
-        return _part("history_online").share(_folder_of(store, payload.get("workspace_id")))
+        return _part("history_online").share(_folder_of(store, payload.get("workspace_id")), payload.get("yes"))
 
 
 # ── Ask for a review (stage 5, phase 14) ──
@@ -873,9 +912,28 @@ def make_a_copy_of_a_folder(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/copies/list")
 def copies_of_a_folder(payload: dict = Body(...)) -> dict:
-    """The copies of a Workspace's folder, each with its saves not yet merged. Nothing is changed."""
+    """The copies of a Workspace's folder, each with whose it is (None: nobody's), its work not yet merged, its age and
+    its size, and those the engine put away. A size not counted within a second is told at a later asking."""
     with _store() as store, _refusals():
-        return _part("history_copies").copies(_folder_of(store, payload.get("workspace_id")))
+        folder = _folder_of(store, payload.get("workspace_id"))
+        found = _part("history_copies").copies(folder, sizes_within=1.0)
+        every = [*found["copies"], *found.get("archived", [])]
+        whose = _part("session_copies").whose(_part("books").Books(store), payload["workspace_id"], folder, [one["name"] for one in every])
+        for one in every:
+            one["whose"] = whose.get(one["name"])
+        return found
+
+
+@router.post("/folders/history/copies/bring-back")
+def bring_an_archived_copy_back(payload: dict = Body(...)) -> dict:
+    """Make again a copy the engine put away, by its id in the list. The history check looks first, and then takes in
+    only what the copy made."""
+    with _store() as store, _refusals():
+        folder, books, watch = _folder_of(store, payload.get("workspace_id")), _part("books").Books(store), _part("history_watch")
+        watch.before(books, agent="", tool="a copy brought back", unwatched=False, redact=lambda text: text, note=lambda *_: None)
+        copy = _part("history_copies").bring_back_copy(folder, payload.get("id"))
+        watch.taken_in(books, payload["workspace_id"], only=[os.path.join(folder, ".git", "worktrees", copy["name"]), copy["path"]])
+        return {"copy": copy}
 
 
 @router.post("/folders/history/copies/merge")
@@ -889,10 +947,12 @@ def merge_a_copy_back(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/copies/throw-away")
 def throw_a_copy_away(payload: dict = Body(...)) -> dict:
-    """Remove a copy with its work. Refused unless `yes` is true itself: the Owner's own answer."""
+    """Remove a copy that is nobody's, with its work. Refused unless `yes` is true itself, the Owner's own answer,
+    and for a Session's or a worker's copy, which goes through its own door."""
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
-        return _part("history_copies").throw_away(folder, payload.get("name"), payload.get("yes"))
+        return _part("session_copies").throw_away_nobodys(
+            folder, payload.get("name"), payload.get("yes"), workspace_id=payload["workspace_id"], books=_part("books").Books(store))
 
 
 # ── a Session on its own copy (brief 040) ────────────────────────────────────
@@ -954,13 +1014,42 @@ def the_copy_a_session_is_held_to(payload: dict = Body(...)) -> dict:
         return {"copy": _part("session_copies").bound_copy(_part("books").Books(store), asked, spaces)}
 
 
+def _session_merge_key(workspace_id: object, name: object) -> str:
+    """The long act (`long_acts`) of one Session copy's Merge into the folder, in this data folder."""
+    return f"session merge:{_folder()}:{workspace_id}:{name}"
+
+
+def _session_merge_now(workspace_id: object, name: object, line: object) -> dict:
+    """Merge into the folder, on its own thread, with a store of its own."""
+    with _store() as store:
+        return _part("session_copies").merge(_folder_of(store, workspace_id), name, line, books=_part("books").Books(store))
+
+
 @router.post("/sessions/copies/merge")
 def merge_a_sessions_copy(payload: dict = Body(...)) -> dict:
-    """"Merge into the folder": the Session's copy is merged as a team's copy is. A clash changes
-    nothing in the folder and comes back with both versions of each clashing file."""
+    """"Merge into the folder": the Session's copy is merged as a team's copy is. It may take longer than the window
+    waits for a call (brief 386), so it is started here and this answers at once; its end is read from
+    `/sessions/copies/merge/state`. A second press while it goes on is refused in words and starts nothing."""
     with _store() as store, _refusals():
-        folder = _folder_of(store, payload.get("workspace_id"))
-        return _part("session_copies").merge(folder, payload.get("name"), payload.get("line"), books=_part("books").Books(store))
+        sessions, workspace_id = _part("session_copies"), payload.get("workspace_id")
+        name = sessions.may_merge(_folder_of(store, workspace_id), payload.get("name"), books=_part("books").Books(store))
+        run = _part("long_acts").start(
+            _session_merge_key(workspace_id, name), lambda: _session_merge_now(workspace_id, name, payload.get("line")),
+            busy=sessions.MERGING, problem=lambda error: _merge_problem(error, "merge into the folder"),
+        )
+    return {"run": run, "going": True}
+
+
+@router.post("/sessions/copies/merge/state")
+def the_merge_of_a_sessions_copy(payload: dict = Body(...)) -> dict:
+    """How far the last Merge into the folder of a copy is (`long_acts.state`), None when this program knows of none:
+    only to the Session the copy is bound to, named as `/sessions/copies/bound` takes it. A clash comes back in it
+    with both versions of each clashing file."""
+    bound = the_copy_a_session_is_held_to(payload)["copy"]
+    with _refusals():
+        if bound is None or (bound["name"], bound["workspace_id"]) != (payload.get("name"), payload.get("workspace_id")):
+            raise LookupError(_part("session_copies").NOT_THIS_SESSIONS)
+    return {"merge": _part("long_acts").state(_session_merge_key(bound["workspace_id"], bound["name"]))}
 
 
 @router.post("/sessions/copies/keep-folders")
@@ -1671,14 +1760,15 @@ def _folders(store: Any) -> dict:
     return {workspace.id: workspace.folder for workspace in store.workspaces() if workspace.folder}
 
 
-def _kept_after_merge(folder: str | None, kept: Any) -> list[str] | None:
-    """The files a merged worker's copy was kept for, while it is still there; None otherwise."""
-    if kept.copy_ended != "merged" or not folder:
-        return None
-    try:
-        return _part("history_copies").kept_files(folder, kept.copy)
-    except (ValueError, OSError):
-        return None
+def _kept_after_merge(folder: str | None, kept: Any) -> dict:
+    """What a merged worker's copy was kept for, while it is still there: the names, and why in the history's own words
+    ('' when the light look finds nothing: most often its files were in use). None for both otherwise. The screen asks
+    every few seconds, so the copy is never walked here."""
+    held = None
+    if kept.copy_ended == "merged" and folder:
+        with suppress(ValueError, OSError):  # a copy that cannot be read: nothing is said of it
+            held = _part("history_copies").still_holds(folder, kept.copy)
+    return {"kept_files": None if held is None else held.names()[:20], "kept_why": None if held is None else held.why()}
 
 
 def _team_budget(books: Any, mission_id: int) -> dict | None:
@@ -1717,7 +1807,7 @@ def _merge_shown(seen: Any, *, clash_files: bool) -> dict | None:
 def _team(seen: Any, folders: dict | None = None, books: Any = None, *, clash_files: bool = True) -> dict | None:
     """A team's Boss Session and its workers, each with its copy and how far it is. None for a Mission
     a Boss planned. Only how far each is: the words a worker handed back are on the Mission's page. A
-    merged copy that was kept, for files its history leaves out, names them (`kept_files`). With the
+    merged copy that was kept says for what (`kept_files`, `kept_why`). With the
     Mission's books: its own Budget, and the workers that stopped for good, for the Chief of Staff. Its
     last Merge what is done in this program (`_merge_shown`): going, or what it gave; None before one."""
     if not any(kept.copy for kept, _ in seen.tasks):
@@ -1733,7 +1823,7 @@ def _team(seen: Any, folders: dict | None = None, books: Any = None, *, clash_fi
                 "position": kept.position, "agent": kept.agent, "title": kept.title, "copy": kept.copy,
                 "copy_ended": kept.copy_ended, "status": None if state is None else state.status,
                 "failed_reason": None if state is None else state.failed_reason,
-                "kept_files": _kept_after_merge(folder, kept),
+                **_kept_after_merge(folder, kept),
             }
             for kept, state in seen.tasks
         ],
@@ -1951,7 +2041,8 @@ def send_mission_back(mission_id: int, plan_as_text: bool = False) -> dict:
 def start_a_team(asked: dict = Body(...)) -> dict:
     """The Owner pressed "Start N workers" in a Session: its Agent becomes the Boss, and each worker
     starts on its job in its own copy of the Workspace's folder. Nothing else starts a team. With a
-    `line`, the folder's unsaved changes are saved first; without one, they refuse the team."""
+    `line`, the folder's unsaved changes are saved first; without one, they refuse the team. With `first_save`, a
+    folder with no history is given one first; without it, that refuses the team."""
     teams = _part("teams")
     workspace_id = asked.get("workspace_id")
     if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
@@ -1970,20 +2061,26 @@ def start_a_team(asked: dict = Body(...)) -> dict:
         workspace = next(found for found in store.workspaces() if found.id == workspace_id)
         names = _names(store)  # the workers are told the Boss by its id when no name can be read
         books = _mission_books(store)
+        fresh = not os.path.lexists(os.path.join(folder, ".git"))
+
+        def look() -> None:
+            # What appeared in the history before the start is held; one Joyfillia made a moment ago is its own.
+            watch, kept = _part("history_watch"), _part("books").Books(store)
+            if fresh:
+                watch.taken_in(kept, workspace_id)
+            watch.before(kept, agent=asked.get("lead") or "", tool="team", unwatched=False, redact=lambda text: text,
+                         note=lambda *_: None)
+
         try:
             mission, _ = teams.start(
                 asked, folder=folder, workspace=workspace, agents=set(_part("attach").agent_homes(_root())),
                 names=names, books=books, board=_board(), copies=_part("history_copies"), history=_part("history"),
-                # The history check looks first, so what appeared before the start is held; then it takes
-                # in only what Joyfillia's own copies made.
-                look=lambda: _part("history_watch").before(
-                    _part("books").Books(store), agent=asked.get("lead") or "", tool="team", unwatched=False,
-                    redact=lambda text: text, note=lambda *_: None,
-                ),
+                # Looks first, then takes in only what Joyfillia's own copies made.
+                look=look,
                 taken_in=lambda made: _part("history_watch").taken_in(_part("books").Books(store), workspace_id, only=made),
             )
-        except teams.NoBoard:
-            raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None
+        except teams.NoBoard as refused:
+            raise HTTPException(status_code=503, detail=str(refused)) from None
         if acts:
             # Written after the start: should it fail, the team is off, the side that spends nothing.
             _part("reports").set_acts(store, mission.id, True)
@@ -2020,8 +2117,12 @@ def _merge_now(mission_id: int) -> dict:
         return _part("teams").merge_done(seen, folder=folder, books=books, copies=_part("history_copies"), names=_names(store))
 
 
-def _merge_problem(error: BaseException) -> None:
-    _part("store").note_problem(_folder(), agent=_part("store").OWNER, operation="merge what is done", error=error)
+def _merge_problem(error: BaseException, operation: str = "merge what is done") -> None:
+    _part("store").note_problem(_folder(), agent=_part("store").OWNER, operation=operation, error=error)
+
+
+def _close_problem(error: BaseException) -> None:
+    _merge_problem(error, "save, merge and close all")
 
 
 @router.post("/teams/{mission_id}/merge")
@@ -2035,6 +2136,33 @@ def merge_what_is_done(mission_id: int) -> dict:
         _a_team(_mission_books(store), mission_id, store)
         run = _part("long_acts").start(
             _merge_key(mission_id), lambda: _merge_now(mission_id), busy=_part("teams").MERGING, problem=_merge_problem,
+        )
+    return {"run": run, "going": True}
+
+
+def _close_now(mission_id: int, line: object) -> dict:
+    """Save, merge and close all, on its own thread, with a store of its own (`teams.close_all`)."""
+    with _store() as store:
+        books = _mission_books(store)
+        _, folder = _a_team(books, mission_id, store)
+        return _part("teams").close_all(
+            line, look=lambda: _a_team(books, mission_id, store)[0], folder=folder, books=books,
+            copies=_part("history_copies"), history=_part("history"), names=_names(store),
+            problem=_close_problem,
+        )
+
+
+@router.post("/teams/{mission_id}/close")
+def save_merge_and_close_all(mission_id: int, asked: dict = Body(...)) -> dict:
+    """The Owner pressed "Save, merge and close all" (brief 364): `line` is what the save is about, as he saw it.
+    Refused here, before anything is done, for what `may_close` names. Then it goes on as Merge what is done does,
+    under the same key, so the two never run at once; the window closes the Boss's Session once it is `ready`."""
+    teams, line = _part("teams"), asked.get("line")
+    with _store() as store, _refusals():
+        seen, folder = _a_team(_mission_books(store), mission_id, store)
+        teams.may_close(seen, line, folder=folder, history=_part("history"), names=_names(store))
+        run = _part("long_acts").start(
+            _merge_key(mission_id), lambda: _close_now(mission_id, line), busy=teams.MERGING, problem=_close_problem,
         )
     return {"run": run, "going": True}
 
@@ -2063,6 +2191,33 @@ def throw_a_workers_work_away(mission_id: int, asked: dict = Body(...)) -> dict:
             seen, asked.get("position"), asked.get("yes"), folder=folder, books=books, copies=_part("history_copies"),
             names=_names(store),
         )
+
+
+@router.get("/teams/{mission_id}/workers/{position}/commands")
+def a_workers_commands(mission_id: int = InPath(ge=1, le=2**31 - 1), position: int = InPath(ge=1, le=2**31 - 1)) -> dict:
+    """What a worker's pane shows (brief 363): the commands it ran and what they printed, while it works and after.
+    The worker is found in the team's own record; the window names no Agent, folder or conversation. The team is not
+    looked at as elsewhere (`_a_team`): that may set a held Task going, and this only reads. `readable` false when the
+    board or the Agent's store cannot be read now: said in the pane, never an error."""
+    teams, attach = _part("teams"), _part("attach")
+    with _store() as store, _refusals():
+        books = _mission_books(store)
+        if books.get(mission_id) is None:
+            raise LookupError(f"There is no Mission {mission_id}.")
+        if not books.is_team(mission_id):
+            raise HTTPException(status_code=409, detail=f"Mission {mission_id} is not a team.")
+        kept = next((task for task in books.tasks(mission_id) if task.position == position and task.copy), None)
+        if kept is None:
+            raise LookupError(f"There is no worker {position} in this team.")
+        try:
+            place = teams.worker_copy(store, kept.board_id)
+        except teams.NoCopy:
+            place = None  # its Workspace has no folder now
+    home, board = attach.agent_homes(_root()).get(kept.agent), _board()
+    tries = board.conversations(kept.board_id) if board and home and place else None
+    calls = None if tries is None else _part("task_work").calls(tries, home=home, place=place)
+    on_plan = home is not None and _thinking({kept.agent: home}).get(kept.agent, {}).get("on") == "plan"
+    return {"readable": calls is not None, "on_plan": on_plan, "calls": calls or []}
 
 
 # ── reports, and the Boss acting on them (brief 039) ────────────────────────
@@ -2284,7 +2439,7 @@ def notes_of_a_workspace(workspace_id: int) -> dict:
         return {
             "folder": written.folder.name if written.folder is not None else None,
             "pages": [
-                {**_page_fields(page), "first": " ".join(page.memories[0].text.split()) if page.memories else ""}
+                {**_page_fields(page), "first": _part("shown").visible(" ".join(page.memories[0].text.split()), lines=True) if page.memories else ""}
                 for page in written.pages
             ],
         }
@@ -2885,16 +3040,16 @@ def store_look(payload: dict = Body(...)) -> dict:
 def store_add(payload: dict = Body(...)) -> dict:
     """The Owner's press "Add to" a Workspace for a Library item from the store he looked at. 409 with the
     question when it would replace a design pack; asked again with `replace`, it does."""
-    payload = _only(payload, ("staged", "workspace_id"), ("replace",))
+    payload = _only(payload, ("staged", "workspace_id"), ("replace", "seen"))
     workspace_id = payload["workspace_id"]
     if type(workspace_id) is not int or not isinstance(payload.get("replace", False), bool):
         raise HTTPException(status_code=422, detail="Say which Workspace to add it to.")
     with _store() as store, _store_refusals(), _refusals():
         try:
             added = _part("shelf").add(store, _folder(), payload["staged"], workspace_id,
-                                       replace=payload.get("replace") is True)
+                                       replace=_library_yes(payload))
         except _part("library").AskFirst as question:
-            raise HTTPException(status_code=409, detail=str(question)) from None
+            return _library_question(question)
         finally:
             trust = _library_trust(store)
         return {"added": added.as_dict(), "trust": trust}
@@ -3255,13 +3410,29 @@ def _library_payload(payload: dict) -> tuple[int, str]:
     return workspace_id, item_id
 
 
+def _library_yes(payload: dict) -> bool | str:
+    """The person's yes to a question of the Library: the hash it showed of a skill changed since it was added
+    (`seen`), else whether `replace` was said."""
+    seen = payload.get("seen")
+    if seen is not None and (not isinstance(seen, str) or not re.fullmatch(r"[0-9a-f]{64}", seen)):
+        raise HTTPException(status_code=422, detail="Look at the item again.")
+    return payload.get("replace") is True and (seen or True)
+
+
+def _library_question(question: Any) -> JSONResponse:
+    """409 with the question, and the hash a yes to it must bring back."""
+    return JSONResponse(status_code=409, content={"detail": str(question), "seen": question.seen})
+
+
 @router.get("/library")
 def library_shelf(workspace_id: int | None = None) -> dict:
-    """Every item on the shelf, and, given a Workspace, the ids of what is added to it."""
+    """Every item on the shelf, and, given a Workspace, the ids of what is added to it and the state of each: who
+    uses its skill, why nobody does, or that its saved prompt is gone (`library_state`)."""
     with _store() as store, _refusals():
         library = _library(store)
+        states = library.states(workspace_id) if workspace_id is not None else {}
         added = library.added(workspace_id) if workspace_id is not None else []
-        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added}
+        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added, "states": states}
 
 
 @router.get("/library/{item_id}")
@@ -3277,23 +3448,28 @@ def library_add(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         library = _library(store)
         try:
-            added = library.add(workspace_id, item_id, replace=payload.get("replace") is True)
+            added = library.add(workspace_id, item_id, replace=_library_yes(payload))
         except _part("library").AskFirst as question:
-            raise HTTPException(status_code=409, detail=str(question)) from None
+            return _library_question(question)
         finally:
             trust = _library_trust(store)
-        return {"added": added.as_dict(), "trust": trust}
+        return {"added": added.as_dict(), "trust": trust, "state": library.states(workspace_id).get(item_id)}
 
 
 @router.post("/library/remove")
 def library_remove(payload: dict = Body(...)) -> dict:
+    """Take an item off a Workspace. 409 with the question when its skill was changed since it was added; asked
+    again with the `seen` of that answer, it goes. `left`: where what could not be deleted is."""
     workspace_id, item_id = _library_payload(payload)
+    seen = _library_yes({**payload, "replace": True})
     with _store() as store, _refusals():
         try:
-            _library(store).remove(workspace_id, item_id)
+            left = _library(store).remove(workspace_id, item_id, seen=seen if isinstance(seen, str) else None)
+        except _part("library").AskFirst as question:
+            return _library_question(question)
         finally:
             trust = _library_trust(store)
-        return {"ok": True, "trust": trust}
+        return {"ok": True, "trust": trust, "left": left}
 
 
 @router.post("/library/trust")

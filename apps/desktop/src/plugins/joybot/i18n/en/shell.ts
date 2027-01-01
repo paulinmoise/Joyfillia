@@ -141,12 +141,79 @@ export const shell = {
         undoTitle: 'Undo all',
         undoYes: 'Undo all',
         undoNo: 'Keep them',
-        bringBack: 'Bring them back',
+        /** The part "Taken away by Undo all" (brief 385): one row for each Undo all. */
+        undone: {
+          title: 'Taken away by Undo all',
+          newest: 'Newest first',
+          note: 'Kept until you bring them back or let them go.',
+          files: (count: number) => (count === 1 ? '1 file' : `${count} files`),
+          when: (when: string) => `Undone ${when}`,
+          today: (time: string) => `at ${time}`,
+          earlier: (day: string) => `on ${day}`,
+          all: (count: number) => `Show all ${count}`,
+          bringBack: 'Bring them back',
+          letGo: 'Let them go',
+          notThere: 'These are not kept any more.',
+          notRead: 'What Undo all took away could not be read. Joyfillia tries again.',
+          again: {
+            title: (count: number) => (count === 1 ? 'Bring this file back?' : `Bring these ${count} files back?`),
+            what: (again: number, files: number) =>
+              files === 1
+                ? 'It was saved again since; its older words come back as a change not saved yet.'
+                : `${again} of them ${again === 1 ? 'was' : 'were'} saved again since; the older words come back as changes not saved yet.`,
+            stay: 'Every newer save stays in the list.',
+            no: (count: number) => (count === 1 ? 'Leave it' : 'Leave them'),
+            yes: (count: number) => (count === 1 ? 'Yes, bring it back' : 'Yes, bring them back')
+          },
+          ask: {
+            title: (count: number) => (count === 1 ? 'Let this file go?' : `Let these ${count} files go?`),
+            what: (count: number, when: string) =>
+              count === 1
+                ? `Undo all took it away ${when}. Joyfillia stops keeping it, and it cannot be brought back. The folder stays as it is.`
+                : `Undo all took them away ${when}. Joyfillia stops keeping them, and they cannot be brought back. The folder stays as it is.`,
+            no: (count: number) => (count === 1 ? 'Keep it' : 'Keep them'),
+            yes: (count: number) => (count === 1 ? 'Yes, let it go' : 'Yes, let them go')
+          }
+        },
+        /** "Bring it back" on an older save, and its question. */
+        bringSave: {
+          button: 'Bring it back',
+          of: (line: string) => `Bring it back: ${line}`,
+          title: (line: string) => `Bring back “${line}”?`,
+          what: (count: number) =>
+            count === 1
+              ? '1 file in the folder changes to what it was at this save. Every newer save stays in the list.'
+              : `${count} files in the folder change to what they were at this save. Every newer save stays in the list.`,
+          then: (count: number) =>
+            count === 1
+              ? 'It comes back as a change not saved yet: save it to keep it, or undo it.'
+              : 'They come back as changes not saved yet: save them to keep them, or undo them.',
+          /** Files the folder leaves out today, and did not by the rules of that save: at most five names, and how many. */
+          letIn: (names: readonly string[], count: number) =>
+            count === 1
+              ? `At this save the folder did not leave out ${names[0]}. It will show under Not saved yet, and your next Save would take it in.`
+              : `At this save the folder did not leave out ${count.toLocaleString('en')} files it leaves out today: ${names.join(', ')}${count > names.length ? ` and ${(count - names.length).toLocaleString('en')} more` : ''}. They will show under Not saved yet, and your next Save would take them in.`,
+          own: (names: readonly string[]) =>
+            names.length === 1
+              ? `${names[0]} has a history of its own, so it stays as it is.`
+              : `These have a history of their own, so they stay as they are: ${names.join(', ')}.`,
+          no: 'Leave it',
+          yes: 'Yes, bring it back'
+        },
+        older: 'Older saves are kept, but not listed here.',
+        notKnown: 'No answer came, so Joyfillia cannot say whether it was done. The lists show what is there now.',
         about: 'What this save is about',
         aboutHint: 'Say in a few words what changed',
         save: 'Save',
         saving: 'Saving…',
+        aboutBy: (agent: string) => `${agent} wrote this from the conversation. Change it if you like.`,
         aboutNote: 'A save can always be brought back.',
+        ownHistory: (folders: string, one: boolean) =>
+          `Not in your saves: ${folders}. ${one ? 'It has a history of its own.' : 'They have a history of their own.'}`,
+        inItsPlace: (files: string, one: boolean) =>
+          `Not in your saves: ${files}. They have ${one ? 'a folder with a history of its own' : 'folders with a history of their own'} there.`,
+        notLookedAt: (files: string, one: boolean) =>
+          `Not in your saves: what changed in ${files}. The folder’s history was told not to look at ${one ? 'it' : 'them'}.`,
         saved: 'Saved',
         newest: 'Newest first',
         noSaves: 'No saves yet.',
@@ -164,6 +231,41 @@ export const shell = {
         gettingLatest: 'Getting the latest…',
         share: 'Share them',
         sharing: 'Sharing…',
+        /** The question before something that may hold a key goes online (brief 388). Each finding's own sentence is the
+         *  add-on's (`share_look.py`, `secretscan.py`), shown as it comes; these are the words around it. */
+        shareAsk: {
+          title: 'Look at these before they go online',
+          titleUnseen: 'Joyfillia could not look at everything',
+          lead: 'Nothing was sent. Anyone who can open the online copy can read what is in it, also in older saves.',
+          leadRest: 'Nothing was sent. No key was found in the rest.',
+          leadNothingSent: 'Nothing was sent.',
+          notAll: 'There was not enough time to look at all of these saves. What was not looked at may hold keys too.',
+          mayHoldFiles: (count: number) => (count === 1 ? '1 file may hold keys or passwords' : `${count.toLocaleString('en')} files may hold keys or passwords`),
+          mayHoldThings: (count: number) => (count === 1 ? '1 thing may hold keys or passwords' : `${count.toLocaleString('en')} things may hold keys or passwords`),
+          notLookedAt: (count: number) => (count === 1 ? '1 file was not looked at' : `${count.toLocaleString('en')} files were not looked at`),
+          inside: (file: string, inside: string) => `${file} (${inside})`,
+          line: (line: number, more: number) => `, line ${line}${more > 0 ? ` and ${more} more ${more === 1 ? 'place' : 'places'}` : ''}`,
+          unnamed: (folder: string) => `A file whose name is not shown${folder ? `, in ${folder}` : ''}`,
+          names: (count: number, folder: string) => `${count === 1 ? 'A file’s name' : `${count.toLocaleString('en')} files’ names`}${folder ? `, in ${folder}` : ''}`,
+          files: (count: number, more: boolean) => `${count.toLocaleString('en')}${more ? ' more' : ''} ${count === 1 ? 'file' : 'files'}`,
+          saveLine: 'What a save says it is about',
+          branch: 'The name of this line of work',
+          /** In which save it is: by its line, or by its time when the line is not shown. */
+          where: (save: { line: string; at: string }, later: number, now: Date) => {
+            const at = new Date(save.at)
+            const day = at.toLocaleDateString([], { day: 'numeric', month: 'short', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+            const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+            return `In the save ${save.line ? `“${save.line}”` : `of ${day}, ${time}`}${later > 0 ? ` and ${later} later ${later === 1 ? 'save' : 'saves'}` : ''}.`
+          },
+          gone: 'It is no longer in the folder, but the save still holds it.',
+          /** The file is still there; what was found in it is not. */
+          takenOut: 'It has been taken out since, but the save still holds it.',
+          more: (count: number) => `and ${count.toLocaleString('en')} more`,
+          advice: 'Taking a key out of a file now does not take it out of these saves. If you share a real key, make a new one where you got it and stop the old one.',
+          yes: 'Share anyway',
+          no: 'Do not share'
+        },
         askForReview: 'Ask for a review',
         noAnswer: 'The online copy did not answer. Your saves are still on this computer. Try again in a moment.',
         clash: (paths: readonly string[]) => `This computer and the online copy changed the same lines, so nothing was brought in: ${paths.join(', ')}.`
@@ -176,6 +278,9 @@ export const shell = {
       none: (agent: string) => `${agent} has run no command in this conversation.`,
       running: 'Running',
       failed: 'Did not work',
+      /** A command that was refused (by the person, a rule, or time running out): its tag, and what is said for it. */
+      refused: 'Not run',
+      notAllowed: 'Not allowed, so it was not run.',
       handoff: (program: string) => `Hand-off to ${program}, on your plan`,
       yours: 'Your terminal',
       yoursNote: 'in this folder'
@@ -304,7 +409,16 @@ export const shell = {
     no: 'Keep it',
     kept: 'Kept. Press Merge into the folder again to bring the rest in.',
     line: (agent: string, title: string) => (title ? `Work of ${agent}: ${title}` : `Work of ${agent} on a copy`),
-    notDone: 'That did not work. Try again.'
+    notDone: 'That did not work. Try again.',
+    cannotTell:
+      'Joyfillia cannot tell whether the merge was finished. Look in Save and share: if the copy is still under Copies, press Merge into the folder again. Nothing is merged twice.',
+    /** Said on the new Session the person lands on. */
+    merged: (workspace: string) => `Your work is now in ${workspace}’s folder.`,
+    thrownAway: (workspace: string) => `The copy was thrown away. ${workspace}’s folder stays as it is.`
+  },
+  /** A Session that Joyfillia closes for the person (landing.ts). `line` says what had just happened. */
+  landing: {
+    notClosed: (line: string) => `${line} This Session could not be closed. Close it from the list.`
   },
   /** What the empty message box says. */
   box: {
@@ -434,7 +548,9 @@ export const shell = {
     hide: 'Hide',
     terminal: 'Open the terminal',
     /** Beside the time of a reply that was thought on the Owner's plan. */
-    onPlan: 'on your plan'
+    onPlan: 'on your plan',
+    /** In place of an answer that is only the lines Joyfillia reads (chat/ownLines.ts). */
+    onlyChanges: 'Done. The changes are ready for you to save or merge.'
   },
   /** Lines the app words itself in a Session (chat/words.ts). */
   event: {

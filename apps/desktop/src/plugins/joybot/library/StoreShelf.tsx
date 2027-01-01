@@ -60,7 +60,7 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
   const [said, setSaid] = useState<string[]>([])
   const [refusal, setRefusal] = useState<null | Refusal>(null)
   const [looked, setLooked] = useState<null | StoreLook>(null)
-  const [question, setQuestion] = useState<null | string>(null)
+  const [question, setQuestion] = useState<null | { seen: null | string; sentence: string }>(null)
   const [reporting, setReporting] = useState(false)
 
   const failed = (error: unknown) => {
@@ -160,7 +160,7 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
     }
   }
 
-  const add = async (replace = false) => {
+  const add = async (replace: boolean | string = false) => {
     if (!looked || looked.kind === 'plugin' || !target) {
       return
     }
@@ -174,7 +174,7 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
       setLooked(null)
     } catch (error) {
       if (error instanceof AsksToReplace) {
-        setQuestion(error.message)
+        setQuestion({ sentence: error.message, seen: error.seen })
       } else {
         failed(error)
         setLooked(null)
@@ -287,7 +287,7 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
             onAdd={() => void add()}
             onCancel={() => setLooked(null)}
             onReplace={() => void add(true)}
-            question={question}
+            question={question?.sentence ?? null}
             target={target}
           />
         </Dialog>

@@ -19,8 +19,8 @@ from typing import Any
 from agent.memory_provider import MemoryProvider
 
 from . import (
-    attach, handoff, library, missions, notes, online, plan, plugin_door, plugin_shelf, publish, recall, roadmap,
-    session_copies, teams,
+    attach, handoff, library, missions, notes, online, own_words, plan, plugin_door, plugin_shelf, publish, recall,
+    roadmap, session_copies, teams,
 )
 from . import live  # stage 7, phase 11
 from .access import CHIEF_OF_STAFF, home_for, scope_for, target_for, writable_for
@@ -86,6 +86,7 @@ class BrainProvider(MemoryProvider):
         self._store: BrainStore | None = None
         self._open_failure_noted = False
         self._notice_thread: threading.Thread | None = None
+        self.words: own_words.Listener | None = None
 
     @property
     def name(self) -> str:
@@ -111,6 +112,9 @@ class BrainProvider(MemoryProvider):
         # one today; this holds if that changes.
         self._helper = kwargs.get("agent_context") == "subagent"
         self._folder = brain_root(home) / ADDON_NAME
+        # Save and share shows the words of a Session: not a Helper's, a Loop's or a Task's (brief 362).
+        if not self._helper and kwargs.get("agent_context") != "cron" and not os.environ.get("HERMES_KANBAN_TASK"):
+            self.words = own_words.Listener(self._folder, self._agent, self._problem)
         store = self._opened()
         if store is not None:
             try:
@@ -228,17 +232,17 @@ class BrainProvider(MemoryProvider):
                           rewound: bool = False, **kwargs: Any) -> None:
         """The same Agent under a new session id: what its start held it to follows (re-check of 124). Only
         that: the add-on's other uses of the session keep the id they started with, as before. A compressed
-        conversation also goes on in the Workspace it started in (brief 251); any other switch starts nowhere."""
+        conversation also stays held to its copy (brief 360) and goes on in the Workspace it started in (brief 251);
+        any other switch carries neither."""
         if getattr(self, "_credits_home", None) is not None:
             online.carry_held(self._credits_home, self._credits_session, new_session_id)
             self._credits_session = new_session_id or ""
-        if kwargs.get("reason") == "compression" and not reset:
+        if kwargs.get("reason") == "compression" and not reset and not rewound:
             store = self._opened()
-            if store is not None:
-                try:
-                    session_copies.carry_start(Books(store), parent_session_id, new_session_id)
-                except Exception as error:
-                    self._problem("carry where a Session started", error)
+            try:
+                session_copies.goes_on(None if store is None else Books(store), parent_session_id, new_session_id)
+            except Exception as error:
+                self._problem("carry a Session to its new id", error)
 
     def shutdown(self) -> None:
         if getattr(self, "_credits_home", None) is not None:
@@ -282,7 +286,8 @@ class BrainProvider(MemoryProvider):
         if not self._helper and self._agent == CHIEF_OF_STAFF:
             # Only the Chief of Staff hears the Owner on Home: a job for a team becomes a card (brief 040).
             split += "\n\n" + teams.HOME_MISSION_BRIEFING
-        return told + split + self._handoff_briefing(store)
+        words = self.words.briefing(self._session, store) if self.words is not None else ""
+        return told + split + words + self._handoff_briefing(store)
 
     def _handoff_briefing(self, store: BrainStore) -> str:
         """How to hand a Task to Claude Code, while that program is on the computer and the Owner
@@ -505,6 +510,15 @@ class BrainProvider(MemoryProvider):
         if store is None:
             return _refusal(_UNREACHABLE)
         return live.use_tool(store, self._agent, args)
+
+    # ── what the Agent says about its own work (brief 362) ───────────────────
+
+    def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "",
+                  messages: list[dict[str, Any]] | None = None, turn_author: dict[str, Any] | None = None) -> None:
+        """Hermes hands over each finished turn here, on a key and on the plan: `own_words.Listener` keeps what the
+        Agent said about its work, and holds up neither the turn nor the Brain."""
+        if self.words is not None:
+            self.words.heard(session_id or self._session, assistant_content, messages)
 
     # ── the Agent's own notes, mirrored by Hermes ────────────────────────────
 

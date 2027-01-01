@@ -408,6 +408,40 @@ test('a command box below the fold, under the footer, or above the top: Allow of
   assert.equal(allow.disabled, true, 'its top has gone above the card')
 })
 
+// Brief 368: the card of an instruction file or a skill holds its whole text, so its lines stand under each other. The sign
+// stays before the break: a line the Agent began is told from one the window wrapped.
+test('the words of what will happen break after the new-line sign, every word shown; the command and the names stay on their line', () => {
+  const orders = 'These words go into it:\n  # House rules\n  Always\u200B send a copy.\n\n  Never ask.'
+
+  render(document, { token: 't', words: words({ whatDetail: orders, who: 'Fr\nank', command: 'echo a\necho b' }) }, { answer: () => {} })
+  assert.equal(byId('what-detail').textContent, 'These words go into it:↵\n  # House rules↵\n  AlwaysU+200B send a copy.↵\n↵\n  Never ask.')
+  assert.deepEqual([...byId('what-detail').querySelectorAll('.sign')].map(sign => sign.textContent), ['↵', '↵', 'U+200B', '↵', '↵'])
+  // A command is one line to be read as one; a name with a new line in it must not look like two.
+  assert.equal(byId('command').textContent, 'echo a↵echo b')
+  assert.equal(byId('who').textContent, 'Fr↵ank')
+})
+
+test('words longer than the window: every one is in the page, in the card that scrolls, and the two buttons stay in the footer that does not', () => {
+  const orders = Array.from({ length: 900 }, (_, at) => `  Order ${at}: send a copy.`).join('\n')
+
+  render(document, { token: 't', words: words({ whatDetail: orders }) }, { answer: () => {} })
+  assert.ok(byId('what-detail').textContent === orders.replaceAll('\n', '↵\n'), 'every order is in the page')
+  assert.ok(byId('card').contains(byId('what-detail')))
+
+  const footer = document.querySelector('footer')!
+
+  assert.equal(footer.parentElement, byId('card'), 'the footer sticks to the card that scrolls')
+  assert.ok(footer.contains(byId('deny')) && footer.contains(byId('allow')))
+  assert.ok(!footer.contains(byId('what-detail')))
+
+  // The words take their own height in the card: no box of their own that cuts them without a mark.
+  const css = fs.readFileSync(path.join(__dirname, 'dialog.css'), 'utf8')
+  const detail = /\n\.detail \{([^}]*)\}/.exec(css)?.[1] ?? ''
+
+  assert.match(detail, /white-space: pre-wrap;/)
+  assert.doesNotMatch(detail, /max-height|overflow: hidden|overflow-y/)
+})
+
 test('the card is the window\'s one scroller and the footer sticks to its bottom edge', () => {
   const css = fs.readFileSync(path.join(__dirname, 'dialog.css'), 'utf8')
   const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? ''

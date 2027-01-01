@@ -3,12 +3,7 @@
 import { host, useQuery, useQueryClient, useValue } from '@hermes/plugin-sdk'
 import { useRef } from 'react'
 
-import { libraryApi, type LibraryItem } from './api'
-
-interface Shelf {
-  items: LibraryItem[]
-  added: string[]
-}
+import { libraryApi, type Shelf } from './api'
 
 /** `shelf` is null until the engine has answered once. */
 export function useLibrary(workspaceId: null | number): { shelf: Shelf | null; unreachable: boolean; refresh: () => void } {

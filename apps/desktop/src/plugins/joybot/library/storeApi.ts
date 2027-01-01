@@ -6,7 +6,7 @@
 import { call } from '../brain/api'
 import { type Look, parseLook, plain } from '../plugins/sheetApi'
 
-import { type AddResult, AsksToReplace, type LibraryItem, sentenceOf } from './api'
+import { type AddResult, type LibraryItem, questionOf, sentenceOf, yesTo } from './api'
 
 export const STORE_KINDS = ['plugin', 'starter-kit', 'design-pack', 'guided-session', 'prompt'] as const
 export type StoreKind = (typeof STORE_KINDS)[number]
@@ -366,11 +366,11 @@ export const storeApi = {
   },
   /** The Owner's press "Add to" a Workspace for a Library item he looked at. Throws `AsksToReplace` for a
    *  second design pack until asked with `replace`, like `libraryApi.add`. */
-  async add(staged: string, workspaceId: number, replace = false): Promise<AddResult> {
+  async add(staged: string, workspaceId: number, replace: boolean | string = false): Promise<AddResult> {
     try {
       const wire = await call<{ added?: Raw; trust?: AddResult['trust'] }>('/online/store/add', {
         method: 'POST',
-        body: { staged, workspace_id: workspaceId, ...(replace ? { replace: true } : {}) }
+        body: { staged, workspace_id: workspaceId, ...yesTo(replace) }
       })
 
       const added = isObject(wire?.added) ? wire.added : {}
@@ -387,18 +387,15 @@ export const storeApi = {
           prompts: strings(added.prompts),
           replaced: typeof added.replaced === 'string' ? added.replaced : null,
           kept: strings(added.kept),
+          yours: strings(added.yours),
+          stuck: strings(added.stuck),
+          left: typeof added.left === 'string' ? added.left : null,
           already: added.already === true
         },
         trust: wire?.trust ?? { changed: [], failed: [] }
       }
     } catch (error) {
-      const question = sentenceOf(error, 409)
-
-      if (question) {
-        throw new AsksToReplace(question)
-      }
-
-      throw error
+      throw questionOf(error) ?? error
     }
   }
 }

@@ -182,5 +182,14 @@ describe("the store's doors, as the add-on gives them", () => {
 
     rest.call.mockRejectedValueOnce(new Error('409: {"detail":"This Workspace already has a design pack."}'))
     await expect(storeApi.add(TOKEN, 3)).rejects.toBeInstanceOf(AsksToReplace)
+
+    rest.call.mockRejectedValueOnce(new Error('409: {"detail":"Its skill was changed.","seen":"def"}'))
+    await expect(storeApi.add(TOKEN, 3, true)).rejects.toMatchObject({ seen: 'def' })
+    rest.call.mockResolvedValueOnce({ added: {} })
+    await storeApi.add(TOKEN, 3, 'def')
+    expect(rest.call).toHaveBeenLastCalledWith('/online/store/add', {
+      method: 'POST',
+      body: { staged: TOKEN, workspace_id: 3, replace: true, seen: 'def' }
+    })
   })
 })

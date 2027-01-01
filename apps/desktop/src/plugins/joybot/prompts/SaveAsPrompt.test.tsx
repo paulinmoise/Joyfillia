@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ save: vi.fn(), workspaceOfOpenSession: vi.fn() }))
+const h = vi.hoisted(() => ({ save: vi.fn(), list: vi.fn(), remove: vi.fn(), workspaceOfOpenSession: vi.fn() }))
 
-vi.mock('./api', () => ({ promptsApi: { save: h.save } }))
+vi.mock('./api', () => ({ promptsApi: { save: h.save, list: h.list, remove: h.remove } }))
 vi.mock('./usePrompts', () => ({ workspaceOfOpenSession: h.workspaceOfOpenSession }))
 
 import { SaveAsPrompt } from './SaveAsPrompt'
@@ -94,5 +94,66 @@ describe('"Save as a prompt" over a message of the Owner', () => {
     press()
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't work. Try again."))
+  })
+})
+
+describe('the way from a refused save to deleting a prompt', () => {
+  const FULL = 'This Workspace already has 50 saved prompts, the most it keeps. Delete one to save another.'
+  const held = { id: 4, workspaceId: 3, name: 'Old order', words: 'w', createdAt: '', updatedAt: '' }
+  const show = () => screen.queryByRole('button', { name: 'Show saved prompts' })
+
+  const refused = async (error = `422: {"detail":"${FULL}"}`) => {
+    h.workspaceOfOpenSession.mockResolvedValue({ id: 3, name: 'MenyaAI' })
+    h.save.mockRejectedValueOnce(new Error(error))
+    render(<SaveAsPrompt words="Hello there" />)
+    open()
+    press()
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+  }
+
+  it('is one press: the card of that Workspace, delete one, close it, and save', async () => {
+    h.list.mockResolvedValue([held])
+    h.remove.mockResolvedValue(undefined)
+    h.save.mockResolvedValue({ id: 9 })
+    await refused()
+    fireEvent.click(await screen.findByRole('button', { name: 'Show saved prompts' }))
+
+    expect(screen.getByRole('dialog', { name: 'Saved prompts in MenyaAI' })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Old order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete for good' }))
+    await waitFor(() => expect(h.remove).toHaveBeenCalledWith(4))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(nameField())
+    press()
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved as a prompt'))
+  })
+
+  it('is offered for any refusal of the engine while the Workspace has prompts, whatever their number', async () => {
+    h.list.mockResolvedValue([held])
+    await refused('422: {"detail":"A prompt\'s words is at most 8000 characters."}')
+
+    expect(await screen.findByRole('button', { name: 'Show saved prompts' })).toBeTruthy()
+  })
+
+  it.each([
+    ['the Workspace has none', () => h.list.mockResolvedValue([])],
+    ['they cannot be read', () => h.list.mockRejectedValue(new Error('unreachable'))]
+  ])('is not offered when %s', async (_, given) => {
+    given()
+    await refused()
+
+    await waitFor(() => expect(h.list).toHaveBeenCalledWith(3))
+    expect(show()).toBeNull()
+  })
+
+  it('is not offered when the engine did not refuse but failed', async () => {
+    h.list.mockResolvedValue([held])
+    await refused('unreachable')
+
+    expect(h.list).not.toHaveBeenCalled()
+    expect(show()).toBeNull()
   })
 })

@@ -23,7 +23,8 @@ export const team = {
     unsaved: 'Your folder has changes that are not saved. Starting saves them first, so every worker starts from them.',
     unsavedLine: 'Saved before the workers started',
     noHistory: 'This folder has no history yet.',
-    noHistoryNote: 'Start keeping its history in Save and share, in the Files tool. Then the workers can start.',
+    noHistoryNote:
+      'Starting the workers keeps one from now on, and first saves the files in it, those with keys or passwords too. It does not save what the folder’s own rules leave out, a folder with a history of its own, or Joyfillia’s notes. The history stays on this computer unless you share it.',
     noWorkers: 'Add a worker to start.',
     budget: 'Budget for this Mission',
     reportsTo: (boss: string) => `Each one reports to ${boss} when it is done`,
@@ -33,7 +34,8 @@ export const team = {
     cancel: 'Cancel',
     start: (count: number) => (count === 1 ? 'Start 1 worker' : `Start ${count} workers`),
     starting: 'Starting…',
-    failed: 'The workers did not start. Try again.'
+    failed: 'The workers did not start. Try again.',
+    noAnswer: 'No answer came. The workers may still be starting: look at Missions before you press again.'
   },
   reports: {
     boss: 'Boss',
@@ -85,7 +87,10 @@ export const team = {
     worker: (name: string, job: string) => `${name} · ${job}`,
     summary: 'What it said',
     noSummary: 'It has not said anything yet.',
-    commandsLater: 'Its commands show here in a later version. It works only in its own copy.',
+    noCommandYet: 'No command to show yet.',
+    noCommandYetOnPlan: 'No command to show yet. A worker on your plan shows its commands when it has finished.',
+    ranNoCommand: 'It ran no command.',
+    commandsUnreadable: 'Its commands cannot be read now.',
     count: (count: number) => (count === 1 ? '1 worker in this team.' : `${count} workers in this team.`),
     counts: (merged: number, needsYou: number) =>
       [merged > 0 ? `${merged} merged` : '', needsYou > 0 ? `${needsYou} needs you` : ''].filter(Boolean).join(' · '),
@@ -99,7 +104,33 @@ export const team = {
     throwYes: 'Yes, throw it away',
     throwNo: 'Keep it',
     throwFailed: 'That did not work. Try again.',
-    keptFor: (files: readonly string[]) => `Its copy was kept for files its history leaves out: ${files.join(', ')}`
+    keptBecause: (why: string) => `Its copy is still there, because ${why}.`,
+    keptFor: (files: readonly string[]) => `Its copy was kept for files its history leaves out: ${files.join(', ')}`,
+    keptInUse: 'Its copy is still there, perhaps because something on this computer is using its files. Close what uses them.'
+  },
+  /** "Save, merge and close all" (brief 364): its button, its question, and what it did. */
+  closeAll: {
+    name: 'Save, merge and close all',
+    save: 'Save the folder',
+    line: 'Saved before the team’s work was merged',
+    merge: (count: number) => (count === 1 ? 'Merge 1 worker’s work' : `Merge ${count} workers’ work, one at a time`),
+    nothingToMerge: 'No finished work is left to merge',
+    close: (boss: string) => `Close ${boss}’s Session`,
+    stays: 'It stays readable under closed Sessions.',
+    stops: 'It stops at the first thing that needs you. Nothing is thrown away.',
+    cancel: 'Cancel',
+    notStarted: 'That did not work. Try again.',
+    closedTitle: (job: string) => `${job} is closed`,
+    openTitle: (job: string) => `${job} is not closed yet`,
+    saved: 'The folder was saved',
+    merged: (count: number) => (count === 1 ? '1 worker’s work was merged' : `${count} workers’ work was merged`),
+    closed: (boss: string) => `${boss}’s Session was closed`,
+    again: 'When that is settled, press Save, merge and close all again. It goes on from here.',
+    allIn: 'Everything is saved and merged.',
+    stillOpen: (boss: string) => `Everything is saved and merged. ${boss}’s Session is still open.`,
+    closeIt: 'Close the Session',
+    broke: 'Something went wrong, so this stopped. What was saved and merged stays.',
+    ok: 'OK'
   },
   missionPage: (boss: string) => `This is a team. Its work is brought back with Merge what is done, in ${boss}’s Session.`,
   clash: {

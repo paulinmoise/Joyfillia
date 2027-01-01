@@ -108,8 +108,8 @@ test('a combining mark that stands on nothing is shown as its code; on a letter 
   assert.equal(shown('caf\u00e9 cafe\u0301 e\u0301\u0302'), 'caf\u00e9 cafe\u0301 e\u0301\u0302')
 })
 
-/** The digest of shown.py's rules, `_unseen` to the end of `visible()`, as the window follows them (5 December 2026). */
-const VISIBLE_PIN = '8d6077d4aa1285721b031f9380cc01f1ef30be9edc3b074ace8ee2830c190ef5'
+/** The digest of shown.py's rules, `_unseen` to the end of `visible()`, as the window follows them (1 January 2027). */
+const VISIBLE_PIN = '16dc10b4f2d2d5c693b8b1535dbda262be3e972f0b3f158fee5966002ca51672'
 
 test('shown.py\'s visible() and its helpers are the ones the window follows: a change fails here until the window is checked', () => {
   // The list test above reads the add-on's lists, so a sign added to a list is caught. A new rule inside visible() or
@@ -123,4 +123,8 @@ test('shown.py\'s visible() and its helpers are the ones the window follows: a c
   // Followed means "boxes at least as much". One rule is stricter here on purpose: shown.py lets a joiner or a selector
   // inside an emoji through (_part_of_an_emoji); the window boxes it anywhere.
   assert.equal(shown('\u{1F468}\u200D\u{1F469} \u2764\uFE0F'), '\u{1F468}[U+200D]\u{1F469} \u2764[U+FE0F]')
+  // So is the second (brief 320): with `lines`, how a note draws a Memory, shown.py lets a joiner or a direction mark
+  // through in its place in ordinary writing, and the three flags made of tags. A card never does: the window boxes each.
+  assert.equal(shown('\u0645\u06CC\u200C\u062E \u05D0\u200E1'), '\u0645\u06CC[U+200C]\u062E \u05D0[U+200E]1')
+  assert.ok(shown('\u{1F3F4}\u{E0067}\u{E0062}').endsWith('[U+E0067][U+E0062]'))
 })

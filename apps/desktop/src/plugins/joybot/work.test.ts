@@ -36,7 +36,50 @@ describe('agentCommands', () => {
   it('shows a command that was not let through as failed, with why', () => {
     const [refused] = agentCommands([reply(call('terminal', { command: 'rm -rf /' }, { error: 'BLOCKED: Action denied by user.' }))])
 
-    expect([refused.failed, refused.output]).toEqual([true, 'BLOCKED: Action denied by user.'])
+    expect([refused.failed, refused.output]).toEqual([true, 'Not allowed, so it was not run.'])
+  })
+
+  // The shapes the engine gives a call it did not run (tools/approval.py, tools/terminal_tool.py).
+  it.each([
+    ['an Approval answered “Don’t allow” before the call', { error: 'BLOCKED: Action denied by user. The user has NOT consented to this action.' }],
+    [
+      'a command the person denied at the terminal',
+      { output: '', exit_code: -1, error: 'BLOCKED: Command denied by user. Do NOT retry this command.', status: 'blocked', user_summary: 'denied' }
+    ],
+    [
+      'time running out at the terminal',
+      { output: '', exit_code: -1, error: 'BLOCKED: Command timed out without user response. Silence is not consent.', status: 'blocked' }
+    ],
+    ['time running out before the call', { error: 'BLOCKED: Action timed out without user response. Silence is not consent.' }],
+    ['a command on the list that never runs', { output: '', exit_code: -1, error: 'BLOCKED (hardline): recursive delete of /.', status: 'blocked' }],
+    ['the engine’s own judge refusing', { output: '', exit_code: -1, error: 'BLOCKED by smart approval: recursive delete.', status: 'blocked' }],
+    // The engine writes a note after the answer (a repeated failure, a folder's own instructions): the whole is then text.
+    [
+      'a refusal with a note after it',
+      '{"output": "", "exit_code": -1, "error": "BLOCKED: Command denied by user.", "status": "blocked"}\n\n[Tool loop warning: repeated_exact_failure_warning; count=2; …]'
+    ]
+  ])('says in our words that it was not run: %s', (_, result) => {
+    const [refused] = agentCommands([reply(call('terminal', { command: 'rm -rf build' }, result))])
+
+    expect([refused.refused, refused.failed, refused.output]).toEqual([true, true, 'Not allowed, so it was not run.'])
+  })
+
+  it.each([0, 1])('shows a command that itself prints “BLOCKED” as it printed it, ending with %i', exitCode => {
+    const printed = 'BLOCKED: 3 requests from 10.0.0.7'
+    const [ran] = agentCommands([reply(call('terminal', { command: 'tail firewall.log' }, { output: printed, exit_code: exitCode, error: null }))])
+
+    expect([ran.refused, ran.failed, ran.output]).toEqual([false, exitCode !== 0, printed])
+  })
+
+  it.each([
+    ['the add-on’s own refusal', { error: 'JoyBot: the Owner has set you to read only.' }, 'JoyBot: the Owner has set you to read only.'],
+    ['an error of the terminal itself', { output: '', exit_code: -1, error: 'Failed to execute command: no such folder', status: 'error' }, 'Failed to execute command: no such folder'],
+    // A run that handed back a result is never called refused, whatever its error says.
+    ['an error after a run', { output: '', exit_code: 2, error: 'BLOCKED: the port is taken' }, 'BLOCKED: the port is taken']
+  ])('keeps the words of %s', (_, result, words) => {
+    const [found] = agentCommands([reply(call('terminal', { command: 'npm start' }, result))])
+
+    expect([found.refused, found.failed, found.output]).toEqual([false, true, words])
   })
 
   it('keeps only the last ones, and reads nothing from what is not a conversation', () => {
@@ -61,6 +104,19 @@ describe('changedFiles', () => {
     ]
 
     expect(changedFiles(messages)).toEqual(['D:\\cakes\\a.txt', 'D:\\cakes\\b.txt', 'D:\\cakes\\c.txt'])
+  })
+
+  it('reads past a note the engine writes after an answer', () => {
+    const noted = (answer: unknown) => `${JSON.stringify(answer)}\n\n[A note.]`
+
+    const messages = [
+      reply(
+        call('write_file', { path: 'a.txt' }, noted({ files_modified: ['D:\\cakes\\a.txt'] })),
+        call('write_file', { path: 'no.txt' }, noted({ error: 'BLOCKED: Action denied by user.', resolved_path: 'D:\\cakes\\no.txt' }))
+      )
+    ]
+
+    expect(changedFiles(messages)).toEqual(['D:\\cakes\\a.txt'])
   })
 })
 

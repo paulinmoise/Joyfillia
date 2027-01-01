@@ -7,6 +7,7 @@ Task started, a run that died), it calls the function the dispatcher calls.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -761,3 +762,61 @@ def test_a_task_its_agent_put_off_reads_as_failed_never_as_waiting(kb, conn):
 
     assert (parked.status, parked.failed_reason) == ("failed", "parked")
     assert kb.recompute_ready(conn) == 0
+
+
+# ── the conversations a Task was worked on in (brief 363) ────────────────────
+
+
+def admitted(kb, conn, running, session_id, *, store="/data/profiles/frank/state.db", **changed):
+    """What Hermes notes when it gives one try at a Task its own conversation (`session_kanban.run_task`)."""
+    asked = [changed.get("board", "joyfillia"), changed.get("task", running.id), changed.get("run", running.current_run_id)]
+    kb._append_event(
+        conn, running.id, "owner_admitted",
+        {"db": store, "session_id": session_id, "request_id": "kanban:" + json.dumps(asked, separators=(",", ":")), "pid": 1},
+        run_id=running.current_run_id,
+    )
+
+
+def test_a_task_names_the_conversation_of_each_try_oldest_first_and_whether_it_ended(kb, conn):
+    ids = made()
+    assert board.conversations(ids[0]) == []                       # not started: none yet
+
+    first, _ = start(kb, conn, ids[0])
+    admitted(kb, conn, first, "try-1")
+    assert board.conversations(ids[0]) == [board.Conversation("try-1", "/data/profiles/frank/state.db", ended=False)]
+
+    from hermes_cli import kanban_db_dispatch
+
+    kanban_db_dispatch._record_task_failure(conn, ids[0], "the run died", outcome="crashed", release_claim=True, end_run=True)
+    second, _ = start(kb, conn, ids[0])
+    admitted(kb, conn, second, "try-2")
+
+    assert [(one.session_id, one.ended) for one in board.conversations(ids[0])] == [("try-1", True), ("try-2", False)]
+    assert board.conversations(ids[1]) == []                       # another Task's are never among them
+
+
+@pytest.mark.parametrize("wrong", [{"task": "t_other"}, {"run": 999}, {"board": "default"}])
+def test_a_conversation_noted_for_another_task_try_or_board_is_left_out(kb, conn, wrong):
+    ids = made()
+    running, _ = start(kb, conn, ids[0])
+    admitted(kb, conn, running, "somebody-elses", **wrong)
+
+    assert board.conversations(ids[0]) == []
+
+
+def test_a_note_that_is_not_as_hermes_writes_it_is_left_out(kb, conn):
+    ids = made()
+    running, _ = start(kb, conn, ids[0])
+    for payload in (None, {"session_id": 7}, {"session_id": "x", "db": "y", "request_id": "kanban:not json"}):
+        kb._append_event(conn, ids[0], "owner_admitted", payload, run_id=running.current_run_id)
+
+    assert board.conversations(ids[0]) == []
+
+
+def test_conversations_are_not_known_when_the_board_cannot_be_reached(monkeypatch):
+    def gone():
+        raise ImportError("no board")
+
+    monkeypatch.setattr(board, "_hermes", gone)
+
+    assert board.conversations("t_1") is None

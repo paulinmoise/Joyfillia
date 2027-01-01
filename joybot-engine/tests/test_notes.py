@@ -530,7 +530,7 @@ def test_the_notes_folder_is_kept_out_when_a_folder_first_gets_a_history(store, 
     remember(store, menya, "The hall key is with Teta.")
     notes.refresh(store, menya.id)
 
-    history.ensure_history(str(folder), kept_out=notes.kept_out(str(folder)))
+    history.ensure_history(str(folder))
 
     assert git(folder, "ls-files").split() == ["index.html"]
     assert git(folder, "status", "--porcelain", "--untracked-files=all") == ""
@@ -923,3 +923,29 @@ def test_the_owners_door_refuses_such_a_page_in_words(client, menya, folder):
     )
 
     assert answer.status_code == 422
+
+
+# ── review 358, finding 9 (e): an old Memory's first line is drawn with its unseen signs named ──
+
+
+def test_an_old_memorys_first_line_shows_its_unseen_signs_on_the_front_page_and_at_the_door(client, store, menya, folder):
+    cake = remember(store, menya, "Birthday cake 25,000 RWF", page="Prices")
+    persian = remember(store, menya, "نان می\u200cخواهم", page="Orders")  # a sign ordinary writing needs stays as it is
+    old = "Birthday cake \u202eFWR 000,52"  # as a store from before brief 320 may hold it
+    store.write(lambda db: db.execute("UPDATE memories SET text = ? WHERE id = ?", (old, cake.id)))
+
+    notes.refresh(store, menya.id)
+    listed = client.get("/notes", params={"workspace_id": menya.id}).json()["pages"]
+
+    drawn = "Birthday cake [U+202E]FWR 000,52"
+    assert f"- [[Prices]] · {drawn}\n" in read(folder, "Front page.md") and "\u202e" not in read(folder, "Front page.md")
+    first = {page["name"]: page["first"] for page in listed}
+    assert (first["Prices"], first["Orders"], first["Mission"]) == (drawn, persian.text, "")
+
+
+def test_a_long_first_line_is_still_cut_to_80_characters(store, menya, folder):
+    remember(store, menya, "oven " * 40, page="Prices")
+
+    notes.refresh(store, menya.id)
+
+    assert f"- [[Prices]] · {('oven ' * 16).rstrip()}…\n" in read(folder, "Front page.md")

@@ -12,9 +12,9 @@ const BAKERY: Workspace = {
   folder: 'C:\\Bakery'
 }
 
-vi.mock('../hermes', () => ({ startSession: vi.fn() }))
+vi.mock('../hermes', () => ({ startSession: vi.fn(), useAgents: () => ({ agents: [] }) }))
 vi.mock('../library/useLibrary', () => ({
-  useLibrary: () => ({ shelf: { items: [], added: [] }, unreachable: false, refresh: vi.fn() })
+  useLibrary: () => ({ shelf: { items: [], added: [], states: {} }, unreachable: false, refresh: vi.fn() })
 }))
 vi.mock('../shell/place', () => ({ usePlace: () => 1 }))
 vi.mock('../shell/workspaces', () => ({ useAllWorkspaces: () => [BAKERY] }))

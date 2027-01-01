@@ -99,6 +99,7 @@ READ = [
     "bash --norc -c '{c}'", "zsh -c '{c}'", "wsl {c}", "wsl -e {c}", "wsl --exec {c}", "wsl -- {c}", "wsl -d x -u y {c}",
     "wsl --shell-type login {c}", "wsl bash -c '{c}'", "wsl.exe sh -c '{c}'",
     'start "" {c}', "start {c}", 'cmd //c start //b //wait {c}', 'cmd //c "start /b /wait {c}"', 'cmd //c call {c}',
+    'start "" cmd //c "{c}"', 'start /b powershell -c "{c}"', 'start //b cmd //c "{c}"',  # brief 356: `start` runs them
     "conhost --headless {c}", 'runas /user:admin "{c}"', 'forfiles /m x /c "{c}"', 'forfiles //m x //c "{c}"',
     'schtasks /create /tn x /tr "{c}" /sc once /st 00:00', 'wmic process call create "{c}"',
     'Start-Process cmd -ArgumentList "/c {c}"', 'Invoke-Expression "{c}"', 'iex "{c}"',
@@ -657,3 +658,61 @@ def test_339_long_lines_bash_reads_hold_no_memory_after_their_call():
     finally:
         tracemalloc.stop()
     assert held < 2 * 1024 * 1024, held
+
+
+# ── brief 356: cmd's own `start`, with one place and no switch, only opens it ─────────────────────────────────────
+
+
+def _356_folder(tmp_path: Path, line: str) -> str:
+    """A project with the files the shapes below name; `start/gen` needs a folder `start`, so no file of that name."""
+    for name in ("site/index.html", "made.sh", "run.cmd", "setup", "setup.cmd", "a.txt", "gradlew", "sub/made.sh", "sub/run.cmd",
+                 "start.exe", "start.ps1", "tools/start", "start/gen" if "start/gen" in line else "start"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("echo ok\n", encoding="utf-8")
+    return str(tmp_path)
+
+
+@pytest.mark.parametrize("line", ["start site/index.html", "@start site/index.html", "START site/index.html"])
+def test_356_start_writes_nothing_before_the_file_it_opens(tmp_path, line):
+    """[177] of review 199's lines: `start` was taken for a program that may write anything before the file it hands
+    on runs, and the card said "the same command changes index.html before it runs it". A write on the line before
+    it or after it still asks: `start` returns at once (send-back 1, review 366)."""
+    here = _356_folder(tmp_path, line)
+
+    assert handed.reading(line, here) == ("", ""), line
+    for written in (f"echo x > site/index.html; {line}", f"{line}; echo x > site/index.html",
+                    f"{line}\ncp a.txt site/index.html"):
+        assert handed.reading(written, here)[0] == handed.CHANGED.format(name="index.html"), written
+
+
+@pytest.mark.parametrize("line", [
+    # any other form of `start` is judged as any program, as on `main` (send-back 1, review 366)
+    'start "" site/index.html', "start /b site/index.html", "start /wait site/index.html",
+    # 1. a folder switch: the file read is not the file run
+    "start /d sub bash made.sh", "start /b /d sub bash made.sh", "start //d sub bash made.sh",
+    "start /dsub bash made.sh", "start /d .. bash made.sh", 'cmd //c "start /d sub bash made.sh"',
+    "powershell -c 'start bash made.sh -WorkingDirectory sub'", "powershell -c 'start bash made.sh -Work sub'",
+    "powershell -c 'start bash made.sh -wo sub'",
+    # 2. a project's own `start`, which may write what runs next
+    "./start; bash made.sh", "./start.exe; bash made.sh", "start.exe; bash made.sh", "start.ps1; bash made.sh",
+    "tools/start; bash made.sh", "start/gen; bash made.sh", "bash -c './start; bash made.sh'",
+    "./start && ./gradlew build", "PATH=.:$PATH; start x; bash made.sh",
+    # 3. `start` returns at once: a write after it may reach the file first
+    "start /b bash made.sh; echo 'rm -rf x' > made.sh", "start bash made.sh && cp a.txt made.sh",
+    "start run.cmd\ncp a.txt run.cmd", "start ./made.sh; cp a.txt made.sh", 'cmd //c "start run.cmd & copy a.txt run.cmd"',
+    "cmd //c run.cmd; start run.cmd; cp a.txt run.cmd", "bash -c 'start run.cmd'; cp a.txt run.cmd",
+    "Start-Process run.cmd; cp a.txt run.cmd", "saps run.cmd; cp a.txt run.cmd",
+    # 4. cmd finds `setup.cmd` for `./setup`: a place whose ending does not say what it is may be another file
+    "start ./setup",
+])
+def test_356_a_start_that_is_not_the_plain_one_or_is_followed_by_a_write_asks(tmp_path, line):
+    assert handed.reading(line, _356_folder(tmp_path, line))[0], line
+
+
+@pytest.mark.parametrize("line", ["bash made.sh && start .", "bash made.sh && start notepad", "npm run build && start .",
+                                  "bash made.sh; Start-Process notepad"])
+def test_356_a_start_holds_nothing_against_what_was_done_before_it(tmp_path, line):
+    """Review 366, second look: the script is over when `start` is reached, so nothing changes it before it runs."""
+    here = _356_folder(tmp_path, line)
+    (tmp_path / "package.json").write_text('{"scripts": {"build": "echo ok", "test": "echo ok"}}', encoding="utf-8")
+    assert handed.reading(line, here) == ("", ""), line

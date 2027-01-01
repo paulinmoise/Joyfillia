@@ -2,14 +2,14 @@
 // client, like the count beside "Roadmap": a new Session's page is drawn where none may exist. A call
 // that fails reads as "no prompts", never as an error on a page that did not ask for them.
 import { host } from '@hermes/plugin-sdk'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 import { brainApi, type Workspace } from '../brain/api'
 import { startOfToday } from '../brain/model'
 import { type ConversationRow, workspaceOfFolder } from '../sessions'
 import type { Place } from '../shell/place'
 
-import { type Prompt, promptsApi } from './api'
+import { onPromptsChanged, type Prompt, promptsApi, promptsChanges } from './api'
 
 const NONE: Prompt[] = []
 
@@ -20,8 +20,9 @@ async function workspacesNow(): Promise<Workspace[]> {
   return summary.reachable ? summary.workspaces : []
 }
 
-/** What `ask` answered for `key`, undefined until it has. A new key forgets the old answer; a failed call leaves none. */
-function useAnswer<T>(key: string, ask: (() => Promise<T>) | null): T | undefined {
+/** What `ask` answered for `key`, undefined until it has. A new key forgets the old answer; a failed call leaves none.
+ *  A new `again` asks once more, and the old answer stands until the new one is in. */
+function useAnswer<T>(key: string, ask: (() => Promise<T>) | null, again = 0): T | undefined {
   const [answer, setAnswer] = useState<null | { key: string; value: T }>(null)
 
   useEffect(() => {
@@ -40,7 +41,7 @@ function useAnswer<T>(key: string, ask: (() => Promise<T>) | null): T | undefine
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` names everything `ask` reads
-  }, [key])
+  }, [key, again])
 
   return answer?.key === key ? answer.value : undefined
 }
@@ -60,7 +61,9 @@ export function useWorkspaceOfPlace(place: Place): undefined | Workspace {
 
 /** That Workspace's prompts, the newest first. None until the engine has answered, and none with no Workspace. */
 export function useWorkspacePrompts(workspaceId: null | number | undefined): Prompt[] {
-  return useAnswer(`prompts:${workspaceId ?? ''}`, workspaceId ? () => promptsApi.list(workspaceId) : null) ?? NONE
+  const changes = useSyncExternalStore(onPromptsChanged, promptsChanges, promptsChanges)
+
+  return useAnswer(`prompts:${workspaceId ?? ''}`, workspaceId ? () => promptsApi.list(workspaceId) : null, changes) ?? NONE
 }
 
 /** The Workspace the conversation on screen works in, by its folder; failing that, the one the list shows. */

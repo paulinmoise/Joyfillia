@@ -1,0 +1,73 @@
+# The check list of every guard brief (brief 356; ledger, 1 January 2027). Run each file alone, one at a time, from the
+# root with the tools active:  & $env:__HERMES_TEST_PYTHON -m pytest joybot-engine/tests/<file> -q -p no:cacheprovider
+# `test_guard_files.py` keeps this list true: every test file that judges a line through the guard, found by what it
+# imports, is here. Add a file it names; never remove one it finds.
+#
+# Rerun alone before judging: these fail now and then under load and pass alone (known issues).
+#   test_guard_hooks.py::test_350_reads_through_a_start_that_cannot_be_told_keep_their_verdicts_and_none_is_refused
+#   test_guard_actions.py::test_129_any_word_past_the_holds_limit_and_under_the_vaults_asks[substitution]
+#   test_own_places.py::test_ordinary_work_after_a_move_that_cannot_be_placed_goes
+#   test_history_watch.py::test_a_call_whose_look_cannot_finish_in_time_is_held_and_a_card_says_so
+#   test_sent_files.py::test_no_form_on_any_road_sends_a_refused_file_and_the_rest_arrives
+
+# Files that judge a line through the guard
+test_actions.py
+test_apps.py
+test_apps_guard.py
+test_bash_reads.py
+test_chief_of_staff_in_a_workspace.py
+test_cloud_pack.py
+test_folder.py
+test_folder_history.py
+test_folder_notes.py
+test_guard.py
+test_guard_actions.py
+test_guard_fails_closed.py
+test_guard_from_outside.py
+test_guard_hooks.py
+test_guard_moves.py
+test_guard_notes.py
+test_guard_ordinary_work.py
+test_guard_rule_order.py
+test_handed.py
+test_handed_ordinary.py
+test_handed_ordinary_review199.py
+test_handed_review199.py
+test_handed_review199_round2.py
+test_handoff.py
+test_history_watch.py
+test_home_mission.py
+test_instructions.py
+test_licence.py
+test_live.py
+test_loops.py
+test_low.py
+test_mail_server.py
+test_mission_budget_api.py
+test_online_credits.py
+test_online_notices.py
+test_outside.py
+test_outside_ways_around.py
+test_own_places.py
+test_phone.py
+test_plan_board_task.py
+test_publish.py
+test_review202_lines.py
+test_review_plan3.py
+test_sent_files.py
+test_session_hold.py
+test_skill_use.py
+test_task_work.py
+test_team_api.py
+test_team_hold.py
+test_team_report_doors.py
+test_tool_lines.py
+test_vault.py
+test_vault_mail.py
+test_witness.py
+test_worker_wall.py
+test_written.py
+
+# Named extras: they judge no line, and a guard change can still break them
+test_import_cycles.py
+test_system.py

@@ -2,6 +2,7 @@ import { type FormEvent, Fragment, useEffect, useState } from 'react'
 
 import { CHIEF_OF_STAFF_ID, type JoyAgent } from '../agents'
 import { brainApi, type Workspace } from '../brain/api'
+import { useDraftTitle } from '../chat/GuidedSession'
 import { askForTerminal } from '../chat/thread'
 import { useDraftSession } from '../draft'
 import { AgentFace } from '../face'
@@ -111,6 +112,7 @@ export function Sessions({
   useEffect(() => setOwnOrder(null), [workspace.id, storedOrder])
   // A Session that was just started is on the list before it has a first message.
   const starting = path === NEW_CONVERSATION && draft && inFolder(draft.folder, workspace.folder) ? draft : null
+  const startingTitle = useDraftTitle(starting)
   const members = staff.filter(agent => workspace.memberIds.includes(agent.id))
   // A Workspace nobody was added to yet can still be worked in: any Agent may start.
   const candidates = members.length > 0 ? members : staff
@@ -295,7 +297,7 @@ export function Sessions({
             <li>
               <span aria-current="true" className="flex h-10 items-center gap-2.5 rounded-row bg-white/70 px-2 shadow-sm">
                 <AgentFace id={starting.agentId} size={26} />
-                <span className="min-w-0 flex-1 truncate text-body-lg font-bold">{text.fresh}</span>
+                <span className="min-w-0 flex-1 truncate text-body-lg font-bold">{startingTitle}</span>
                 <span className="shrink-0 text-small text-ink-quiet">{text.state.fresh}</span>
               </span>
             </li>

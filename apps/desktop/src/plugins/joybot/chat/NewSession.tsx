@@ -4,6 +4,7 @@ import { faceOf } from '../agents'
 import type { DraftSession } from '../draft'
 import { t } from '../i18n'
 import { useLook } from '../looks'
+import { ManagePromptsLine } from '../prompts/ManagePrompts'
 import { CHIP, PromptStarts } from '../prompts/PromptStarts'
 import { Mascot } from '../ui/mascots/Mascot'
 
@@ -58,6 +59,7 @@ export function NewSession({ draft }: { draft: DraftSession }) {
         ))}
         <PromptStarts folder={draft.folder} onStart={start} />
       </div>
+      <ManagePromptsLine folder={draft.folder} />
     </div>
   )
 }

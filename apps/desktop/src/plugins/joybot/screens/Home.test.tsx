@@ -25,6 +25,8 @@ const register = vi.hoisted(() => ({
 
 const names = vi.hoisted(() => ({ useCompany: vi.fn((): null | { name: string; owner: string; ownerEmail: string } => null) }))
 const place = vi.hoisted(() => ({ setPlace: vi.fn(), showPlace: vi.fn() }))
+/** Brief 372: what waits in the Brain (brain/useWaiting.ts). */
+const inBrain = vi.hoisted(() => ({ useBrainWaiting: vi.fn() }))
 
 vi.mock('../hermes', () => hermes)
 vi.mock('../books/useBooks', () => books)
@@ -35,6 +37,7 @@ vi.mock('../books/api', async importOriginal => {
 })
 vi.mock('../missions/useMissions', () => missionsHook)
 vi.mock('../brain/useBrain', () => register)
+vi.mock('../brain/useWaiting', () => inBrain)
 vi.mock('../staff/useCompany', () => names)
 vi.mock('../shell/place', () => place)
 vi.mock('./NewWorkspaceDialog', () => ({
@@ -159,6 +162,7 @@ beforeEach(() => {
   listed([])
   register.useWorkspaces.mockReturnValue([])
   names.useCompany.mockReturnValue(null)
+  inBrain.useBrainWaiting.mockReturnValue({ count: 0 })
 })
 
 afterEach(() => {
@@ -600,7 +604,7 @@ describe('Home, a team in Needs you', () => {
     const said = within(card).getAllByText(/Frank has stopped/)
 
     expect(said).toHaveLength(1)
-    expect(said[0].textContent).toBe('Stella: Frank has stopped on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or try it once more.')
+    expect(said[0].textContent).toBe('Stella: Frank has stopped on “The pricing page” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one for this job.')
     expect(within(card).queryByText('Mission 5 cannot go on: a Task failed')).toBeNull()
     expect(card.querySelector('[data-testid="waiting-face"]')?.getAttribute('data-face')).toBe('stella')
     expect(screen.getByText('One thing needs you. Everything else is moving.')).toBeTruthy()
@@ -619,8 +623,8 @@ describe('Home, a team in Needs you', () => {
     render(<Home />)
 
     const card = needsCard()
-    expect(within(card).getByText('Stella: Frank got stuck on “The pricing page” and will not try again on its own. I can try it another way: give the job to another worker, or cut it smaller.')).toBeTruthy()
-    expect(within(card).getByText('Stella: teta could not start on “The questions page” and will not try again on its own. Only you can fix this: teta’s key or plan sign-in does not work. Look at it on the AI accounts page.')).toBeTruthy()
+    expect(within(card).getByText('Stella: Frank got stuck on “The pricing page” and will not try again on its own. Open the Mission and stop it when you are ready, then start a new one with the job cut smaller.')).toBeTruthy()
+    expect(within(card).getByText('Stella: teta could not start on “The questions page” and will not try again on its own. Only you can fix this: teta’s key or plan sign-in does not work. Look at it on the AI accounts page. Then stop the Mission and start a new one.')).toBeTruthy()
     expect(within(card).getAllByRole('button', { name: 'Open the Mission' })).toHaveLength(2)
   })
 
@@ -629,5 +633,53 @@ describe('Home, a team in Needs you', () => {
     render(<Home />)
 
     expect(within(needsCard()).queryByText(/Mission 5/)).toBeNull()
+  })
+})
+
+describe('the Brain’s questions on Home (brief 372)', () => {
+  const asks = (count: number) => inBrain.useBrainWaiting.mockReturnValue({ count })
+  const card = () => screen.getByRole('heading', { name: 'Needs you' }).closest('section') as HTMLElement
+
+  it('says in one line how many wait, counted as one thing that needs the Owner', () => {
+    asks(3)
+    render(<Home />)
+
+    expect(within(card()).getByText('The Brain has 3 questions for you.')).toBeTruthy()
+    // Teta, and the Brain's line.
+    expect(within(card().querySelector('div') as HTMLElement).getByText('2')).toBeTruthy()
+    expect(screen.getByText('Two things need you. Everything else is moving.')).toBeTruthy()
+  })
+
+  it('says a single question as one', () => {
+    asks(1)
+    render(<Home />)
+
+    expect(within(card()).getByText('The Brain has a question for you.')).toBeTruthy()
+  })
+
+  it('opens the Brain on the whole Company’s list with one press', () => {
+    asks(2)
+    render(<Home />)
+
+    fireEvent.click(within(card()).getByRole('button', { name: 'Open the Brain' }))
+
+    expect(place.setPlace).toHaveBeenCalledWith('home')
+    expect(hermes.goTo).toHaveBeenCalledWith('/brain')
+  })
+
+  it('has no line when nothing waits', () => {
+    render(<Home />)
+
+    expect(screen.queryByRole('button', { name: 'Open the Brain' })).toBeNull()
+  })
+
+  it('asks for the changed notes of the Workspaces with a folder, and about the night seldom', () => {
+    register.useWorkspaces.mockReturnValue([
+      { id: 2, name: 'Cakes', memberIds: [], readerIds: [], memoryCount: 0, folder: 'C:\\Work' },
+      { id: 3, name: 'Bare', memberIds: [], readerIds: [], memoryCount: 0 }
+    ] as never)
+    render(<Home />)
+
+    expect(inBrain.useBrainWaiting).toHaveBeenLastCalledWith([2], { nightSeldom: true })
   })
 })

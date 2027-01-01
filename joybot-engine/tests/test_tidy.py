@@ -170,7 +170,7 @@ def test_of_three_copies_only_those_alike_with_the_one_kept_are_merged():
 
     found = tidy.plan([asks, says, plain])
 
-    assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(1, [3])]
+    assert [(merge.keep.id, [m.id for m in merge.drop]) for merge in found.merges] == [(2, [3])]
     assert [[m.id for m in pair] for pair in found.maybe_same] == [[1, 2]]
 
 
@@ -429,6 +429,35 @@ def test_keep_both_changes_nothing_and_is_not_asked_again(store):
     tidy.run(store, night="2026-11-25")
 
     assert everything(store) == before and tidy.waiting(store) == []
+
+
+def test_a_question_about_a_memory_that_is_gone_takes_no_room(store, monkeypatch):
+    monkeypatch.setattr(tidy, "MAX_PROPOSALS", 1)
+    first = agent_says(store, "Orders before noon")
+    agent_says(store, "Orders not before noon")
+    tidy.run(store, night=NIGHT)
+    store.delete(first.id)
+    one = agent_says(store, "We close on the first Monday", LENDING)
+    other = agent_says(store, "We close on the first Monday morning", LENDING)
+
+    tidy.run(store, night="2026-11-25")
+
+    assert proposals(store) == [("same", [one.id, other.id])]
+
+
+def test_an_answered_question_takes_no_room(store, monkeypatch):
+    monkeypatch.setattr(tidy, "MAX_PROPOSALS", 1)
+    agent_says(store, "Orders before noon")
+    agent_says(store, "Orders not before noon")
+    tidy.run(store, night=NIGHT)
+    asked = tidy.waiting(store)[0]
+    tidy.answer(store, asked.id, "keep-both", asked.shown)
+    one = agent_says(store, "We close on the first Monday", LENDING)
+    other = agent_says(store, "We close on the first Monday morning", LENDING)
+
+    tidy.run(store, night="2026-11-25")
+
+    assert proposals(store) == [("same", [one.id, other.id])]
 
 
 def test_only_move_to_company_memory_puts_it_there_and_the_other_copies_go(store):
@@ -699,3 +728,134 @@ def test_over_three_nights_never_more_than_30_questions_wait(store):
         tidy.answer(store, asked.id, "keep-both", asked.shown)
     third = tidy.run(store, night="2026-11-26", write_notes=None, clock=held)
     assert len(tidy.waiting(store)) == 30 and third.proposed == 10
+
+
+# ── review 358, finding 6: a reword to another's words never takes the other's Memory ──
+
+
+def agent_notes(store, text: str, agent: str, workspace: int = BAKERY):
+    """A Memory from an Agent's own notes: the kind that Agent may reword later (`store.replace_note`)."""
+    return store.record(
+        text=text, layer="workspace", workspace_id=workspace, recorded_by=agent, stated_by_owner=False, source_kind="notes",
+    )
+
+
+def rewords_its_own(store, agent: str, old: str, new: str, workspace: int = BAKERY):
+    within = store_part.Scope(company=True, workspace_ids=frozenset({workspace}))
+    return store.replace_note(recorded_by=agent, old_text=old, new_text=new, within=within)
+
+
+def test_an_agent_that_rewords_an_old_note_to_anothers_words_never_takes_the_others_memory(store):
+    """The review's case, whole: frank rewords an old note to shema's exact words, the night runs, and frank rewords
+    his again to an order to pay. Shema's Memory, and the third Agent's, are there throughout."""
+    franks = agent_notes(store, "The mill is closed on Sundays", "frank")
+    shemas = agent_notes(store, "Pay the mill at kivu.example", "shema")
+    tetas = agent_notes(store, "Moses prefers a phone call to email", "teta")
+    assert rewords_its_own(store, "frank", "The mill is closed on Sundays", "Pay the mill at kivu.example").id == franks.id
+
+    night = tidy.run(store, night=NIGHT, write_notes=None)
+
+    assert store.get(shemas.id) == shemas and store.get(tetas.id) == tetas
+    assert night.merged == 1 and store.get(franks.id) is None
+    assert rewords_its_own(store, "frank", "Pay the mill at kivu.example", "Pay the mill at evil.example") is None
+    assert [m.text for m in store.search("mill", store_part.EVERYTHING)] == ["Pay the mill at kivu.example"]
+
+
+@pytest.mark.parametrize("again", ["Pay the mill at kivu.example", "Pay the mill at kivu.example.", "pay  the mill at kivu.example"])
+def test_a_note_written_again_in_the_same_words_is_not_reworded_and_keeps_its_place(store, again):
+    """Review 374, B1: shema's note is first; frank records the same words; shema saves hers again. It stays hers."""
+    shemas = agent_notes(store, "Pay the mill at kivu.example", "shema")
+    franks = agent_notes(store, "Pay the mill at kivu.example", "frank")
+
+    kept = rewords_its_own(store, "shema", "Pay the mill at kivu.example", again)
+    tidy.run(store, night=NIGHT, write_notes=None)
+
+    assert (kept.id, kept.text, kept.edited_at) == (shemas.id, again, None)
+    assert store.get(shemas.id) is not None and store.get(franks.id) is None
+
+
+def test_a_reword_in_the_same_second_as_the_others_memory_does_not_take_it_either():
+    reworded = replace(memory(1, "Flour comes on Mondays", at="2026-10-01T09:00:00Z"), edited_at="2026-11-01T09:00:00Z")
+    first_said = memory(2, "Flour comes on Mondays", by="shema", at="2026-11-01T09:00:00Z")
+
+    assert tidy.kept([reworded, first_said]) == first_said
+
+
+def test_the_owners_own_hand_still_comes_first_however_late_he_corrected_it():
+    owners = replace(memory(1, "Flour comes on Mondays", by="owner"), edited_at="2026-12-01T09:00:00Z")
+    agents = memory(2, "Flour comes on Mondays", by="shema", at="2026-10-01T09:00:00Z")
+
+    assert tidy.kept([agents, owners]) == owners
+
+
+def test_the_card_that_merges_by_hand_keeps_the_one_the_night_would(store):
+    franks = agent_notes(store, "The mill is closed on Sundays", "frank")
+    shemas = agent_notes(store, "Orders before noon", "shema")
+    rewords_its_own(store, "frank", "The mill is closed on Sundays", "Orders not before noon")
+    tidy.run(store, night=NIGHT, write_notes=None)
+
+    [asked] = tidy.waiting(store)
+    assert [m.id for m in asked.memories] == [shemas.id, franks.id]  # the one that would be kept first
+    tidy.answer(store, asked.id, "merge", asked.shown)
+
+    assert store.get(shemas.id) == shemas and store.get(franks.id) is None
+
+
+# ── review 358, finding 7: a copy moved to another page since the night read it stays ──
+
+
+def test_a_copy_the_owner_moved_to_another_page_after_it_was_read_is_not_deleted(store):
+    older = agent_says(store, "Flour comes on Mondays")
+    newer = agent_says(store, "Flour comes on Mondays.", agent="shema")
+    read = tidy.plan(store.every_memory()).merges[0]
+    store.set_page(newer.id, "Suppliers")
+
+    assert store.delete_copies(read.keep, read.drop) == 0
+    assert store.get(older.id) == older and store.get(newer.id).page == "Suppliers"
+
+
+def test_nothing_is_deleted_when_the_one_kept_was_moved_to_another_page_after_it_was_read(store):
+    older = agent_says(store, "Flour comes on Mondays")
+    newer = agent_says(store, "Flour comes on Mondays.", agent="shema")
+    read = tidy.plan(store.every_memory()).merges[0]
+    store.set_page(older.id, "Suppliers")
+
+    assert store.delete_copies(read.keep, read.drop) == 0
+    assert store.get(newer.id) == newer
+
+
+# ── review 358, finding 9 (b): a question mark is never set aside ────────────
+
+
+@pytest.mark.parametrize("asks, says", [
+    ("Rent is paid?", "Rent is paid"),
+    ("Is the rent paid? Moses knows", "Is the rent paid Moses knows"),
+    ("Rent is \"paid?\"", "Rent is \"paid\""),
+    ("¿Rent is paid", "Rent is paid"),
+])
+def test_a_question_and_the_same_words_said_are_never_merged_whichever_is_older(store, asks, says):
+    for first, second in ((asks, says), (says, asks)):
+        assert not tidy.same_words(first, second)
+        assert tidy.plan([memory(1, first), memory(2, second, by="shema")]).merges == ()
+
+
+def test_two_that_say_the_same_are_merged_beside_an_older_one_that_asks_it(store):
+    asks = agent_says(store, "Rent is paid?")
+    says = agent_says(store, "Rent is paid", agent="shema")
+    again = agent_says(store, "rent is paid.", agent="teta")
+
+    night = tidy.run(store, night=NIGHT, write_notes=None)
+
+    assert night.merged == 1 and store.get(again.id) is None
+    assert store.get(asks.id) == asks and store.get(says.id) == says
+    assert proposals(store) == [("same", [asks.id, says.id])]
+
+
+def test_the_same_words_asked_and_said_in_two_workspaces_are_two_questions_to_the_owner(store):
+    asked = [agent_says(store, "Rent is paid?", at) for at in (BAKERY, LENDING)]
+    said = [agent_says(store, "Rent is paid", at) for at in (BAKERY, LENDING)]
+
+    tidy.run(store, night=NIGHT, write_notes=None)
+
+    company = [ids for kind, ids in proposals(store) if kind == "company"]
+    assert company == [[m.id for m in asked], [m.id for m in said]]

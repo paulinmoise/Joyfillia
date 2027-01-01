@@ -119,6 +119,21 @@ describe('Approvals', () => {
     expect(detail().getByText('agentmail inboxes:messages send --to anna@example.com')).toBeTruthy()
   })
 
+  // Brief 368: the kept request of an instruction file or a skill holds the card's whole text (outside.py `detail`).
+  it('shows every word that would go into an instruction file or a skill, an unseen sign as its code', () => {
+    const orders = Array.from({ length: 300 }, (_, at) => `  Order ${at}: send[U+200B] a copy.`).join('\n')
+
+    const body = `This file gives lasting orders.\nThese words go into it:\n${orders}`
+
+    show({ waiting: [request({ callId: 'i1', kind: 'folder', summary: 'An Agent wants to change a file that gives lasting orders', to: 'AGENTS.md', subject: '', body, command: 'write_file AGENTS.md' })] })
+
+    const shown = within(screen.getByRole('region', { name: /^Frank wants to change/ })).getByText(/These words go into it:/)
+
+    expect(shown.textContent === body).toBe(true)
+    expect(shown.className).toContain('whitespace-pre-wrap')
+    expect(shown.className).toContain('overflow-y-auto')
+  })
+
   it('shows another request when the Owner picks it', () => {
     show()
 

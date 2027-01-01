@@ -134,18 +134,25 @@ def blocked(answer) -> bool:
 
 
 @pytest.mark.skipif(os.name != "nt", reason="with Windows pretended, the store calls Windows' own system library (ctypes.WinDLL): run on Windows")
-def test_with_low_off_the_hook_asks_the_owner_before_a_command_that_reaches_the_data_folder(world, monkeypatch):
+def test_with_low_off_a_command_naming_a_folder_that_holds_the_data_folder_asks_and_a_walk_of_it_is_refused(world,
+                                                                                                         monkeypatch):
     # Send back 1 of review 194: with the off file there, the reader alone stands between a command and the store.
+    # Brief 350 (ruling of 1 January 2027): a walk that reaches another Agent's keys is refused, Low on or off (356).
     monkeypatch.setattr(own.system, "is_windows", lambda: True)
+    holder, walk = world["root"].parent, f'grep -r KEY "{world["root"].parent}"'
     (world["root"] / own.low_rules.OFF_FILE).write_text("")
 
-    answer = tool("terminal", {"command": f'grep -r KEY "{world["root"].parent}"'})
+    answer = tool("terminal", {"command": f'ls "{holder}"'})
     assert answer is not None and answer["action"] == "approve", answer
     assert "safe level for Agents' commands is switched off" in answer["message"]
+    refused = tool("terminal", {"command": walk}, call="c4")
+    assert blocked(refused) and "Joyfillia's own records, keys or switches" in refused["message"], refused
 
     assert not blocked(tool("terminal", {"command": "npm test"}, call="c2"))
     (world["root"] / own.low_rules.OFF_FILE).unlink()
-    assert tool("terminal", {"command": f'grep -r KEY "{world["root"].parent}"'}, call="c3") is None
+    assert tool("terminal", {"command": f'ls "{holder}"'}, call="c3") is None
+    refused = tool("terminal", {"command": walk}, call="c5")
+    assert blocked(refused) and "Joyfillia's own records, keys or switches" in refused["message"], refused
 
 
 @pytest.mark.parametrize("where", ["Workspace", "standing", "Task"])

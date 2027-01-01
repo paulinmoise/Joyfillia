@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JoyAgent } from '../agents'
 import type * as BrainApi from '../brain/api'
+import { forgetGuided, startGuided } from '../chat/GuidedSession'
 import type { ConversationRow } from '../sessions'
 
 const hermes = vi.hoisted(() => ({
@@ -177,6 +178,25 @@ describe("a Workspace's Sessions", () => {
 
     expect(screen.getByText('New Session')).toBeTruthy()
     expect(screen.getByText('New')).toBeTruthy()
+  })
+
+  // Brief 372 (JF-16): a guided one goes by its own title, not "New Session".
+  it('names a guided Session that waits for its first message by its own title', async () => {
+    await startGuided(
+      { id: 'plan', kind: 'guided', name: 'Plan a launch week', line: '', adds: [], skills: [], prompts: [], steps: ['One.'], instruction: 'Guide me.' },
+      'frank',
+      CAKES
+    )
+    drafts.useDraftSession.mockReturnValue({ agentId: 'frank', folder: CAKES })
+    show({ path: '/' })
+
+    expect(screen.getByText('Plan a launch week')).toBeTruthy()
+    expect(screen.getByText('New')).toBeTruthy()
+    expect(screen.queryByText('New Session')).toBeNull()
+
+    // "Change it first" makes it an ordinary Session, and its name follows.
+    act(() => forgetGuided())
+    expect(screen.getByText('New Session')).toBeTruthy()
   })
 
   it('shows no new Session once another page is open, or for a Session started in another Workspace', () => {

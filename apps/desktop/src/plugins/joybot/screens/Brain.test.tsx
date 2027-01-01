@@ -34,6 +34,8 @@ vi.mock('../brain/api', () => ({
   refusal: (error: unknown) => (error as { refusal?: string } | null)?.refusal ?? null
 }))
 vi.mock('../hermes', () => hermes)
+// Brief 372: what waits is asked of the add-on by its own hook (Brain.waiting.test.tsx). Here nothing waits.
+vi.mock('../brain/useWaiting', () => ({ useBrainWaiting: () => ({ night: null, proposals: [], notes: {}, count: 0 }) }))
 
 import { Brain } from './Brain'
 
@@ -140,6 +142,12 @@ describe('Brain', () => {
     expect(within(supplier).getByText('Bakery')).toBeTruthy()
     expect(within(row('Reports are one page at most')).getByText(/You · Today 09:05/)).toBeTruthy()
     expect(within(row('Reports are one page at most')).getByText('Company memory')).toBeTruthy()
+  })
+
+  it('has no title of its own, for the bar names it (JF-13)', () => {
+    show()
+
+    expect(screen.queryByRole('heading', { name: 'Brain' })).toBeNull()
   })
 
   it('searches as the Owner types, after a short pause', () => {

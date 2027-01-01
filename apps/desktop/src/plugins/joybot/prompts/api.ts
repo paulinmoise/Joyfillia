@@ -33,18 +33,43 @@ function fromWire(prompt: WirePrompt): Prompt {
   }
 }
 
+// Every list on screen is told after a save, a rename or a delete, so none shows what is gone.
+let changes = 0
+const listeners = new Set<() => void>()
+
+/** Hear every change to the saved prompts. Returns how to stop hearing. */
+export function onPromptsChanged(listener: () => void): () => void {
+  listeners.add(listener)
+
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** How many changes there have been: a new number says a kept list is old. */
+export const promptsChanges = () => changes
+
+/** The answer of a call that changed something. A refused one changed nothing and tells nobody. */
+async function told<T>(answer: Promise<T>): Promise<T> {
+  const value = await answer
+  changes += 1
+  listeners.forEach(listener => listener())
+
+  return value
+}
+
 export const promptsApi = {
   async list(workspaceId: number): Promise<Prompt[]> {
     return (await call<{ prompts: WirePrompt[] }>(`/prompts/${workspaceId}`)).prompts.map(fromWire)
   },
   /** Refused in words, as a 422, when the Workspace already has 50. */
   async save(workspaceId: number, name: string, words: string): Promise<Prompt> {
-    return fromWire((await call<{ prompt: WirePrompt }>(`/prompts/${workspaceId}`, { method: 'POST', body: { name, words } })).prompt)
+    return fromWire((await told(call<{ prompt: WirePrompt }>(`/prompts/${workspaceId}`, { method: 'POST', body: { name, words } }))).prompt)
   },
   async rename(promptId: number, name: string): Promise<Prompt> {
-    return fromWire((await call<{ prompt: WirePrompt }>(`/prompts/item/${promptId}`, { method: 'PATCH', body: { name } })).prompt)
+    return fromWire((await told(call<{ prompt: WirePrompt }>(`/prompts/item/${promptId}`, { method: 'PATCH', body: { name } }))).prompt)
   },
   async remove(promptId: number): Promise<void> {
-    await call(`/prompts/item/${promptId}`, { method: 'DELETE' })
+    await told(call(`/prompts/item/${promptId}`, { method: 'DELETE' }))
   }
 }

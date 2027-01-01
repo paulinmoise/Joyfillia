@@ -101,6 +101,9 @@ vi.mock('../screens/NewWorkspaceDialog', () => ({
 const size = vi.hoisted(() => ({ useNarrow: vi.fn(() => false) }))
 
 vi.mock('./narrow', () => size)
+/** What the end of "Save, merge and close all" is told is on screen (review 375, 364 S1). */
+const closing = vi.hoisted(() => ({ onScreen: vi.fn() }))
+vi.mock('../team/CloseAllKeeper', () => ({ CloseAllKeeper: ({ onScreen }: { onScreen: null | string }) => (closing.onScreen(onScreen), null) }))
 // Sessions have their own tests; here only where they are shown.
 vi.mock('./Sessions', () => ({
   Sessions: ({ workspace }: { workspace: { name: string } }) => <div data-testid="sessions">{`sessions of ${workspace.name}`}</div>
@@ -109,6 +112,7 @@ vi.mock('./Sessions', () => ({
 vi.mock('./Bar', () => ({
   Bar: ({
     conversationId,
+    knows,
     note,
     onList,
     onSearch,
@@ -118,6 +122,7 @@ vi.mock('./Bar', () => ({
     waiting
   }: {
     conversationId: null | string
+    knows?: string
     note?: string
     onList?: () => void
     onSearch?: () => void
@@ -144,6 +149,7 @@ vi.mock('./Bar', () => ({
       </button>
       {session && <div data-testid="bar-session">{`${session.title} | ${session.agentId} | ${session.note}`}</div>}
       {note && <div data-testid="bar-note">{note}</div>}
+      {knows && <div data-testid="bar-knows">{knows}</div>}
       {onList && (
         <button onClick={onList} type="button">
           bar: list
@@ -195,6 +201,7 @@ vi.mock('./ToolPanel', () => ({
 }))
 vi.mock('../books/reminders', () => ({ useApprovalReminders: books.useApprovalReminders }))
 
+import { forgetGuided, startGuided } from '../chat/GuidedSession'
 import { setDraftSession } from '../draft'
 import { bindChiefChat, startNewConversation } from '../newConversation'
 import { $readOnlyConversation, setReadOnlyConversation } from '../readOnly'
@@ -259,6 +266,18 @@ afterEach(() => {
 })
 
 describe('JoySidebar', () => {
+  // Brief 372: the bar says "What MenyaAI knows" on the Brain (JF-13).
+  it('tells the bar whose knowledge the Brain shows: the Workspace on screen, else the Company', () => {
+    staffNames.useCompany.mockReturnValue({ name: 'Moses & Co.', owner: 'Moses', ownerEmail: '' })
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar-knows').textContent).toBe('Moses & Co.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'MenyaAI' }))
+
+    expect(screen.getByTestId('bar-knows').textContent).toBe('MenyaAI')
+  })
+
   it("keeps Hermes's roster running out of sight", () => {
     render(<JoySidebar />)
 
@@ -639,6 +658,21 @@ describe('JoySidebar', () => {
     render(<JoySidebar />)
 
     expect(screen.getByTestId('bar-session').textContent).toBe('New Session | frank | Frank is ready in the MenyaAI folder')
+  })
+
+  // Brief 372 (JF-16): a guided one goes by its own title in the bar.
+  it('tells the bar a guided Session’s own title before its first message', async () => {
+    await startGuided(
+      { id: 'plan', kind: 'guided', name: 'Plan a launch week', line: '', adds: [], skills: [], prompts: [], steps: ['One.'], instruction: 'Guide me.' },
+      'frank',
+      'D:\\menya\\site'
+    )
+    hermes.useCurrentPath.mockReturnValue('/')
+    setDraftSession({ agentId: 'frank', folder: 'D:\\menya\\site' })
+    render(<JoySidebar />)
+
+    expect(screen.getByTestId('bar-session').textContent).toBe('Plan a launch week | frank | Frank is ready in the MenyaAI folder')
+    act(() => forgetGuided())
   })
 
   it('forgets a Session that was just started once another page is open', () => {
@@ -1618,5 +1652,19 @@ describe('a new conversation (Ctrl+N and every other entry) follows the Workspac
     startNewConversation(engine)
 
     expect(entry.startIn).toHaveBeenCalledWith('D:\\empty', 'frank')
+  })
+})
+
+describe('what the end of a team is told is on screen', () => {
+  it.each([
+    ['/c-frank', 'c-frank'],
+    ['/home', null],
+    ['/brain', null]
+  ])('at %s it is %s, though the conversation keeps its focus behind a page', (path, told) => {
+    hermes.useCurrentPath.mockReturnValue(path)
+    hermes.useOpenConversationId.mockReturnValue('c-frank')
+    render(<JoySidebar />)
+
+    expect(closing.onScreen.mock.lastCall).toEqual([told])
   })
 })

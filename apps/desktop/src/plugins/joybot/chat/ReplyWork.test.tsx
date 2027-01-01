@@ -58,6 +58,23 @@ describe('replyWork', () => {
     expect(replyWork([message('m1', [call('terminal', { command: 'npm test' }, { output: 'x', exit_code: 1 })])], ['m1'])).toMatchObject({ ran: 0, failed: 1 })
   })
 
+  it('reads past a note the engine writes after an answer: a refused command did not run, a written file is counted', () => {
+    const noted = (answer: unknown) => `${JSON.stringify(answer)}\n\n[This call was refused before.]`
+
+    const did = replyWork(
+      [
+        message('m1', [
+          call('terminal', { command: 'del a.txt' }, noted({ output: '', exit_code: -1, error: 'BLOCKED: Action denied by user.', status: 'blocked' })),
+          call('write_file', { path: 'no.txt' }, noted({ error: 'BLOCKED: Action denied by user.' })),
+          call('write_file', { path: 'a.txt' }, noted({ files_modified: ['D:\\c\\a.txt'] }))
+        ])
+      ],
+      ['m1']
+    )
+
+    expect(did).toEqual({ wrote: 1, ran: 0, used: 0, failed: 2, now: '' })
+  })
+
   it('says what a reply still being written is doing now', () => {
     const running = (toolName: string, args: unknown) => replyWork([message('m1', [call(toolName, args)], { completedAt: undefined })], ['m1']).now
 

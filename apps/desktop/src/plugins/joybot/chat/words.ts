@@ -4,9 +4,12 @@
 // on its way to the screen, and that calls `inJoyfilliasWords` once: so a new event or title needs
 // no patch of its own. To cover another form of the name, add it to a list below and to words.test.ts.
 //
-// What the Owner wrote and what an Agent said is never touched. A file path is shown as it is on
+// What the Owner wrote is never touched, and of what an Agent said only the lines at its end that Joyfillia
+// reads for itself are left out (ownLines.ts). A file path is shown as it is on
 // disk, since the app opens it and a path that does not exist would be a lie.
 import { t } from '../i18n'
+
+import { withoutOwnLines } from './ownLines'
 
 const text = t.shell.event
 
@@ -64,8 +67,8 @@ function toolPart(part: Part): Part {
 
 /**
  * A message with the app's own lines in Joyfillia's words: the text of a system message, and the
- * skill name in a skill tool call. The same message when nothing changes; a user's message and an
- * Agent's text are always returned as they are.
+ * skill name in a skill tool call; and an Agent's answer without the lines Joyfillia reads. The same
+ * message when nothing changes; a user's message is always returned as it is.
  */
 export function inJoyfilliasWords<T extends { role?: string; parts?: readonly unknown[] }>(message: T): T {
   const reword = message.role === 'system' ? systemPart : message.role === 'assistant' ? toolPart : null
@@ -76,5 +79,7 @@ export function inJoyfilliasWords<T extends { role?: string; parts?: readonly un
 
   const parts = message.parts.map(part => (part && typeof part === 'object' ? reword(part as Part) : part))
 
-  return parts.every((part, index) => part === message.parts?.[index]) ? message : { ...message, parts }
+  const worded = parts.every((part, index) => part === message.parts?.[index]) ? message : { ...message, parts }
+
+  return message.role === 'assistant' ? withoutOwnLines(worded) : worded
 }

@@ -43,8 +43,14 @@ export interface Added {
   prompts: string[]
   /** The design pack this one replaced. */
   replaced: null | string
-  /** Files of the replaced pack left in place. */
+  /** Files of the design pack before it left in place. */
   kept: string[]
+  /** Those of `kept` that were there before that pack. */
+  yours: string[]
+  /** Those of `kept` that nobody changed and that could not be deleted. */
+  stuck: string[]
+  /** Where what is left of the replaced pack's skill is, when it could not be deleted whole. */
+  left: null | string
   already: boolean
 }
 
@@ -56,6 +62,9 @@ interface WireAdded {
   prompts?: string[]
   replaced?: null | string
   kept?: string[]
+  yours?: string[]
+  stuck?: string[]
+  left?: null | string
   already?: boolean
 }
 
@@ -65,12 +74,63 @@ export interface Trust {
   failed: { agent: string; reason: string }[]
 }
 
+/** Why no Agent uses an added item's skill, or that its saved prompt is gone. The add-on decides (`library_state.py`, `WHYS`); each has its words. */
+export const WHYS = [
+  'no-folder',
+  'gone',
+  'changed',
+  'unreadable',
+  'others',
+  'neighbour',
+  'not-added',
+  'no-members',
+  'no-history',
+  'inside-history',
+  'prompt-gone'
+] as const
+export type Why = (typeof WHYS)[number]
+
+/** What is so about one added item: who uses its skill, or why nobody does. */
+export interface ItemState {
+  /** The Agents that use its skill from their next conversation; none for an item that has no skill. */
+  usedBy: readonly string[]
+  why: null | Why
+  /** What is in the way, a few of them, as it can be shown; `more` counts the rest. */
+  names: readonly string[]
+  more: number
+  /** The item's own skill folder in the Workspace's folder; null when it has none of its own. */
+  skill: null | string
+  /** The fingerprint of its skill when that was changed: what a yes to remove it must bring back. */
+  seen: null | string
+}
+
 export interface AddResult {
   added: Added
   trust: Trust
+  state?: ItemState | null
 }
 
 const NO_TRUST: Trust = { changed: [], failed: [] }
+
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(one => typeof one === 'string') : [])
+
+/** One item's state as the add-on told it. A reason this version has no words for is never taken for "used". */
+export function toState(wire: unknown): ItemState | null {
+  if (typeof wire !== 'object' || wire === null) {
+    return null
+  }
+
+  const { used_by, why, names, more, skill, seen } = wire as Record<string, unknown>
+
+  return {
+    usedBy: texts(used_by),
+    why: why === null ? null : (WHYS.find(known => known === why) ?? 'unreadable'),
+    names: texts(names),
+    more: typeof more === 'number' && more > 0 ? more : 0,
+    skill: typeof skill === 'string' ? skill : null,
+    seen: typeof seen === 'string' ? seen : null
+  }
+}
 
 const toItem = (wire: WireItem): LibraryItem => ({
   id: wire.id,
@@ -92,12 +152,19 @@ const toAdded = (wire: WireAdded): Added => ({
   prompts: wire.prompts ?? [],
   replaced: wire.replaced ?? null,
   kept: wire.kept ?? [],
+  yours: wire.yours ?? [],
+  stuck: wire.stuck ?? [],
+  left: wire.left ?? null,
   already: wire.already === true
 })
 
 /** The add-on's own sentence from a refused call (404, 409 or 422), else null. The desktop bridge
  *  reports a failed call as an Error whose message ends `<status>: {"detail":"…"}`. */
 export function sentenceOf(error: unknown, status: 404 | 409 | 422): null | string {
+  return textIn(error, status, 'detail')
+}
+
+function textIn(error: unknown, status: number, field: 'detail' | 'seen'): null | string {
   const message = error instanceof Error ? error.message : ''
   const body = new RegExp(`(?:^|\\s)${status}: (\\{.*\\})\\s*$`, 's').exec(message)?.[1]
 
@@ -106,9 +173,9 @@ export function sentenceOf(error: unknown, status: 404 | 409 | 422): null | stri
   }
 
   try {
-    const detail: unknown = (JSON.parse(body) as { detail?: unknown }).detail
+    const found: unknown = (JSON.parse(body) as Partial<Record<typeof field, unknown>>)[field]
 
-    return typeof detail === 'string' && detail ? detail : null
+    return typeof found === 'string' && found ? found : null
   } catch {
     return null
   }
@@ -172,42 +239,80 @@ export function guidedOf(item: LibraryItem): Guided | null {
   return { id: item.id, name: item.name, line: item.line, steps, instruction }
 }
 
-/** Adding a second design pack is asked about first: the add-on answers 409 with the question. */
-export class AsksToReplace extends Error {}
+/** Adding a second design pack is asked about first: the add-on answers 409 with the question. `seen`: the fingerprint
+ *  of the first pack's skill when it was changed, which the yes brings back. */
+export class AsksToReplace extends Error {
+  constructor(
+    question: string,
+    readonly seen: null | string = null
+  ) {
+    super(question)
+  }
+}
+
+/** The question of a failed "add", or null when it failed for another reason. */
+export function questionOf(error: unknown): AsksToReplace | null {
+  const question = sentenceOf(error, 409)
+
+  return question ? new AsksToReplace(question, textIn(error, 409, 'seen')) : null
+}
+
+/** What a yes to that question sends: `replace` is true, or the fingerprint the question brought. */
+export const yesTo = (replace: boolean | string) => (replace ? { replace: true, ...(typeof replace === 'string' ? { seen: replace } : {}) } : {})
+
+/** The skill to remove was changed since its question was drawn: nothing was removed, and it is asked again. */
+export class AsksAgain extends Error {}
+
+export interface Shelf {
+  items: LibraryItem[]
+  added: string[]
+  states: Record<string, ItemState | undefined>
+}
 
 export const libraryApi = {
-  /** The whole shelf, and the ids of what is added to that Workspace. */
-  async shelf(workspaceId: null | number): Promise<{ items: LibraryItem[]; added: string[] }> {
+  /** The whole shelf, the ids of what is added to that Workspace, and what is so about each of them. */
+  async shelf(workspaceId: null | number): Promise<Shelf> {
     const path = workspaceId === null ? '/library' : `/library?workspace_id=${workspaceId}`
-    const wire = await call<{ items: WireItem[]; added?: string[] }>(path)
+    const wire = await call<{ items: WireItem[]; added?: string[]; states?: Record<string, unknown> }>(path)
+    const states: Shelf['states'] = {}
 
-    return { items: wire.items.map(toItem), added: wire.added ?? [] }
+    for (const [id, told] of Object.entries(wire.states ?? {})) {
+      const state = toState(told)
+
+      if (state) {
+        states[id] = state
+      }
+    }
+
+    return { items: wire.items.map(toItem), added: wire.added ?? [], states }
   },
   /** Throws `AsksToReplace` (the question as its message) for a second design pack until asked with `replace`. */
-  async add(workspaceId: number, itemId: string, replace = false): Promise<AddResult> {
+  async add(workspaceId: number, itemId: string, replace: boolean | string = false): Promise<AddResult> {
     try {
-      const wire = await call<{ added: WireAdded; trust?: Trust }>('/library/add', {
+      const wire = await call<{ added: WireAdded; trust?: Trust; state?: unknown }>('/library/add', {
         method: 'POST',
-        body: { workspace_id: workspaceId, item_id: itemId, ...(replace ? { replace: true } : {}) }
+        body: { workspace_id: workspaceId, item_id: itemId, ...yesTo(replace) }
       })
 
-      return { added: toAdded(wire.added), trust: wire.trust ?? NO_TRUST }
+      return { added: toAdded(wire.added), trust: wire.trust ?? NO_TRUST, state: toState(wire.state) }
     } catch (error) {
-      const question = sentenceOf(error, 409)
-
-      if (question) {
-        throw new AsksToReplace(question)
-      }
-
-      throw error
+      throw questionOf(error) ?? error
     }
   },
-  async remove(workspaceId: number, itemId: string): Promise<Trust> {
-    const wire = await call<{ trust?: Trust }>('/library/remove', {
-      method: 'POST',
-      body: { workspace_id: workspaceId, item_id: itemId }
-    })
+  /** `seen`: the fingerprint of a changed skill, from the state its question was drawn from. Throws `AsksAgain`
+   *  when the skill is not what the question showed. `left`: where what could not be deleted is. */
+  async remove(workspaceId: number, itemId: string, seen: null | string = null): Promise<Trust & { left?: string }> {
+    try {
+      const wire = await call<{ trust?: Trust; left?: unknown }>('/library/remove', {
+        method: 'POST',
+        body: { workspace_id: workspaceId, item_id: itemId, ...(seen ? { seen } : {}) }
+      })
 
-    return wire.trust ?? NO_TRUST
+      return { ...(wire.trust ?? NO_TRUST), ...(typeof wire.left === 'string' ? { left: wire.left } : {}) }
+    } catch (error) {
+      const changed = sentenceOf(error, 409)
+
+      throw changed ? new AsksAgain(changed) : error
+    }
   }
 }

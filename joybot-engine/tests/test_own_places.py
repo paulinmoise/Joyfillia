@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 from pathlib import Path
@@ -1700,6 +1701,26 @@ def test_a_git_command_none_of_gits_own_is_held_where_a_judged_place_is_near(wor
     for line in ("git status", "git log --oneline", "git -c alias.co=checkout co main", "git x"):
         assert command(world, line, base=cakes) is None, line  # nothing of the data folder near
     assert spaces_verdict(world, "terminal", {"command": "git status"}, agent="gina") is None
+
+
+@pytest.mark.parametrize("backwards", [False, True])
+def test_a_home_the_line_sets_is_the_home_a_tilde_names(world, monkeypatch, backwards):
+    """Brief 367: `HOME=<data folder>; cat ~/.env`. Bash reads `~` from the name the line sets: a line of each kind.
+    `export HOME=<folder>` is itself a word that reaches below the folder, and gets the words of what a walk meets first
+    there, so its rows name a folder with one kind below it; whatever the order a folder lists its files in."""
+    listed = os.scandir
+    monkeypatch.setattr(os, "scandir", lambda *at: contextlib.nullcontext(
+        sorted(listed(*at), key=lambda one: one.name, reverse=backwards)))
+    root, frank, gina = world["root"], world["frank"], world["gina"]
+    for line, kind in ((f'HOME="{root}"; cat ~/joybot/brain.db', own.SECRET), (f'HOME="{root}"; cat ~/.env', own.SECRET),
+                       (f'export HOME="{frank}/plugins"; cp a.py ~/joybot/a.py', own.OWN),
+                       (f'HOME="{frank}"; cp a.py ~/plugins/joybot/a.py', own.OWN), (f'HOME="{frank}"; echo x > ~/hooks/a.py', own.OWN),
+                       (f'HOME="{root}"; cp a.exe ~/tools/python/python.exe', own.RUN), (f'HOME="{root}"; rm -rf ~', own.ABOVE),
+                       (f'HOME="{frank}"; dd if=a.py of=~/plugins/joybot/a.py', own.OWN),
+                       (f'HOME="{gina}"; cat ~/SOUL.md', own.OTHER), (f'HOME="{gina}"; N=~/SOUL.md; cat "$N"', own.OTHER)):
+        assert command(world, line) == own.refusal_text(kind), line
+    for line in ("HOME=/srv/x; ls ~", "HOME=/srv/x; cp a.txt ~/a.txt", 'HOME="/srv/x"; cat ~/notes.md', "cat ~/notes.md"):
+        assert command(world, line) is None, line
 
 
 def test_holds_own_is_the_data_folder_every_folder_above_it_and_every_folder_holding_the_shell_or_the_witnesses(

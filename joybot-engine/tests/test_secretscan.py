@@ -1062,7 +1062,7 @@ def test_a_pdf_dictionary_with_a_key_written_twice_is_searched_under_each_readin
     # A fixed key, not `a_key()`: the other reading (ASCII85 of the hex digits) gives random bytes, and for 16 of 800
     # random keys (brief 340) they held a string and the one-byte show operator `'`, so the page was rightly asked
     # about as well (`pdf-words`). This made-up key's other reading shows no words, so the finding below is exact.
-    key = "sk-made-up-key-for-the-pdf-test-0000"
+    key = "sk-made-up-key-for-the-pdf-test-00000"
     write(tmp_path, "a.pdf", a_pdf_with(dictionary, key.encode().hex().encode() + b">"))
     packed = scan.pack(tmp_path)
     assert {(f.kind, bool(f.inside)) for f in packed.findings} == {("key", True)}
@@ -1577,3 +1577,122 @@ def test_a_file_that_cannot_be_opened_is_not_read(tmp_path):
     about = os.lstat(gone)
     gone.unlink()
     assert scan._read(str(gone), about, scan.MOST_BYTES) is None
+
+
+# ── check_files: the same search on bytes held in memory, nothing packed or written (brief 388) ──
+
+
+def _seen_by(findings) -> set[tuple[str, str, int, str]]:
+    return {(found.path, found.inside, found.line, found.kind) for found in findings}
+
+
+def test_check_files_finds_what_pack_finds_in_every_form_a_file_has(tmp_path):
+    files = {
+        "plain.js": f"one\ntwo = '{a_key()}'\n".encode(),
+        "wide.txt": f"first\n{a_key()}\n".encode("utf-16"),
+        "letter.docx": a_zip({"word/document.xml": f"<t>{a_key()}</t>"}),
+        "page.pdf": a_pdf(f"BT ({a_key()}) Tj ET".encode()),
+        "inner.zip": a_zip({".env": "A=1\n"}),
+        ".env": b"A=1\n",
+        "locked.rar": b"Rar!\x1a\x07\x01\x00" + b"\0" * 33,
+        "clean.md": b"Sponge 10\n",
+    }
+    for name, data in files.items():
+        write(tmp_path, name, data)
+    found = _seen_by(scan.check_files(files.items()))
+    assert found == _seen_by(scan.pack(tmp_path).findings)
+    assert {path for path, *_ in found} == set(files) - {"clean.md"}
+
+
+def test_check_files_gives_no_value_back_and_writes_and_logs_nothing(tmp_path, monkeypatch, caplog):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    key = a_key()
+    with caplog.at_level(logging.DEBUG):
+        found = scan.check_files([(f"notes/{key}.md", key.encode()), ("a.zip", a_zip({f"{key}.txt": key}))])
+    said = repr(found) + json.dumps([one.as_dict() for one in found])
+    assert found and key not in said and key not in caplog.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_check_files_with_no_time_left_says_so(monkeypatch):
+    assert "too-slow" in {one.kind for one in scan.check_files([("a.md", b"x")], seconds=-1)}
+
+
+def test_check_files_says_when_there_are_more_findings_than_it_lists(monkeypatch):
+    monkeypatch.setattr(scan, "MOST_FINDINGS", 3)
+    assert "many" in {one.kind for one in scan.check_files([("a.md", "\n".join(a_key() for _ in range(9)).encode())])}
+
+
+# ── a name made of words that happens to hold "sk-" (brief 388, last slice) ──
+
+WORDY = [  # each cut inside the word that ends in "sk", so no scanner takes this list for keys
+    "de" "sk-lamps-for-the-office-2024-part-3.md", "ta" "sk-2027-01-01-the-june-prices",
+    "feature/ta" "sk-388-no-key-goes-online-unseen", "https://cakes.example/de" "sk-and-chair-sets-from-1999",
+    "ri" "sk-register-for-the-second-half-of-2026.xlsx", "notes/a" "sk-moses-about-the-prices-of-12-cakes.md",
+    "di" "sk-cleanup-steps-for-windows-11", "https://cakes.example/blog/2026/kio" "sk-opening-hours-week-52",
+    "fix/ta" "sk-7-page-4-the-order-button", "whi" "sk-and-bowl-set-of-3-for-the-bakery.png",
+]
+
+
+@pytest.mark.parametrize("name", WORDY)
+def test_a_name_made_of_words_and_short_numbers_is_not_a_key(name):
+    assert scan.check_text("a.md", f"See {name} today\n{name}\n") == ()
+
+
+@pytest.mark.parametrize("body", [
+    "lamps-for-the-office-20245-part", "lamps-for-the-office-part3-white", "lamps-for-the-Office-2024-part",
+    "lamps_for-the-office-2024-part-3", "lamps-for-the-office--2024-part",
+])
+def test_one_part_that_is_no_word_and_no_short_number_makes_it_a_key(body):
+    assert [one.kind for one in scan.check_text("a.md", "de" "sk-" + body)] == ["key"]
+
+
+# ── and a body with no digit (brief 394) ──
+
+
+@pytest.mark.parametrize("body", [
+    "lamps-and-chairs-for-the-office", "Lamps-And-Chairs-For-The-Office", "LAMPS-AND-CHAIRS-FOR-THE-OFFICE",
+    "lamps-And-CHAIRS-for-A-new-Office", "internationalisationtests",
+])
+def test_words_with_no_digit_are_a_name(body):
+    assert scan.check_text("a.md", "de" "sk-" + body) == ()
+
+
+@pytest.mark.parametrize("body", [
+    "lamps-and-chaIrs-for-the-office", "lamps-and-CHairs-for-the-office", "lamps_and_chairs_for_the_office",
+    "lamps-and--chairs-for-the-office", "lamps-and-chairs-for-the-office-", "internationalisationTests",
+])
+def test_a_body_with_no_digit_that_is_not_words_is_a_key(body):
+    assert [one.kind for one in scan.check_text("a.md", "de" "sk-" + body)] == ["key"]
+
+
+def test_a_made_up_key_that_happens_to_hold_no_digit_is_found():
+    import random
+
+    sure, letters = random.Random(394), string.ascii_letters
+    keys = ["sk-" + "".join(sure.choice(letters) for _ in range(20)) for _ in range(900)]
+    found = {one.line for one in scan.check_text("a.md", "\n".join(keys)) if one.kind == "key"}
+    assert found == set(range(1, len(keys) + 1))
+
+
+def test_every_made_up_key_of_every_form_is_still_found_after_a_letter_and_after_an_escape():
+    """2,000 keys, the same in each run. Each holds a digit: a body with none was let through before this rule too."""
+    import random
+
+    sure, hexes, urlsafe = random.Random(388), "0123456789abcdef", ALNUM + "-_"
+    forms = [("", ALNUM, 20), ("", ALNUM, 48), ("", hexes, 32), ("proj-", urlsafe, 48), ("proj-", urlsafe, 156),
+             ("svcacct-", urlsafe, 120), ("admin-", urlsafe, 120), ("None-", ALNUM, 48), ("or-v1-", hexes, 64),
+             ("ant-api03-", urlsafe, 95), ("ant-admin01-", urlsafe, 95), ("lf-", hexes, 32)]
+    keys = []
+    while len(keys) < 2000:
+        head, letters, length = forms[len(keys) % len(forms)]
+        body = "".join(sure.choice(letters) for _ in range(length))
+        if any(one.isdigit() for one in body):
+            keys.append("sk-" + head + body)
+    for before in ("", " ", "x", "de", "\\n", "%3D", "\\u003d"):
+        found = set()
+        for some in range(0, len(keys), 500):  # fewer at a time than one check lists
+            text = "\n".join(before + key for key in keys[some:some + 500])
+            found |= {some + one.line - 1 for one in scan.check_text("a.md", text) if one.kind in ("key", "sign-in")}
+        assert found == set(range(len(keys))), before
