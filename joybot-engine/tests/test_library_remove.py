@@ -25,6 +25,7 @@ from test_library import (
 library = part("library")
 library_state = part("library_state")
 system = part("system")
+books = part("books")
 
 NO_LINK = pytest.mark.skipif(os.name == "nt", reason="making a link needs a right a test does not have on Windows")
 WROTE = SKILL_TEXT.format("plain")
@@ -254,6 +255,17 @@ def test_a_skill_whose_folder_is_gone_only_loses_its_mark(lib, plain, workspace_
     plain.rmdir()
     assert lib.remove(BAKERY, "plain") is None
     assert lib.added(BAKERY) == []
+
+
+def test_after_a_remove_a_change_to_the_skill_added_again_is_told_anew(lib, store, plain):
+    """The Owner is told once for each state the Library recorded (`skill_use.py`): a remove forgets it was told."""
+    told = books.Books(store)
+    key = books.SKILL_TOLD_KEY.format(workspace=BAKERY, skill="plain")
+    told.set_setting(key, "what was recorded")
+
+    lib.remove(BAKERY, "plain")
+
+    assert told.setting(key) is None
 
 
 def test_a_workspace_whose_folder_cannot_be_found_keeps_the_mark(lib, plain, workspace_folder, tmp_path):

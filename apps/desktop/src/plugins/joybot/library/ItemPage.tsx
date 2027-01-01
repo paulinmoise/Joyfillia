@@ -131,6 +131,8 @@ export function ItemPage({
       )}
       {added && state?.why && workspace ? (
         <NotUsed state={state} workspace={workspace.name} />
+      ) : state?.why === 'prompt-gone' && workspace ? (
+        <p className="text-body font-semibold">{text.why['prompt-gone'](workspace.name)}</p>
       ) : (
         usesSkills(item) && <p className="text-body text-ink-soft">{text.detail.skillLine(workspace?.name ?? null)}</p>
       )}

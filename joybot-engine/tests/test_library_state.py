@@ -26,6 +26,7 @@ from test_library import (
 
 library = part("library")
 library_state = part("library_state")
+prompts_part = part("prompts")
 
 NO_LINK = pytest.mark.skipif(os.name == "nt", reason="making a link needs a right a test does not have on Windows")
 NOTHING = {"used_by": [], "why": None, "names": [], "more": 0, "skill": None, "seen": None}
@@ -125,6 +126,73 @@ def test_a_folder_with_no_history_is_trusted_as_before_and_said_to_be_why(lib, w
     state = lib.states(BAKERY)["plain"]
     assert (state["why"], state["used_by"]) == ("no-history", [])
     assert lib.trusted_folder(BAKERY) == as_trusted(workspace_folder)
+
+
+def test_a_folder_inside_a_larger_history_is_not_sent_to_a_press_that_is_refused(lib, workspace_folder):
+    """A history of its own is refused there (`history.py`), so "no-history" and its press would be untrue."""
+    lib.add(BAKERY, "plain")
+    shutil.rmtree(workspace_folder / ".git")
+    (workspace_folder.parent / ".git").mkdir()
+    state = lib.states(BAKERY)["plain"]
+    assert (state["why"], state["used_by"]) == ("inside-history", [])
+
+
+def test_a_folder_with_its_own_history_inside_a_larger_one_is_used_as_any(lib, workspace_folder):
+    (workspace_folder.parent / ".git").mkdir()
+    lib.add(BAKERY, "plain")
+    assert lib.states(BAKERY)["plain"]["why"] is None
+
+
+# ── a saved prompt the Library added ────────────────────────────────────────
+
+
+def saved(store):
+    return prompts_part.Prompts(store).prompts(BAKERY)
+
+
+def test_a_prompt_the_person_deleted_is_said_gone_and_one_add_saves_it_again(lib, store):
+    lib.add(BAKERY, "shorter")
+    prompts_part.Prompts(store).delete(saved(store)[0].id)
+
+    assert lib.states(BAKERY)["shorter"]["why"] == "prompt-gone"
+    assert lib.added(BAKERY) == []
+
+    again = lib.add(BAKERY, "shorter")
+
+    assert (again.already, again.prompts) == (False, ["Make it shorter"])
+    assert [prompt.words for prompt in saved(store)] == ["Make this half as long."]
+    assert lib.added(BAKERY) == ["shorter"] and lib.states(BAKERY)["shorter"]["why"] is None
+
+
+def test_a_prompt_the_person_renamed_is_still_there(lib, store):
+    lib.add(BAKERY, "shorter")
+    prompts_part.Prompts(store).rename(saved(store)[0].id, "Half")
+
+    assert lib.added(BAKERY) == ["shorter"] and lib.states(BAKERY)["shorter"]["why"] is None
+    assert lib.add(BAKERY, "shorter").already
+    assert [prompt.name for prompt in saved(store)] == ["Half"]
+
+
+def test_adding_again_saves_only_the_prompts_that_are_gone(lib, store, shelf_folder):
+    make_item(shelf_folder, "prompt", "pair", prompts=[{"name": "One", "words": "First."}, {"name": "Two", "words": "Second."}])
+    lib.shelf = library.read_shelf(shelf_folder)
+    lib.add(BAKERY, "pair")
+    kept, gone = sorted(saved(store), key=lambda prompt: prompt.name)
+    prompts_part.Prompts(store).rename(kept.id, "Mine now")
+    prompts_part.Prompts(store).delete(gone.id)
+
+    assert lib.states(BAKERY)["pair"]["why"] == "prompt-gone"
+    assert lib.add(BAKERY, "pair").prompts == ["Two"]
+    assert sorted(prompt.name for prompt in saved(store)) == ["Mine now", "Two"]
+
+
+def test_the_shelf_lists_a_gone_prompt_as_not_added_and_says_why(client, store):
+    client.post("/library/add", json={"workspace_id": BAKERY, "item_id": "shorter"})
+    prompts_part.Prompts(store).delete(saved(store)[0].id)
+
+    shelf = client.get(f"/library?workspace_id={BAKERY}").json()
+
+    assert shelf["added"] == [] and shelf["states"]["shorter"]["why"] == "prompt-gone"
 
 
 def test_a_workspace_with_no_members_or_no_folder_says_so(lib, store, workspace_folder):

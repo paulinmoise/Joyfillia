@@ -431,6 +431,35 @@ def test_keep_both_changes_nothing_and_is_not_asked_again(store):
     assert everything(store) == before and tidy.waiting(store) == []
 
 
+def test_a_question_about_a_memory_that_is_gone_takes_no_room(store, monkeypatch):
+    monkeypatch.setattr(tidy, "MAX_PROPOSALS", 1)
+    first = agent_says(store, "Orders before noon")
+    agent_says(store, "Orders not before noon")
+    tidy.run(store, night=NIGHT)
+    store.delete(first.id)
+    one = agent_says(store, "We close on the first Monday", LENDING)
+    other = agent_says(store, "We close on the first Monday morning", LENDING)
+
+    tidy.run(store, night="2026-11-25")
+
+    assert proposals(store) == [("same", [one.id, other.id])]
+
+
+def test_an_answered_question_takes_no_room(store, monkeypatch):
+    monkeypatch.setattr(tidy, "MAX_PROPOSALS", 1)
+    agent_says(store, "Orders before noon")
+    agent_says(store, "Orders not before noon")
+    tidy.run(store, night=NIGHT)
+    asked = tidy.waiting(store)[0]
+    tidy.answer(store, asked.id, "keep-both", asked.shown)
+    one = agent_says(store, "We close on the first Monday", LENDING)
+    other = agent_says(store, "We close on the first Monday morning", LENDING)
+
+    tidy.run(store, night="2026-11-25")
+
+    assert proposals(store) == [("same", [one.id, other.id])]
+
+
 def test_only_move_to_company_memory_puts_it_there_and_the_other_copies_go(store):
     in_bakery = agent_says(store, "Moses prefers a phone call to email.")
     in_lending = agent_says(store, "Moses prefers a phone call to email", LENDING, agent="teta")

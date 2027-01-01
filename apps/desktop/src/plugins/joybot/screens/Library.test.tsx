@@ -269,6 +269,54 @@ describe("the Library's page", () => {
     expect(screen.queryByText(/will not use it until/)).toBeNull()
   })
 
+  it('says a skill beside it was changed or removed, for the Library cannot tell which, and what to do', () => {
+    showing(ITEMS, ['plain'], false, { plain: state({ why: 'neighbour', names: ['Other'] }) })
+    render(<Library />)
+
+    expect(screen.getByText('No Agent uses it: another skill here was changed or removed.')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Write in plain words'))
+
+    expect(screen.getByTestId('not-used').textContent).toContain(
+      'Other was changed or removed. Remove it on its own card, and add it again if you want.'
+    )
+  })
+
+  it('says a saved prompt it added is not there any more, and "Add" adds it again in one press', async () => {
+    api.add.mockResolvedValue({ added: added({ itemId: 'shorter' }), trust: noTrust, state: state({ skill: null }) })
+    showing(ITEMS, [], false, { shorter: state({ why: 'prompt-gone', skill: null }) })
+    render(<Library />)
+
+    expect(screen.queryByText('Added')).toBeNull()
+    expect(screen.getByText('Added to Bakery: 0')).toBeTruthy()
+    expect(screen.getByText('Its saved prompt is not there any more.')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Make it shorter'))
+
+    expect(screen.getByText('Its saved prompt is not there any more. “Add to Bakery” saves it again.')).toBeTruthy()
+    expect(screen.queryByText('Not used')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Remove from Bakery' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Bakery' }))
+
+    await waitFor(() => expect(screen.getByText('Make it shorter is added to Bakery.')).toBeTruthy())
+    expect(api.add).toHaveBeenCalledWith(1, 'shorter', false)
+  })
+
+  it('does not send a folder inside a larger history to a press that is refused', () => {
+    showing(ITEMS, ['plain'], false, { plain: state({ why: 'inside-history' }) })
+    render(<Library />)
+
+    expect(screen.getByText('No Agent uses it: this folder is inside a larger one that has its own history.')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Write in plain words'))
+
+    const said = screen.getByTestId('not-used').textContent ?? ''
+
+    expect(said).toContain('so Joyfillia cannot keep one for this folder, and no Agent uses the skill here.')
+    expect(said).not.toContain('Start keeping')
+  })
+
   it('shows a kit as added by its files, and says of the skill it brought that no Agent uses it', () => {
     showing(ITEMS, ['shop'], false, { shop: state({ why: 'changed', skill: null }) })
     render(<Library />)
