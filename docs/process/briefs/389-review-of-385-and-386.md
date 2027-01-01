@@ -5,7 +5,7 @@ You are a worker. Your rules are `.claude/agents/reviewer.md` and "Rules for eve
 - **Tier:** 3, read only
 - **Way of working:** turn-based, one turn
 - **Runs on:** Sonnet 5.6 (`claude-sonnet-5-6`), high effort, cloud (why: it only reads and runs Linux tests; the computer is held by the whole suite). It built neither
-- **Base:** `origin/joint-191` at `66de2a6c26b`. The change to read: `git diff origin/joint-2027-01-01...66de2a6c26b -- joybot-engine apps`
+- **Base:** `origin/joint-191` (code as of `66de2a6c26b`). The change to read: `git diff origin/joint-2027-01-01...66de2a6c26b -- joybot-engine apps`
 - **Approach first:** no
 
 ## Goal
