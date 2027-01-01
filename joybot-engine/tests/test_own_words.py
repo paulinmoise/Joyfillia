@@ -499,7 +499,7 @@ def test_an_agent_in_a_session_of_a_workspace_is_taught_the_lines(root, cakes):
 
 
 def test_no_other_agent_is_taught_the_lines(root, cakes, tmp_path, monkeypatch):
-    elsewhere = tmp_path / "Home"
+    elsewhere = tmp_path / "Elsewhere"
     elsewhere.mkdir()
     copy = cakes.folder / ".worktrees" / "session-0a1b2c3d"
     copy.mkdir(parents=True)
