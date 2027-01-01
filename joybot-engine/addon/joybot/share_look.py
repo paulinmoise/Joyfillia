@@ -129,6 +129,8 @@ class Row:
     """How many later saves put it there again, with a change to that file."""
     gone: bool = False
     """It is no longer so in the last save."""
+    still: bool = False
+    """The file itself is in the last save all the same: what was found was taken out of it, or changed."""
     files: int = 0
 
 
@@ -228,7 +230,9 @@ def _read_saves(git: Git, seen: _Seen, last: str, online: list[str], branch: str
 
 def _refuse_hidden(git: Git, seen: _Seen, online: list[str]) -> None:
     """Refused when a save that goes stands on one that neither goes nor is online, read from the saves themselves: the
-    folder's history then shows another line of saves than the one there is, and the online copy lacks the hidden ones."""
+    folder's history then shows another line of saves than the one there is, and the online copy lacks the hidden ones.
+    One that is not on this computer at all hides nothing: it cannot go, and the online copy refuses what it lacks. So a
+    folder that holds only the newest saves shares as any other (brief 394)."""
     goes, below = set(seen.saves), set()
     if len(seen.texts) != len(goes):
         raise ValueError(HIDDEN)
@@ -236,15 +240,21 @@ def _refuse_hidden(git: Git, seen: _Seen, online: list[str]) -> None:
         for line in text.split(b"\n\n", 1)[0].split(b"\n"):
             if line.startswith(b"parent "):
                 below.add(line[7:].decode())
-    below -= goes
+    below = here(git, below - goes)
     if not below:
         return
     try:
         hidden = git("rev-list", "--stdin", "--max-count=1", feed=_ids([*below, *(f"^{one}" for one in online)]))
-    except ValueError:  # one is not on this computer at all
+    except ValueError:  # one further down cannot be read
         raise ValueError(HIDDEN) from None
     if hidden.strip():
         raise ValueError(HIDDEN)
+
+
+def here(git: Git, ids: Iterable[str]) -> set[str]:
+    """Those of these saves that are on this computer."""
+    listed = git("cat-file", "--batch-check", feed=_ids(ids)).decode().splitlines()
+    return {line.split()[0] for line in listed if line.split()[1:2] == ["commit"]}
 
 
 def _name(raw: bytes) -> str:
@@ -467,7 +477,7 @@ def _in_a_file(seen: _Seen, path: str, changes: list[_Change], when: Callable[[I
         rows.append(_row(
             "file", kind, **_called(seen, path), inside=visible(inside), line=min(versions[places[0][0].version]),
             places=max(len(set(lines)) for lines in versions.values()), **when(change.save for change, _ in places),
-            gone=seen.now.get(path) not in versions and seen.now.get(path) not in seen.unread,
+            gone=seen.now.get(path) not in versions and seen.now.get(path) not in seen.unread, still=path in seen.now,
         ))
     if rows or not holds_secrets(path):
         return rows

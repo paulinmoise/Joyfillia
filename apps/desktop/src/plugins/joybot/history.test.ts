@@ -147,7 +147,7 @@ describe('when a door fails', () => {
   it('gives the question of a Share with the id its yes goes back with', async () => {
     const row = {
       what: 'file', kind: 'key', sentence: 'Looks like a key.', path: 'a.md', folder: '', inside: '', line: 2, places: 1,
-      save: { line: 'June', at: '2027-01-01T10:00:00Z' }, later: 0, gone: false, files: 0
+      save: { line: 'June', at: '2027-01-01T10:00:00Z' }, later: 0, gone: false, still: false, files: 0
     }
 
     const ask = { id: 'q1', saves: 2, found: [row], unseen: [], rest: true }

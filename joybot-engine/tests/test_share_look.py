@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import zipfile
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -188,6 +189,20 @@ def test_what_is_online_is_asked_at_the_address_the_saves_go_to(kept, bare, tmp_
     assert git(second, "rev-list", "--count", "--all").strip() == "1"
 
 
+def test_what_is_online_is_asked_of_the_other_remote_the_saves_go_to(kept, bare, tmp_path):
+    """The key is online already at the place the branch follows; the saves go to another, where it is not."""
+    other = "https://second.example/cakes.git"
+    second = an_online_copy(tmp_path, "second.git", other)
+    git(kept, "push", "-q", other, f"HEAD:refs/heads/{branch(kept)}")
+    saved(kept, {"k.md": a_key()}, "With a key")
+    git(kept, "push", "-q", "origin", "HEAD")
+    git(kept, "remote", "add", "second", other)
+    git(kept, "config", f"branch.{branch(kept)}.pushRemote", "second")
+    saved(kept, {"k.md": "gone\n"}, "Without")
+    assert said(asked(kept)) == [("k.md", "key")]
+    assert git(second, "rev-list", "--count", "--all").strip() == "1"
+
+
 def test_a_name_in_the_settings_that_looks_like_the_address_is_refused(kept, bare, tmp_path):
     saved(kept, {"a.md": "a\n"}, "A")
     git(kept, "config", f"remote.{ONLINE}.url", "https://decoy.example/cakes.git")
@@ -203,15 +218,15 @@ def test_a_save_shown_as_another_is_looked_at_as_it_goes(kept, bare):
     assert said(asked(kept)) == [("k.md", "key")]
 
 
-def test_older_saves_hidden_by_a_false_line_stop_the_share_in_words(kept, bare):
+def test_a_false_line_hides_no_older_save_from_the_look(kept, bare):
+    """git reads no such line since brief 391, so the key is found in the save it stands in, and asked about."""
     before = tip(kept)
     saved(kept, {"k.md": a_key()}, "With a key")
     last = saved(kept, {"k.md": "gone\n"}, "Without")
     (kept / ".git" / "info").mkdir(exist_ok=True)
     (kept / ".git" / "info" / "grafts").write_text(f"{last} {before}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="hidden") as refused:
-        online.share(str(kept))
-    assert "git" not in str(refused.value).lower() and on_line(bare, branch(kept)) == before
+    assert said(asked(kept)) == [("k.md", "key")]
+    assert on_line(bare, branch(kept)) == before
 
 
 def test_thousands_of_saves_are_looked_at(kept, bare):
@@ -434,6 +449,88 @@ def test_a_name_not_looked_at_yet_is_not_shown(kept, bare, monkeypatch):
     assert ask["rest"] is False and key not in json.dumps(ask)
 
 
+@pytest.mark.parametrize("still", [True, False])
+def test_a_key_taken_out_is_told_apart_from_a_file_that_is_gone(kept, bare, still):
+    saved(kept, {"k.md": f"{a_key()}\n"}, "With a key")
+    if still:
+        saved(kept, {"k.md": "gone\n"}, "Without")
+    else:
+        (kept / "k.md").unlink()
+        saved(kept, {"a.md": "a\n"}, "Without")
+    (row,) = asked(kept)["found"]
+    assert (row["gone"], row["still"]) == (True, still)
+
+
+def test_a_name_with_a_key_that_is_online_already_is_not_said_again(kept, bare):
+    """Only a new file's name goes: one that is online already went with an earlier save."""
+    name = f"{a_key()}.md"
+    saved(kept, {name: "a\n"}, "A")
+    git(kept, "push", "-q", "origin", "HEAD")
+    saved(kept, {name: "b\n"}, "B")
+    assert online.share(str(kept)) == {"shared": 1}
+
+
+# ── more found than one check lists ───────────────────────────────────────────
+
+
+def test_every_file_is_said_when_there_are_more_findings_than_one_check_lists(kept, bare, monkeypatch):
+    monkeypatch.setattr(scan, "MOST_FINDINGS", 3)
+    saved(kept, {f"f{n}.md": a_key() for n in range(6)}, "Keys")
+    assert sorted(said(asked(kept))) == [(f"f{n}.md", "key") for n in range(6)]
+
+
+def test_every_save_line_is_said_when_there_are_more_findings_than_one_check_lists(kept, bare, monkeypatch):
+    monkeypatch.setattr(scan, "MOST_FINDINGS", 3)
+    for _ in range(6):
+        git(kept, "commit", "-q", "--allow-empty", "-m", f"Use {a_key()}")
+    (row,) = asked(kept)["found"]
+    assert (row["what"], row["later"]) == ("line", 5)
+
+
+def test_every_name_is_said_when_there_are_more_findings_than_one_check_lists(kept, bare, monkeypatch):
+    monkeypatch.setattr(scan, "MOST_FINDINGS", 3)
+    keys = [a_key() for _ in range(6)]
+    saved(kept, {f"{key}.md": "a\n" for key in keys}, "Names")
+    ask = asked(kept)
+    (row,) = ask["found"]
+    assert (row["what"], row["places"]) == ("name", 6) and not any(key in json.dumps(ask) for key in keys)
+
+
+def test_what_was_found_before_the_time_ran_out_is_said(kept, bare, monkeypatch):
+    saved(kept, {"k.md": a_key(), "a.md": "a\n"}, "Two")
+    real = look.scan.check_files
+
+    def out_of_time_after_the_first_finding(files, seconds):
+        files = list(files)
+        found = real(files, seconds=seconds)
+        if files[0][0] == "names" or files[0][1].startswith(b"tree "):
+            return found
+        return [*found, scan.Finding("", "", 0, "too-slow", False, "")]
+
+    monkeypatch.setattr(look.scan, "check_files", out_of_time_after_the_first_finding)
+    ask = asked(kept)
+    assert said(ask) == [("k.md", "key")] and [(row["kind"], row["files"]) for row in ask["unseen"]] == [("too-slow", 1)]
+
+
+def test_a_list_of_the_saves_that_lies_hides_nothing(kept, bare):
+    """git may keep a list of the saves and what each stands on, beside them. Whoever writes in the folder writes it."""
+    first = tip(kept)
+    saved(kept, {"k.md": a_key()}, "With a key")
+    without = saved(kept, {"k.md": "gone\n"}, "Without")
+    last = saved(kept, {"a.md": "a\n"}, "A")
+    git(kept, "commit-graph", "write", "--reachable")
+    place = kept / ".git" / "objects" / "info" / "commit-graph"
+    data = bytearray(place.read_bytes())
+    chunks = {bytes(data[at:at + 4]): int.from_bytes(data[at + 4:at + 12], "big") for at in range(8, 8 + 12 * data[6], 12)}
+    ids = [data[chunks[b"OIDL"] + 20 * n:][:20].hex() for n in range(4)]
+    parent = chunks[b"CDAT"] + 36 * ids.index(without) + 20
+    data[parent:parent + 4] = ids.index(first).to_bytes(4, "big")
+    place.chmod(0o600)
+    place.write_bytes(data)
+    assert git(kept, "rev-list", f"{first}..{last}").split() == [last, without], "the list does lie"
+    assert said(asked(kept)) == [("k.md", "key")]
+
+
 # ── the yes ───────────────────────────────────────────────────────────────────
 
 
@@ -516,6 +613,346 @@ def test_the_key_is_in_no_answer_log_error_or_new_file(kept, bare, tmp_path, mon
     assert key not in json.dumps(ask) + caplog.text + str(refused.value) + repr(refused.value.__context__)
     assert ask["id"] not in caplog.text
     assert [name for _, _, files in os.walk(scratch) for name in files] == []
+
+
+# ── a folder that holds only the newest saves (brief 394) ─────────────────────
+
+
+def moved_on(folder, text: str) -> str:
+    """One more save in the online copy, made on the computer all of its saves are on."""
+    last = saved(folder, {"prices.md": text}, text)
+    git(folder, "push", "-q", "origin", "HEAD")
+    return last
+
+
+@pytest.fixture
+def shallow(kept, bare, tmp_path):
+    """A folder with only the last two of the saves, as some programs fetch one, on a new branch of its own."""
+    git(".", "config", "--global", "protocol.file.allow", "always")
+    git(".", "config", "--global", "--remove-section", f"url.{bare.as_posix()}")
+    git(".", "config", "--global", f"url.file://{bare.as_posix()}.insteadOf", ONLINE)
+    for text in ("two\n", "three\n", "four\n"):
+        moved_on(kept, text)
+    place = tmp_path / "Shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "2", ONLINE, str(place)], check=True, timeout=30)
+    git(place, "checkout", "-q", "-b", "new")
+    git(place, "config", "branch.new.remote", "origin")
+    git(place, "config", "branch.new.merge", "refs/heads/new")
+    return place
+
+
+@pytest.mark.parametrize("online_moved_on", [False, True])
+def test_a_folder_without_its_older_saves_shares_a_new_branch(kept, bare, shallow, online_moved_on):
+    last = saved(shallow, {"June.md": "June\n"}, "June")
+    if online_moved_on:
+        moved_on(kept, "five\n")
+    assert online.share(str(shallow)) == {"shared": 1}
+    assert on_line(bare, "new") == last
+
+
+def test_a_folder_without_its_older_saves_still_has_its_look(kept, bare, shallow):
+    saved(shallow, {"k.md": a_key()}, "With a key")
+    moved_on(kept, "five\n")
+    ask = asked(shallow)
+    assert said(ask) == [("k.md", "key")] and "refs/heads/new" not in git(bare, "for-each-ref")
+    assert online.share(str(shallow), yes=ask["id"]) == {"shared": 1}
+
+
+def test_a_folder_without_its_older_saves_gets_the_latest(kept, bare, shallow):
+    git(shallow, "checkout", "-q", "-")
+    last = moved_on(kept, "five\n")
+    assert online.get_latest(str(shallow))["brought_in"] == 1 and tip(shallow) == last
+    last = saved(shallow, {"June.md": "June\n"}, "June")
+    assert online.share(str(shallow)) == {"shared": 1} and on_line(bare, branch(shallow)) == last
+
+
+def test_an_older_save_that_is_here_and_hidden_still_stops_the_share(kept, bare):
+    """The list of where the saves begin, written by hand: the save below it is on this computer, and would go unseen."""
+    git(kept, "checkout", "-q", "-b", "new")
+    git(kept, "config", "branch.new.remote", "origin")
+    git(kept, "config", "branch.new.merge", "refs/heads/new")
+    saved(kept, {"k.md": a_key()}, "With a key")
+    last = saved(kept, {"k.md": "gone\n"}, "Without")
+    before = git(bare, "for-each-ref")
+    (kept / ".git" / "shallow").write_text(f"{last}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="hidden") as refused:
+        online.share(str(kept))
+    assert "git" not in str(refused.value).lower() and git(bare, "for-each-ref") == before
+
+
+def a_hidden_save(kept) -> tuple[str, Callable, Callable]:
+    """A save with a key, a clean one on it, and how an Agent takes the first away as if it was never here, and back."""
+    with_key = saved(kept, {"k.md": a_key()}, "With a key")
+    without = saved(kept, {"k.md": "gone\n"}, "Without")
+    begins, place = kept / ".git" / "shallow", kept / ".git" / "objects" / with_key[:2] / with_key[2:]
+    aside = kept.parent / "aside"
+
+    def hide():
+        place.rename(aside)
+        begins.write_text(f"{without}\n", encoding="utf-8")
+
+    def bring_back():
+        aside.rename(place)
+        begins.unlink()
+
+    return with_key, hide, bring_back
+
+
+def test_a_save_hidden_while_the_look_runs_and_back_for_the_send_does_not_go(kept, bare, monkeypatch):
+    _, hide, bring_back = a_hidden_save(kept)
+    before, real = git(bare, "for-each-ref"), online._look.look
+
+    def hidden_for_the_look(*args, **more):
+        hide()
+        try:
+            return real(*args, **more)
+        finally:
+            bring_back()
+
+    monkeypatch.setattr(online._look, "look", hidden_for_the_look)
+    with pytest.raises(ValueError):
+        online.share(str(kept))
+    assert git(bare, "for-each-ref") == before
+
+
+def test_a_save_below_where_the_saves_begin_that_comes_back_for_the_send_does_not_go(kept, tmp_path, monkeypatch):
+    """The list of where the saves begin stays as it is; only the older save is away during the look. The online copy
+    takes a folder without its older saves, so nothing but the send itself keeps that one here."""
+    place = an_online_copy(tmp_path, "online.git", ONLINE)
+    git(place, "config", "receive.shallowUpdate", "true")
+    git(kept, "remote", "add", "origin", ONLINE)
+    git(kept, "config", f"branch.{branch(kept)}.remote", "origin")
+    git(kept, "config", f"branch.{branch(kept)}.merge", f"refs/heads/{branch(kept)}")
+    with_key, hide, _ = a_hidden_save(kept)
+    hide()
+    last, real = tip(kept), online._look.look
+
+    def back_after_the_look(*args, **more):
+        answer = real(*args, **more)
+        (kept.parent / "aside").rename(kept / ".git" / "objects" / with_key[:2] / with_key[2:])
+        return answer
+
+    monkeypatch.setattr(online._look, "look", back_after_the_look)
+    assert online.share(str(kept)) == {"shared": 1}
+    assert on_line(place, branch(kept)) == last
+    assert with_key not in git(place, "cat-file", "--batch-all-objects", "--batch-check")
+
+
+def test_a_yes_given_while_a_save_was_hidden_does_not_serve_once_it_is_back(kept, bare):
+    _, hide, bring_back = a_hidden_save(kept)
+    git(kept, "checkout", "-q", "-b", "new")
+    git(kept, "config", "branch.new.remote", "origin")
+    git(kept, "config", "branch.new.merge", "refs/heads/new")
+    saved(kept, {".env": "A=1\n"}, "Set up")
+    hide()
+    yes = asked(kept)["id"]
+    bring_back()
+    assert ("k.md", "key") in said(asked(kept, yes=yes)) and "refs/heads/new" not in git(bare, "for-each-ref")
+
+
+def test_an_online_copy_without_the_older_saves_either_is_said_truly(kept, bare, shallow, tmp_path):
+    empty = an_online_copy(tmp_path, "empty.git", "https://empty.example/cakes.git")
+    git(shallow, "remote", "set-url", "origin", "https://empty.example/cakes.git")
+    saved(shallow, {"June.md": "June\n"}, "June")
+    with pytest.raises(ValueError) as refused:
+        online.share(str(shallow))
+    assert str(refused.value) == online._NOT_ALL_HERE and git(empty, "for-each-ref") == ""
+
+
+def test_the_latest_of_a_branch_that_is_not_online_yet_is_said_truly(kept, bare):
+    git(kept, "checkout", "-q", "-b", "new")
+    git(kept, "config", "branch.new.remote", "origin")
+    git(kept, "config", "branch.new.merge", "refs/heads/new")
+    with pytest.raises(ValueError) as refused:
+        online.get_latest(str(kept))
+    assert str(refused.value) == online._NOT_ONLINE_YET
+
+
+# ── where the saves go, asked again right before they go (brief 394) ──────────
+
+DECOY = "https://decoy.example/cakes.git"
+
+
+@pytest.fixture
+def decoy(tmp_path):
+    return an_online_copy(tmp_path, "decoy.git", DECOY)
+
+
+def a_program(tmp_path) -> tuple[str, Path]:
+    """A program a setting may name, and the file it makes when it runs."""
+    ran, place = tmp_path / "it-ran", tmp_path / "program.sh"
+    place.write_text(f'#!/bin/sh\ntouch "{ran.as_posix()}"\nexit 1\n', encoding="utf-8", newline="\n")
+    place.chmod(0o755)
+    return place.as_posix(), ran
+
+
+def _in_its_settings(folder, text: str, file: str = "config") -> None:
+    """Written into the folder's settings as an Agent may: the file itself, no git."""
+    with open(Path(folder) / ".git" / file, "a", encoding="utf-8", newline="\n") as opened:
+        opened.write(text)
+
+
+def _in_the_worktrees(folder, text: str) -> None:
+    _in_its_settings(folder, "[extensions]\n\tworktreeConfig = true\n")
+    _in_its_settings(folder, text, "config.worktree")
+
+
+def _by_an_include(folder, text: str) -> None:
+    _in_its_settings(folder, text, "more")
+    _in_its_settings(folder, "[include]\n\tpath = more\n")
+
+
+PUSHURL = f'[remote "origin"]\n\tpushurl = {DECOY}\n'
+WRITTEN = {
+    "pushInsteadOf": lambda folder, program: _in_its_settings(
+        folder, f'[url "{folder.parent.as_posix()}/decoy.git"]\n\tpushInsteadOf = {ONLINE}\n'),
+    "insteadOf": lambda folder, program: _in_its_settings(
+        folder, f'[url "{folder.parent.as_posix()}/decoy.git"]\n\tinsteadOf = {ONLINE}\n'),
+    "pushurl": lambda folder, program: _in_its_settings(folder, PUSHURL),
+    "pushRemote": lambda folder, program: _in_its_settings(
+        folder, f'[remote "second"]\n\turl = {DECOY}\n[branch "{branch(folder)}"]\n\tpushRemote = second\n'),
+    "pushDefault": lambda folder, program: _in_its_settings(
+        folder, f'[remote "second"]\n\turl = {DECOY}\n[remote]\n\tpushDefault = second\n'),
+    "credential.helper": lambda folder, program: _in_its_settings(folder, f"[credential]\n\thelper = {program}\n"),
+    "core.sshCommand": lambda folder, program: _in_its_settings(folder, f"[core]\n\tsshCommand = {program}\n"),
+    "an include": lambda folder, program: _by_an_include(folder, PUSHURL),
+    "config.worktree": lambda folder, program: _in_the_worktrees(folder, PUSHURL),
+    "a helper in config.worktree": lambda folder, program: _in_the_worktrees(folder, f"[credential]\n\thelper = {program}\n"),
+}
+
+
+def after_the_look(monkeypatch, then) -> None:
+    real = online._look.look
+
+    def look_then(*args, **more):
+        answer = real(*args, **more)
+        then()
+        return answer
+
+    monkeypatch.setattr(online._look, "look", look_then)
+
+
+def nothing_was_sent(bare, decoy, before, ran) -> bool:
+    return git(bare, "for-each-ref") == before and git(decoy, "for-each-ref") == "" and not ran.exists()
+
+
+@pytest.mark.parametrize("which", WRITTEN)
+def test_a_setting_written_while_the_look_runs_sends_nothing(kept, bare, decoy, tmp_path, monkeypatch, which):
+    program, ran = a_program(tmp_path)
+    saved(kept, {"a.md": "a\n"}, "A")
+    before = git(bare, "for-each-ref")
+    after_the_look(monkeypatch, lambda: WRITTEN[which](kept, program))
+    with pytest.raises(ValueError) as refused:
+        online.share(str(kept))
+    assert nothing_was_sent(bare, decoy, before, ran)
+    assert DECOY not in str(refused.value) and "git" not in str(refused.value).lower()
+
+
+@pytest.mark.parametrize("which", WRITTEN)
+def test_a_setting_written_between_the_question_and_the_yes_sends_nothing(kept, bare, decoy, tmp_path, which):
+    program, ran = a_program(tmp_path)
+    saved(kept, {".env": "A=1\n"}, "Set up")
+    yes, before = asked(kept)["id"], git(bare, "for-each-ref")
+    WRITTEN[which](kept, program)
+    try:
+        answer = online.share(str(kept), yes=yes)
+    except ValueError:
+        pass
+    else:
+        assert answer["ask"]["id"] != yes, "another place: asked about anew"
+    assert nothing_was_sent(bare, decoy, before, ran)
+
+
+@pytest.mark.parametrize("which", WRITTEN)
+def test_a_setting_written_after_a_yes_was_taken_sends_nothing(kept, bare, decoy, tmp_path, monkeypatch, which):
+    program, ran = a_program(tmp_path)
+    saved(kept, {".env": "A=1\n"}, "Set up")
+    yes, before = asked(kept)["id"], git(bare, "for-each-ref")
+    real = online._look.answered
+
+    def taken_then_written(*args):
+        answer = real(*args)
+        WRITTEN[which](kept, program)
+        return answer
+
+    monkeypatch.setattr(online._look, "answered", taken_then_written)
+    with pytest.raises(ValueError):
+        online.share(str(kept), yes=yes)
+    assert nothing_was_sent(bare, decoy, before, ran)
+
+
+def as_git_starts(monkeypatch, command: str, then) -> list[str]:
+    """`then` is done once git was told to do `command`, and before it starts: nothing can look again after it."""
+    real, done = history._start_and_wait, []
+
+    def written_first(given, *args, **more):
+        if command in given and not done:
+            done.append(command)
+            then()
+        return real(given, *args, **more)
+
+    monkeypatch.setattr(history, "_start_and_wait", written_first)
+    return done
+
+
+@pytest.mark.parametrize("command", ["ls-remote", "push"])
+@pytest.mark.parametrize("which", WRITTEN)
+def test_a_setting_written_as_git_starts_turns_nothing(kept, bare, decoy, tmp_path, monkeypatch, which, command):
+    """The last moment there is: git reads the settings that were judged, and not the folder's file of them."""
+    program, ran = a_program(tmp_path)
+    last, before = saved(kept, {"a.md": "a\n"}, "A"), git(bare, "for-each-ref")
+    done = as_git_starts(monkeypatch, command, lambda: WRITTEN[which](kept, program))
+    if command == "push":
+        assert online.share(str(kept)) == {"shared": 1}
+        assert on_line(bare, branch(kept)) == last
+        before = git(bare, "for-each-ref")
+    else:
+        with pytest.raises(ValueError):
+            online.share(str(kept))
+    assert done and nothing_was_sent(bare, decoy, before, ran)
+
+
+def test_settings_changed_and_changed_back_during_the_look_turn_nothing(kept, bare, decoy, tmp_path, monkeypatch):
+    last = saved(kept, {"a.md": "a\n"}, "A")
+    settings = kept / ".git" / "config"
+    as_it_was = settings.read_bytes()
+    after_the_look(monkeypatch, lambda: (WRITTEN["pushurl"](kept, ""), settings.write_bytes(as_it_was)))
+    as_git_starts(monkeypatch, "push", lambda: WRITTEN["pushInsteadOf"](kept, ""))
+    assert online.share(str(kept)) == {"shared": 1}
+    assert on_line(bare, branch(kept)) == last and git(decoy, "for-each-ref") == ""
+
+
+def test_another_branch_taken_up_during_the_look_sends_nothing(kept, bare, decoy, tmp_path, monkeypatch):
+    saved(kept, {"a.md": "a\n"}, "A")
+    before = git(bare, "for-each-ref")
+    git(kept, "branch", "-q", "other")
+    after_the_look(monkeypatch, lambda: git(kept, "symbolic-ref", "HEAD", "refs/heads/other"))
+    with pytest.raises(ValueError):
+        online.share(str(kept))
+    assert git(bare, "for-each-ref") == before
+
+
+def test_the_online_mark_moved_during_the_look_changes_nothing_of_what_goes(kept, bare, monkeypatch):
+    with_key = saved(kept, {"a.md": "a\n"}, "A")
+    mark = f"refs/remotes/origin/{branch(kept)}"
+    after_the_look(monkeypatch, lambda: git(kept, "update-ref", mark, f"{with_key}~1"))
+    assert online.share(str(kept)) == {"shared": 1}
+    assert on_line(bare, branch(kept)) == with_key == tip(kept, mark)
+
+
+def test_a_yes_nearly_ten_minutes_old_is_judged_as_the_settings_are_then(kept, bare, decoy, monkeypatch):
+    last = saved(kept, {".env": "A=1\n"}, "Set up")
+    now = [1000.0]
+    monkeypatch.setattr(look, "_clock", lambda: now[0])
+    first = asked(kept)["id"]
+    now[0] += look.HELD_FOR_S - 1
+    settings = kept / ".git" / "config"
+    as_it_was = settings.read_bytes()
+    WRITTEN["pushInsteadOf"](kept, "")
+    with pytest.raises(ValueError, match="somewhere other than its online copy"):
+        online.share(str(kept), yes=first)
+    settings.write_bytes(as_it_was)
+    assert online.share(str(kept), yes=first) == {"shared": 1} and on_line(bare, branch(kept)) == last
 
 
 # ── a push by id leaves the folder as a push by name did ──────────────────────

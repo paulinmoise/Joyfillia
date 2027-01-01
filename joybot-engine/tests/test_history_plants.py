@@ -1053,8 +1053,8 @@ GIT_CALLS: dict[str, int] = {
     "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 25,
     "bring_back": 20, "undone": 7, "let_go": 5, "look_back": 15, "back_to": 18, "saves": 6, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 18,
-    "merge_copy": 43, "changed_files": 10, "throw_away": 8, "kept_files": 11, "keep_folders_version": 33, "online_status": 5, "share": 16,
-    "get_latest": 11, "review_address": 12, "bring_back_copy": 34,
+    "merge_copy": 43, "changed_files": 10, "throw_away": 8, "kept_files": 11, "keep_folders_version": 33, "online_status": 4, "share": 10,
+    "get_latest": 7, "review_address": 4, "bring_back_copy": 34,
 }
 """Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
 must cost the public calls (24 then; 25 since brief 326's `changed_files`) nothing more (brief 279, S5). `merge_copy` has one
@@ -1074,7 +1074,9 @@ Since brief 391 the hidden saves are read in a git of their own, so that a broke
 is in the way, and one less to know the save.
 Since brief 393 what Undo all takes away is kept and comes back byte for byte: `undo_all` (21 until then) reads the folder's
 marks and its private list once more, hashes the files as they are, and has the folder's own list forget their sizes;
-`bring_back` (17) takes the files that are there as they are, in a list of its own."""
+`bring_back` (17) takes the files that are there as they are, in a list of its own.
+Since brief 394 a folder's online copy is read out of the settings that were judged, in the one call that judges them:
+`online_status` (5), `share` (16), `get_latest` (11) and `review_address` (12) asked git for each setting by its name."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 
