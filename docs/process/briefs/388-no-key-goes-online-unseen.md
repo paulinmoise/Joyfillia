@@ -1,0 +1,126 @@
+# 388: no key goes online unseen with "Share them"
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 3 (keys; what leaves the computer cannot be taken back)
+- **Way of working:** turn-based
+- **Runs on:** Opus 5.6 (`claude-opus-5-6`), high effort, cloud (why: no Windows needed to build; the computer is held by the whole suite)
+- **Base:** `origin/joint-191` (everything built on 1 January with brief 386, joined, not merged to `main` yet)
+- **Approach first:** yes: write it under "Approach" (files, slices, risks, the tests you will see fail first, a picture of the question beside JF-11), push, and stop until it is approved
+
+## Goal
+
+"Share them" in Save and share sends every save to the folder's online copy, and no file in them is looked at. A Save, and the first save Joyfillia makes, take in `.env` and key files like any other. So a person's keys go online at the first Share without a word. After this job the person is told before anything is sent, by file, and nothing goes unless they say so.
+
+The rule belongs in `history_online.py` (what goes online, and when); what looks like a key is `secretscan.py`'s alone, as `publish.py` already asks it. Does it solve today's problem; does it make the next change easier.
+
+## Read first
+
+- `joybot-engine/addon/joybot/history_online.py` (`share`, lines 200 to 250), `history._run`; `secretscan.py`; how `publish.py` asks it and says what it found, and its dialog (drawings JF-26 to JF-30, "Share to the web with the key check's finding")
+- `apps/desktop/src/plugins/joybot/shell/SaveAndShare.tsx`, `history.ts`, `design/screens/JF-11-save-and-share.png`
+- The card of an Agent's own `git push` (`outside.py`, `handoff.py`, `approvals.ts`)
+- [The code standard](../../engineering/code-standard.md), parts 1 to 4
+
+## In scope
+
+- `history_online.py`, its door, a new pure file if the rule needs one, `SaveAndShare.tsx` and its words, tests
+- One proposal picture in `docs/process/daily/`
+
+## Not in scope
+
+`secretscan.py`'s own rules (a fault in them is reported). `history.py`, Undo all, bringing back a save, copies (briefs 384 and 385 change them now). Taking a key out of saves already made. The engine's folders, existing tests, CI config, "Done when", `VERSION`.
+
+## Constraints
+
+- **Ruling of the orchestrator, to build by:** everything that would go is looked at: each version of each file in every save that is not online yet, not only the files as they are now, for a key saved and then deleted goes online too. What is found is said by the file's name, the kind and the save, never by the key itself, on no screen, in no log, in no error. The person may go on knowing it ("Share anyway"); the yes holds only for what was shown: a later save, or another finding, asks again. Names that are nearly always keys (`.env`, `id_rsa`, `*.pem`, `*.pfx` and their kin) are said even when nothing in them could be read as one.
+- What cannot be looked at (too large, packed, not text, out of time) is said as not looked at; it never passes in silence and never blocks for ever.
+- git is run only through the add-on's own way of running it. No walk or look happens on the 4-second reading of the panel; only at the press.
+- Say what it costs on 200 saves of 5,000 files, and how long the press waits (`LONG_WAIT_MS`, `long_acts.py`).
+- Plain, true sentences; never the word git. No new dependency. The documents name no other product.
+- An Agent's own push raises a card today. Say in the approach whether the same answer can stand on that card from the same function, and do it if it is small; else write the words for known issues.
+
+## Threat note
+
+An honest person who never heard of `.env`; an Agent that saved a key into a file with an ordinary name; a key in an older version only; a key in the save's own line, in a file's name, in a branch's name; a file that changed between the look and the push (the saves looked at are the ones pushed: prove it by their ids); a history with thousands of saves; a binary that holds a key; a copy's saves merged in. The look must not itself spread the key: no temporary file left, nothing in the store, nothing in the log.
+
+## Your machine
+
+A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 or later; the screens' tests need the pinned node and pnpm, then `pnpm install --frozen-lockfile` at the root. Such tools go into your own sandbox, never into the project. Run only the test files of what you change, `ruff`, types and lint; the whole suite runs on Windows afterwards. Keys in tests are made up and put together in the test, as the existing ones do, so no scanner finds one in the files.
+
+## Skills to load
+
+`agent-skills:test-driven-development`, `agent-skills:security-and-hardening` (work on if your machine lacks them)
+
+## Done when
+
+- New tests, each seen failing first: each row of the threat note; nothing is sent when something is found and no yes came; the yes for one finding does not serve for another; the key never appears in an answer, a log or an error.
+- The tests of `history_online.py`, its doors and the panel pass; `ruff check joybot-engine`, `pnpm run typecheck` and eslint on the changed files give no error; the engine diff (`git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"`) prints nothing.
+- "Report", 30 lines at most. Push your own branch; never `main`.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- the approach has to change, or something outside the scope must be touched
+- a secret or a permission is needed
+
+## Approach
+
+**State: waiting for approval.** Written 1 January 2027 on `90d0e9d078` (`joint-191`). Picture beside JF-11: [the proposal](../daily/2027-01-01-388-proposal.png). "Seen" was run here (Linux, git 2.56, Python 3.14) in throwaway folders; no product code is written.
+
+**What I found**
+
+- **Today's count can miss a save that goes (seen).** `share` counts what is not on any remote this computer remembers (`--not --remotes`). A mark left by another remote, or written by an Agent, hides a save: it said 2 where the online copy lacked 3. So the look asks the online copy itself what it has, at the address the push goes to (`pushurl` first).
+- **Other ways a save hides from a walk (seen):** a replaced save shows other files than the ones sent (the walk turns replacing off); a false line of parents (`info/grafts`) hides older saves (the online copy turned that push down here, but that is its choice, not ours). For that one the parents are read from the saves themselves, and a save that is neither looked at nor online stops the press in words.
+- **Pushing by id works (seen).** The save looked at went, a newer one made meanwhile did not.
+
+**How it works.** One door, one press. `share(folder, yes=None)`:
+
+1. Takes the tip's id, asks the online copy what it has, and lists what is missing there.
+2. Looks at each missing save's own text (line, maker), the branch's name, every file name, and each version of each file once. A merge gives the files that are in neither side, so a copy's saves are covered.
+3. Nothing found, everything looked at: pushes `<that id>:refs/heads/<branch>`, never the branch by its name. No question.
+4. Otherwise sends nothing and answers with the question and a random id, held in memory for 10 minutes.
+5. "Share anyway" sends that id back. It counts once, for the same folder, address, branch and tip. Anything else, a later save included, is looked at anew and asks again.
+
+**Files**
+
+- `share_look.py` (new, about 250 lines): what goes, what is said, which yes counts. The deciding is pure; git is handed in.
+- `history_online.py`: `share` only; the ask and the push through `_run` and `_reach`, which takes a time limit.
+- `secretscan.py`, **one public function, please approve:** `check_files(files, seconds)`, the same search and opening `pack` does, on bytes in memory. No rule changes. Without it the versions must be written to a folder for `pack` (spreads the key), a private name read (standard, rule 3), or archives and documents left unopened (`check_text`).
+- Key-like names: `history.holds_secrets`, the one list, called and not edited. On this project's 25,144 files it names 12. Its cost: `.env.example` and `id_rsa.pub` are said too.
+- `plugin_api.py` (the door takes `yes`), `history.ts`, `SaveAndShare.tsx`, `ShareQuestion.tsx` (new), words in `i18n/en/shell.ts`, tests.
+
+**What is never repeated.** The key check gives a kind and a line, no value. A file name or save line that itself holds a key is not shown: "A file's name, in notes", "the save of 1 Jan, 11:42". Names pass `shown.visible`. Nothing goes to the disk, the store or a log.
+
+**Not looked at, and said:** over 25 MB, a kind the key check cannot read, a file missing on this computer, out of time. Names and lines come first, then the smallest files, so what runs out is the largest.
+
+**What it costs (measured here; Windows not measured)**
+
+- 200 saves of 5,000 files, 9,975 versions, 37 MB: **3.7 s**, of which the key check 3.0 s. 3,000 saves, 30,490 versions, 114 MB: 10.7 s and about 260 MB of memory with everything read at once; the build reads in parts of at most 25 MB.
+- This project's own last 209 saves, pictures among them, 13 MB: 8.5 s (1.6 MB a second). 11 findings, so a code project will be asked now and then.
+- The press: asking at most 30 s, looking at most 30 s, the push what is left of 150 s (120 at most), 20 s to end it: 170 s, inside `LONG_WAIT_MS` (180 s). So no `long_acts.py`. Nothing is added to the 4-second reading.
+
+**Slices, each with its test seen failing first**
+
+1. `check_files`: the same findings as `pack` for text, two-byte text, a document, an archive; a time limit; no value in the answer.
+2. What goes: a key in an older version only; in a merged copy; in the merge itself; behind another remote's mark; behind a replaced save; behind a false parent; 3,000 saves.
+3. What is said: `.env` and `id_rsa` with nothing readable in them; a key in an ordinary file, a save's line, a file's name, the branch's name; a binary with a key; too large, unreadable, out of time.
+4. `share` and the door: nothing sent without a yes; a yes used twice, for another finding, after a later save, for another folder, or made up does not serve; a save made between the look and the push stays here, proved by ids; the key is in no answer, log, error or new file.
+5. The question on screen: "Do not share" is the solid button and takes the focus; Escape sends nothing; a second question replaces the first.
+
+**An Agent's own push: not small, so for known issues.** Its card is made from the command's words before it runs; the push runs later, can name any branch, tag or address, and cannot be held to the ids looked at. Words: "An Agent's own push raises a card that does not say whether the saves hold a key. The Owner sees the command, not the files. Owner: `outside.py`. Revisit: when an Agent shares through a tool of Joyfillia's, which can call `share_look`."
+
+**Risks**
+
+- One more call to the online copy for each press that has something to send.
+- A key hidden on purpose still passes: the key check's own written limit. Values in the Vault are not matched here, as in publish (known issues, "Not wired yet").
+- An online copy that changes between the look and the push: the push is never forced, so it is refused as today.
+
+**Base tests here:** `test_history`, `test_long_acts` 75 passed; `test_secretscan` 361 passed, 2 skipped; `test_history_online` 130 passed, 2 skipped, **1 failed before any change**: `…finding_6_a_push_the_online_copy_declines…` writes a hook without the run permission Linux needs. I leave it as it is. Screen tests not run: they need Node 26, which I set up for slice 5.
+
+**Two questions.** Today's problem: yes, no key goes online unsaid. The next change: easier, since "what would go online" gets one owner that an Agent's share can call later.
+
+**To approve:** the new function in `secretscan.py`; the question and its words as drawn; the known-issues words in place of the card.
+
+## Report
+
+## Verification
