@@ -1293,3 +1293,9 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **A copy that held a folder with a history of its own could not be thrown away on Windows,** and the reason given was false ("something on this computer is using its files"): git keeps its saves read-only, and our removal did not expect that. Mended. Linux's tests could not see it.
 - Eight tests held only on other systems or by the clock. Of note: **on this computer `git.exe` is a small starter; ending it leaves the real git at work.** The app ends the whole tree of programs; a test that ends git must too.
 - **Seen on the walk, small:** the throw-away question on a Session's strip does not name a folder with its own history (the sentence after a merge does); the strip says "Nothing changed yet" while a new file stands in the copy, until it is looked at again; words typed while a copy is being made are lost; the engine's own line above the message box keeps old counts after a share.
+
+## Found by 398's builder by reading (2 January 2027; open, owner: the orchestrator)
+
+- **Two Memories of Agents, each holding one of the engine's own `<memory-context>` tags, hide every recalled line between them from every Agent,** an Owner's correction too: the engine cuts from tag to tag (`agent/memory_context.py:15`). On `main` today; being closed by brief 398.
+- **`brain_search` gives a Memory's words without drawing hidden signs,** and does not say that a name or a date in them proves nothing. Who, where and when stand in fields of their own there, so nobody is credited falsely by the line's shape.
+- **A note's line in the folder still ends with who and when** (`notes.line`): putting them first needs a way to read the pages already written, which a person edits by hand. Wants a ruling.
