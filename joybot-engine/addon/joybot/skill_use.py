@@ -23,6 +23,7 @@ from typing import Any
 
 from . import folder as folder_rule
 from .actions import Call, Refuse
+from .attach import ADDON_NAME
 from .books import SKILL_TOLD_KEY
 from .inbox import Inbox
 from .library import SKILLS, Library, Shelf
@@ -70,7 +71,7 @@ COULD_NOT_CHECK = (
     "JoyBot: Joyfillia could not check this skill just now, so it is not used. Try once more; if it happens again, go on "
     "without it and tell the Owner."
 )
-"""What the Agent alone is told when the engine cannot say which file it would read."""
+"""What the Agent alone is told when the engine cannot say which file it would read, or is not to be asked."""
 
 _MOST_NAME = 60
 """The most letters of a skill's name that are shown: what nobody recorded may be called anything."""
@@ -94,11 +95,23 @@ def check(call: Call) -> Refuse | None:
     its words in the Task's prompt as they are when the Task runs."""
     if call.tool == "kanban_create" and _names_a_skill(call.args.get("skills")):
         return Refuse(TASK_WITHOUT_SKILLS)
-    if call.tool != "skill_view" or call.books is None or _held(call) is None:
+    if call.tool != "skill_view":
+        return None
+    if _not_to_be_asked(call.args.get("name"), call.args.get("file_path")):
+        return Refuse(COULD_NOT_CHECK)
+    if call.books is None or _held(call) is None:
         return None
     time.sleep(_REPLACED_WAIT_S)
     held = _held(call)  # everything again, from which file it is: not only whether that one is as it was
     return _refused(call, held) if isinstance(held, HeldSkill) else held
+
+
+def _not_to_be_asked(name: Any, file_path: Any) -> bool:
+    """What is refused before the engine is asked. A name with this add-on before a colon: it brings no skill, and the
+    question alone would load it again while the engine walks its hooks. And a skill's file with a colon: no file of a
+    skill is named so, and on Windows it opens a second stream, which no hash sees. What is no text is the engine's."""
+    ours = isinstance(name, str) and ADDON_NAME in name.casefold().split(":")[:-1]
+    return ours or (isinstance(file_path, str) and ":" in file_path)
 
 
 def _names_a_skill(skills: Any) -> bool:

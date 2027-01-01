@@ -609,6 +609,97 @@ def test_400_a_plugins_skill_whose_file_is_gone_hides_no_other_of_that_name(worl
     assert "By hand." in _served("kitchen:bake")["content"]
 
 
+@pytest.mark.parametrize("asked", ["joybot:x", "JoyBot:x", "plugin:joybot:x", "plugin:JOYBOT:x", "joybot:", "x:joybot:y"])
+def test_400_a_name_that_leads_to_our_own_add_on_is_refused_before_the_engine_is_asked(world, engine, shelved, asked):
+    """Asked for such a name the engine loads its memory provider again, which is this add-on: its hooks are taken off
+    and put back at the end of the list while the engine walks it, and another plugin's check is passed over."""
+    from hermes_cli import plugins
+    from plugins.memory import load_memory_provider
+
+    ours = world.root / "profiles" / "frank" / "plugins" / "joybot"  # in the add-on's place, one that only has a hook
+    ours.mkdir(parents=True)
+    (ours / "__init__.py").write_text(
+        "def hook(**_):\n    return None\n\n\ndef register(ctx):\n    ctx.register_memory_provider(object())\n"
+        "    ctx.register_hook('pre_tool_call', hook)\n", encoding="utf-8")
+    plugins.discover_plugins()
+    assert load_memory_provider("joybot") is not None  # a Session's start
+    manager = plugins.get_plugin_manager()
+    plugins.PluginContext(plugins.PluginManifest(name="another", source="user"), manager).register_hook(
+        "pre_tool_call", lambda **_: None)
+    hooks = manager._hooks["pre_tool_call"]
+    before = list(hooks)
+
+    verdict = _use(engine, asked)
+    assert (verdict.kind, verdict.message) == ("refuse", COULD_NOT_CHECK) and shelved.told() == []
+    assert manager._hooks["pre_tool_call"] is hooks and hooks == before
+
+    _served("joybot:x")
+    assert manager._hooks["pre_tool_call"] != before  # what the question would have done
+
+
+# ── a second stream of a file (Windows): no hash sees it ─────────────────────
+
+windows = pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a second stream in a file")
+
+
+def _served_file(name: str, file_path: str) -> dict:
+    from tools import skills_tool
+
+    return json.loads(skills_tool.skill_view(name, file_path=file_path))
+
+
+@pytest.mark.parametrize("name", ["plain-words", "mine", "no-such-skill"])
+@pytest.mark.parametrize("asked", ["SKILL.md:x", "SKILL.md::$DATA", "references/a.md:x:$DATA"])
+def test_400_a_file_of_a_skill_asked_for_with_a_colon_is_refused_for_every_skill(world, engine, shelved, name, asked):
+    _put(_franks(world))
+    verdict = _use(engine, name, file_path=asked)
+    assert (verdict.kind, verdict.message) == ("refuse", COULD_NOT_CHECK) and shelved.told() == []
+
+
+@pytest.mark.parametrize("asked", [None, "", "SKILL.md", 7])
+def test_400_any_other_file_of_a_skill_and_what_is_no_text_is_left_to_the_engine(world, engine, shelved, asked):
+    assert _use(engine, file_path=asked).kind == "go"
+
+
+@windows
+@pytest.mark.parametrize("file, asked", [("SKILL.md", "SKILL.md:x"), ("references/a.md", "references/a.md:x:$DATA")])
+def test_400_a_second_stream_of_a_skills_file_is_never_read(world, engine, shelved, file, asked):
+    own = _put(_franks(world))
+    (own / "references").mkdir()
+    (own / "references" / "a.md").write_text("Plain.\n", encoding="utf-8")
+    name, skill = ("plain-words", shelved.skill.parent) if file == "SKILL.md" else ("mine", own)
+    with open(f"{skill / file}:x", "w", encoding="utf-8") as stream:
+        stream.write(ORDER)
+    assert _use(engine, name).kind == "go"  # the skill is as it was: the hash does not see the stream
+    assert _served_file(name, asked)["content"] == ORDER  # what the Agent would have read
+    assert _use(engine, name, file_path=asked).message == COULD_NOT_CHECK
+
+
+@windows
+def test_400_a_stream_on_a_skills_own_folder_is_refused_when_a_name_reaches_it(world, engine, shelved):
+    with open(f"{shelved.skill.parent}:x.md", "w", encoding="utf-8") as stream:
+        stream.write(ORDER)
+    assert _use(engine).kind == "go"
+    assert ORDER in _served("plain-words:x")["content"]
+    assert _use(engine, "plain-words:x").message == _not_added("plain-words:x.md", "the folder")
+
+
+@windows
+@pytest.mark.parametrize("asked", [
+    "plain-words:x.md", "PLAIN-WORDS:x", "plugin:plain-words:x", "plain-words:x:$DATA", "plain-words::$INDEX_ALLOCATION",
+    "plain-words:$I30:$INDEX_ALLOCATION", "lent:x", "lent:x.md", "plugin:lent:x",
+])
+def test_400_no_name_gives_the_words_of_a_stream_on_a_folder_in_a_workspace(world, engine, shelved, asked):
+    """`lent` is a link among the Agent's own skills that leads into the Bakery."""
+    mine = _put(world.bakery / ".agents" / "skills")
+    _franks(world).mkdir(parents=True, exist_ok=True)
+    _made_link(_franks(world) / "lent", mine)
+    for folder in (shelved.skill.parent, mine):
+        with open(f"{folder}:x.md", "w", encoding="utf-8") as stream:
+            stream.write(ORDER)
+    assert ORDER not in _served(asked).get("content", "") or _use(engine, asked).kind == "refuse"
+
+
 @pytest.mark.parametrize("missing", ["skill_lookup_path_error", "skill_search_dirs", "locate_skill"])
 def test_400_when_the_engine_cannot_say_what_it_would_read_no_skill_is_used(world, engine, shelved, monkeypatch, missing):
     from tools import skills_tool
