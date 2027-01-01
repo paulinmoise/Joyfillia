@@ -14,7 +14,8 @@ import re
 from pathlib import Path
 
 from . import copies_archive as _archive
-from .history import _run, _text, one_call
+from . import copies_size as _size
+from .history import _AN_ID, _run, _text, one_call
 
 COPIES = ".worktrees"
 """The hidden folder, inside a Workspace's folder, where the engine and Joyfillia keep copies."""
@@ -95,6 +96,59 @@ def begun_anew(folder: str, one: dict) -> bool:
     """Whether the copy has no save in common with the folder: its worker began a history of its own in it."""
     return one["left"] and (
         one["head"] is None or _run(folder, "merge-base", "HEAD", one["head"], check=False).returncode == 1)
+
+
+THIS = "This copy"
+"""How each reason of `why_not_merged` begins, so a team can put its worker's name there (`teams`)."""
+
+
+@one_call()
+def why_not_merged(folder: str, one: dict, admin: Path) -> str | None:
+    """Why a copy that left the branch it began on is not merged, in words, or None. A merge brings in only what was made in
+    the copy, so each save it would bring in must be its own (`_not_its_own`; ruling on brief 393). One on its own branch
+    is never asked."""
+    if not one["left"]:
+        return None
+    if begun_anew(folder, one):
+        return (f"{THIS} began a history of its own, with no save in common with the folder, so it cannot be merged. Its files "
+                f"are in {one['path']}. Copy what you need into the folder, then throw the copy away.")
+    made = _size.made(admin)
+    if made is None:
+        return (f"{THIS} left the line of saves it began on, and Joyfillia cannot tell when it was made, so nothing was merged. "
+                f"Its files are in {one['path']}. Copy what you need into the folder, then throw the copy away.")
+    count = _not_its_own(folder, one["head"], int(made), _began(admin))  # git tells the time of a save in whole seconds
+    if not count:
+        return None
+    return (f"{THIS} left the line of saves it began on, and {count} of the saves it would bring in {'was' if count == 1 else 'were'} "
+            "not made in it, so nothing was merged. Ask its Agent to put its work back where the copy began, then merge again; "
+            "or throw the copy away.")
+
+
+def _not_its_own(folder: str, head: str, made: int, began: str | None) -> int:
+    """How many of the saves a merge of `head` would bring in were not made in the copy: those older than the copy, and those
+    that are in the branch the folder follows online. `began`: the save the copy began at, whose line is its own (one
+    brought back from the archive is younger than its work)."""
+    def missing(*beside: str) -> dict[str, int]:
+        listed = _text(_run(folder, "rev-list", "--ignore-missing", "--timestamp", head, "--not", "HEAD",
+                            *([began] if began else []), *beside, slow=True))
+        return {save: int(at) for at, save in (line.split(" ") for line in listed.splitlines())}
+
+    brought = missing()
+    if not brought:
+        return 0
+    followed = _text(_run(folder, "rev-parse", "--verify", "-q", "@{upstream}^{commit}", check=False)).strip()
+    here_alone = missing(followed) if followed else brought
+    return sum(at < made or save not in here_alone for save, at in brought.items())
+
+
+def _began(admin: Path) -> str | None:
+    """The save the copy was made at, by the first line git wrote of where it stood; None when it wrote none."""
+    try:
+        with open(admin / "logs" / "HEAD", encoding="utf-8", errors="replace") as opened:
+            words = opened.readline(1000).split(" ")
+    except OSError:
+        return None
+    return words[1] if len(words) > 1 and _AN_ID.fullmatch(words[1]) else None
 
 
 def _admin(folder: str, where: str) -> Path | None:

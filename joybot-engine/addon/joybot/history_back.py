@@ -267,7 +267,10 @@ def came_back(folder: str, changing: Iterable[Change], same: Callable[[str, str,
 
 # ── what Undo all keeps ──────────────────────────────────────────────────────
 
-UNDONE_FIELDS = "%H %cI %P"
+EXACT = ", byte for byte"
+"""How the line of a hidden save ends whose files are held as they were on the disk (brief 393). One made before then holds
+what a save would: its files are written by the folder's settings on line ends, as they were read."""
+UNDONE_FIELDS = "%H %cI %P%x1f%s"
 """What `all_undone` reads of each hidden save, as git's `log` is asked for it."""
 
 
@@ -279,17 +282,22 @@ class Undone:
     base: str
     at: str
     refs: tuple[str, ...]
+    exact: bool = False  # its files are held byte for byte (`EXACT`)
 
 
 def all_undone(listed: Iterable[tuple[str, str]], read: str) -> dict[str, Undone]:
     """The hidden saves of Undo all by id, in the order of `listed` (id and ref, newest first). `read`: what git could
     read of them. One that is not there, or has no parent or more than one, was not made by Undo all or is broken, and is
     passed over."""
-    told = {kept: (at, parents) for kept, at, *parents in (line.split(" ") for line in read.splitlines())}
+    told = {}
+    for line in read.splitlines():
+        about, _, said = line.partition("\x1f")
+        kept, at, *parents = about.split(" ")
+        told[kept] = at, parents, said.endswith(EXACT)
     found: dict[str, Undone] = {}
     for kept, ref in listed:
-        at, parents = told.get(kept, ("", []))
+        at, parents, exact = told.get(kept, ("", [], False))
         if len(parents) == 1 and parents[0]:
             before = found.get(kept)
-            found[kept] = Undone(kept, parents[0], at, (*(before.refs if before else ()), ref))
+            found[kept] = Undone(kept, parents[0], at, (*(before.refs if before else ()), ref), exact)
     return found

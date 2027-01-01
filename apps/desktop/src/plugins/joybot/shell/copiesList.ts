@@ -26,6 +26,8 @@ export interface FolderCopy {
   ownHistory?: string[]
   /** Its worker switched to another branch than the copy's own, or to none. */
   leftItsBranch?: boolean
+  /** Why a merge would refuse such a copy, in the add-on's own sentence. */
+  notMerged?: string
   /** False when the folder's history no longer knows the copy: nothing is run in it, and no door takes it. */
   usable: boolean
   madeAt: null | string
@@ -118,6 +120,7 @@ function toWhose(value: unknown): Whose {
 function toCopy(wire: Wire): FolderCopy {
   const bytes = isWire(wire.size) ? aNumber(wire.size.bytes) : null
   const ownHistory = namesOf(wire.own_history)
+  const notMerged = words(wire.not_merged)
 
   return {
     name: needed(words(wire.name)),
@@ -126,6 +129,7 @@ function toCopy(wire: Wire): FolderCopy {
     leftOut: aYesOrNo(wire.left_out),
     ...(ownHistory ? { ownHistory } : {}),
     ...(wire.left_its_branch === true ? { leftItsBranch: true } : {}),
+    ...(notMerged ? { notMerged } : {}),
     usable: wire.usable === true,
     madeAt: words(wire.made_at),
     size: bytes === null ? null : { bytes, more: isWire(wire.size) && wire.size.more === true },

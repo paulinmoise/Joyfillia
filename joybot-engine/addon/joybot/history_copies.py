@@ -35,7 +35,7 @@ import sys
 import tempfile
 import threading
 import types
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -48,6 +48,7 @@ from . import merge_writes as _writes
 from .copies_found import _NAME, BRANCH, COPIES, _admin, _copies_folder, _listed, _same
 from .history import _changes, _has_a_save, _identity, _kept, _refuse_unsafe_settings, _run, _text
 from .history_holds import Held
+from .shown import visible
 
 MOST_TEXT = 300_000
 """The most bytes of one version of a clashing file given back to be read."""
@@ -155,7 +156,8 @@ def _copy(folder: str, name: str) -> dict:
 def _described(folder: str, one: dict, *, wholly: bool = False) -> dict:
     """A copy as listed. One that no longer belongs to the folder's history is listed as not usable,
     and nothing is run inside it. `wholly`: also whether it holds files its history leaves out, which folders in it have a
-    history of their own, and when it was made. What could not be looked into is None, not known: never "nothing"."""
+    history of their own, and when it was made. What could not be looked into is None, not known: never "nothing".
+    `not_merged`, only for one that left its branch: why a merge would refuse it (`copies_found.why_not_merged`)."""
     told = {"name": one["name"], "path": one["path"], "unmerged": _found.not_in_folder(folder, one), "unsaved": None,
             "usable": False, **({"left_its_branch": True} if one["left"] else {}),
             **({"left_out": None, "own_history": None, "made_at": None} if wholly else {})}
@@ -167,18 +169,19 @@ def _described(folder: str, one: dict, *, wholly: bool = False) -> dict:
     told.update(usable=True, **({"made_at": _size.made_at(admin)} if wholly else {}))
     try:
         changed, held = _history.look(one["path"], wholly=wholly)
+        why = _found.why_not_merged(folder, one, admin)
     except (ValueError, OSError):
         return told
-    told.update(unsaved=bool(changed or held.marked))
+    told.update(unsaved=bool(changed or held.marked), **({"not_merged": why} if why else {}))
     if wholly:
-        told.update(left_out=bool(held.ignored or held.unread), own_history=list(held.own))
+        told.update(left_out=bool(held.ignored or held.unread or held.instead), own_history=[visible(name) for name in held.own])
     return told
 
 
 @_history.one_call()
 def copies(folder: object, *, sizes_within: float | None = None) -> dict:
     """What is known of Joyfillia's copies of the folder, for the team, the strip and the list alike: each with its name,
-    where it is, `left_its_branch` only when it did, how many of its saves are not yet merged, whether it has unsaved changes and files its history leaves
+    where it is, `left_its_branch` only when it did (and `not_merged`, should a merge refuse it for that), how many of its saves are not yet merged, whether it has unsaved changes and files its history leaves
     out, when it was made and its size, for which it may wait `sizes_within` seconds (none is counted without it).
     `archived`, only when there are any: what the engine put away with work that is not in the folder (`copies_archive`)."""
     whole = _history._folder(folder)
@@ -256,8 +259,7 @@ def bring_back_copy(folder: object, archive_id: object) -> dict:
 
 # ── merging ───────────────────────────────────────────────────────────────────
 
-_EMPTY_TREE = {"sha1": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-               "sha256": "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
+_EMPTY_TREE = _history._EMPTY_TREES
 _OLDEST_GIT = (2, 42)
 """`merge-tree --write-tree` came in git 2.38 and `--attr-source` in 2.42."""
 _no_attributes: str | None = None
@@ -350,21 +352,32 @@ def _clashes(folder: str, listed: str) -> list[dict]:
 
 @_history.one_call()
 def held(folder: object, name: object) -> Held | None:
-    """What a copy still holds that no save keeps, when the copy is still there: why a merged copy was kept (review
-    018). None when there is no such copy. Nothing is changed."""
+    """What a copy still holds that no save keeps, with the whole walk, for who would remove it. None when there is no such
+    copy. Nothing is changed."""
+    return _still(folder, name, _history.at_stake)
+
+
+@_history.one_call()
+def still_holds(folder: object, name: object) -> Held | None:
+    """Why a merged copy was kept (review 018), by the light look alone: for a screen that asks every few seconds. None when
+    there is no such copy. What only the walk finds is not in it, so nothing is removed by this answer."""
+    return _still(folder, name, _history.at_a_glance)
+
+
+def _still(folder: object, name: object, look: Callable[[str], Held]) -> Held | None:
     name = _name(name)
     whole = _main_folder(folder)
     try:
         one = _copy(whole, name)
     except LookupError:
         return None
-    return _at_stake(whole, one)
+    return _at_stake(whole, one, look)
 
 
 @_history.one_call()
 def kept_files(folder: object, name: object) -> list[str] | None:
-    """The names of what such a copy was kept for (`held`), a folder with a `/` at its end. None when it is gone."""
-    found = held(folder, name)
+    """The names of what such a copy was kept for (`still_holds`), a folder with a `/` at its end. None when it is gone."""
+    found = still_holds(folder, name)
     return None if found is None else found.names()[:_writes.MOST_NAMED]
 
 
@@ -388,10 +401,11 @@ def changed_files(folder: object, name: object) -> list[str] | None:
     return sorted({path for path in saved if path} | {change["path"] for change in _changes(one["path"])})
 
 
-def _at_stake(folder: str, one: dict) -> Held:
+def _at_stake(folder: str, one: dict, look: Callable[[str], Held] | None = None) -> Held:
     """What a copy holds that the folder does not have and no save keeps, and how many of its saves are not in the
-    folder, both as it is now. Its files first: a worker that saves in between then shows in the count."""
-    held = _history.at_stake(one["path"])
+    folder, both as it is now. Its files first: a worker that saves in between then shows in the count. `look`:
+    `history.at_stake`, unless only a screen asks."""
+    held = (look or _history.at_stake)(one["path"])
     try:
         now = next(each for each in _listed(folder) if each["name"] == one["name"])
         return replace(held, saves=_found.not_in_folder(folder, now))
@@ -438,8 +452,9 @@ def _merge_tree(whole: str, old: str, tip: str):
 def merge_copy(folder: object, name: object, line: object = None) -> dict:
     """Merge one copy into the folder's current branch, then remove it. On a clash nothing in the
     folder is changed, the copy is kept, and the clashing files come back with both versions.
-    Refused while the folder has unsaved changes; while the copy has some, unless `line` is given:
-    then they are saved in the copy first, with that line."""
+    Refused while the folder has unsaved changes; for a copy that left its branch and would bring in what was not made in
+    it (`copies_found.why_not_merged`); while the copy has unsaved changes, unless `line` is given: then they are saved in
+    the copy first, with that line."""
     name = _name(name)
     whole = _main_folder(folder)
     with one_at_a_time(whole):
@@ -449,10 +464,9 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
             raise ValueError(_writes._left_by_a_check(whole, unsaved) or "This folder has unsaved changes. Save or undo them first, then merge.")
         if _run(whole, "symbolic-ref", "-q", "HEAD", check=False).returncode != 0:
             raise ValueError("This folder is not on a branch, so there is nothing to merge into.")
-        if _found.begun_anew(whole, one):
-            raise ValueError("This copy began a history of its own, with no save in common with the folder, so it cannot be "
-                             f"merged. Its files are in {one['path']}. Copy what you need into the folder, then throw the "
-                             "copy away.")
+        refused = _found.why_not_merged(whole, one, one["admin"])  # before anything is saved on the line it stands on
+        if refused:
+            raise ValueError(refused)
         if _history.look_at_all(one["path"]):
             if line is None:
                 raise ValueError("This copy has unsaved changes. Save them first, then merge.")
@@ -476,7 +490,7 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
                 raise ValueError(why)
             busy = _writes._in_use(whole, changing)
             if busy:
-                raise ValueError(f"A file is open in another program: {busy}. Nothing was merged; close it, then merge again.")
+                raise ValueError(f"A file is open in another program: {visible(busy)}. Nothing was merged; close it, then merge again.")
             _writes._write(whole, old, merged, changing)
             if _run(whole, "update-ref", "-m", f"Merged the copy {name}", "HEAD", merged, old, check=False).returncode != 0:
                 _writes._put_back(whole, old, merged, changing, [])
@@ -552,7 +566,7 @@ def keep_folders_version(folder: object, name: object, paths: object) -> dict:
         for path in paths:
             out = _history.leads_outside(one["path"], path)
             if out:
-                raise ValueError(f"{out} leads outside the copy, so Joyfillia will not write there.")
+                raise ValueError(f"{visible(out)} leads outside the copy, so Joyfillia will not write there.")
         there = [path for path in paths if _run(whole, "cat-file", "-e", f"{old}:{path}", check=False).returncode == 0]
         gone = [path for path in paths if path not in there]
         if there:

@@ -7,7 +7,9 @@ the real ones are never read or changed.
 
 from __future__ import annotations
 
+import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -133,6 +135,125 @@ def test_a_copy_on_its_own_branch_says_nothing_of_leaving(kept):
     assert "left_its_branch" not in listed(kept)
 
 
+# ── a merge brings in only what was made in the copy (brief 393, S2) ──────────
+
+
+def dated(seconds: float) -> dict[str, str]:
+    return {name: f"@{int(time.time() + seconds)} +0000" for name in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE")}
+
+
+@pytest.fixture
+def draft(kept, monkeypatch) -> Path:
+    """The person's own unfinished branch, two saves made an hour ago; the folder is back on its own."""
+    main = git(kept, "symbolic-ref", "--short", "HEAD").strip()
+    git(kept, "switch", "-q", "-c", "draft")
+    with monkeypatch.context() as then:
+        for name, value in dated(-3600).items():
+            then.setenv(name, value)
+        commit(kept, "half.md", "half done\n")
+        commit(kept, "more.md", "more\n")
+    git(kept, "switch", "-q", main)
+    return kept
+
+
+def refused(folder: Path, line: str = "The work of a worker") -> str:
+    before = (history.saves(str(folder)), branches(folder), git(folder, "status", "--porcelain"))
+    with pytest.raises(ValueError) as said:
+        copies.merge_copy(str(folder), "pricing", line)
+    assert (history.saves(str(folder)), branches(folder), git(folder, "status", "--porcelain")) == before
+    return str(said.value)
+
+
+def not_its_own(count: str) -> str:
+    return (f"This copy left the line of saves it began on, and {count} not made in it, so nothing was merged. Ask its Agent to put "
+            "its work back where the copy began, then merge again; or throw the copy away.")
+
+
+def test_a_copy_that_went_over_to_the_persons_own_branch_is_not_merged_and_says_how_many_saves(draft):
+    copy = a_copy(draft)
+    git(copy, "switch", "-q", "draft")
+    commit(copy, "prices.md", "Sponge 11\n")
+    write(copy / "new.md", "new\n")
+    tip = git(copy, "rev-parse", "HEAD")
+
+    assert refused(draft) == not_its_own("2 of the saves it would bring in were")
+
+    assert git(copy, "rev-parse", "HEAD") == tip and (copy / "new.md").exists()  # nor is a save made on the person's branch
+    assert not (draft / "half.md").exists()
+    assert listed(draft)["not_merged"] == not_its_own("2 of the saves it would bring in were")
+    # What it says to do works: the worker's own save goes where the copy began.
+    git(copy, "stash", "-q", "-u")
+    git(copy, "switch", "-q", "joyfillia/pricing")
+    git(copy, "cherry-pick", "draft")
+    git(copy, "stash", "pop", "-q")
+    assert "not_merged" not in listed(draft)
+    assert merge(draft) == {"merged": True, "removed": True, "clash": []}
+    assert (draft / "prices.md").exists() and (draft / "new.md").exists() and not (draft / "half.md").exists()
+
+
+def test_one_save_of_another_line_taken_into_its_own_new_branch_stops_the_merge(draft):
+    copy = a_copy(draft)
+    git(copy, "switch", "-q", "-c", "feature")
+    git(copy, "merge", "-q", "--no-ff", "--no-edit", "draft~1")
+    assert refused(draft) == not_its_own("1 of the saves it would bring in was")
+
+
+@pytest.mark.parametrize("newer", [False, True], ids=["older than the copy", "newer than the copy"])
+def test_a_copy_that_stands_on_the_online_copys_saves_is_not_merged(kept, monkeypatch, tmp_path, newer):
+    bare, other = tmp_path / "online.git", tmp_path / "Other"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, timeout=30)
+    git(kept, "remote", "add", "origin", str(bare))
+    git(kept, "push", "-q", "-u", "origin", "HEAD")
+    subprocess.run(["git", "clone", "-q", str(bare), str(other)], check=True, timeout=30)
+    with monkeypatch.context() as then:
+        for name, value in dated(3600 if newer else -3600).items():
+            then.setenv(name, value)
+        commit(other, "theirs.md", "theirs\n")
+    git(other, "push", "-q")
+    copy = a_copy(kept)
+    git(copy, "fetch", "-q", "origin")
+    git(copy, "switch", "-q", "--detach", git(kept, "rev-parse", "--abbrev-ref", "@{upstream}").strip())
+    commit(copy, "prices.md", "Sponge 11\n")
+    assert refused(kept) == not_its_own("1 of the saves it would bring in was")
+    assert not (kept / "theirs.md").exists()
+
+
+def test_work_of_the_second_the_copy_was_made_in_is_its_own(kept, monkeypatch):
+    copy = a_copy(kept)
+    made = (kept / ".git" / "worktrees" / "pricing" / "commondir").stat().st_mtime
+    os.utime(kept / ".git" / "worktrees" / "pricing" / "commondir", (int(made) + 0.9, int(made) + 0.9))
+    git(copy, "switch", "-q", "-c", "feature")
+    for name in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"):
+        monkeypatch.setenv(name, f"@{int(made)} +0000")
+    commit(copy, "prices.md", "Sponge 11\n")
+    assert merge(kept)["removed"] is True
+
+
+def test_the_saves_a_copy_came_back_with_are_its_own_when_its_worker_goes_on_elsewhere(kept, monkeypatch):
+    """A copy made again from the engine's archive is younger than its own saves: they are where it began this time."""
+    copy = a_copy(kept)
+    with monkeypatch.context() as then:
+        for name, value in dated(-3600).items():
+            then.setenv(name, value)
+        commit(copy, "prices.md", "Sponge 11\n")
+    git(kept, "worktree", "unlock", str(copy))
+    git(kept, "worktree", "remove", "--force", str(copy))
+    git(kept, "worktree", "add", "-q", "--lock", "--reason", archive.LOCK, str(copy), "joyfillia/pricing")
+    git(copy, "switch", "-q", "-c", "feature")
+    commit(copy, "new.md", "new\n")
+    assert merge(kept)["removed"] is True and (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+
+
+def test_a_copy_whose_age_cannot_be_told_is_not_merged(kept):
+    copy = a_copy(kept)
+    git(copy, "switch", "-q", "-c", "feature")
+    commit(copy, "prices.md", "Sponge 11\n")
+    with pytest.MonkeyPatch.context() as now:
+        now.setattr(part("copies_size"), "made", lambda admin: None)
+        assert "cannot tell" in refused(kept)
+        assert "cannot tell" in listed(kept)["not_merged"]
+
+
 # ── saves left behind ─────────────────────────────────────────────────────────
 
 
@@ -204,9 +325,9 @@ def test_a_history_begun_anew_in_a_copy_is_refused_with_where_its_files_are(kept
     one = listed(kept)
     assert (one["usable"], one["left_its_branch"], one["unmerged"], one["unsaved"]) == (True, True, int(saved), not saved)
     assert "new.md" in copies.changed_files(str(kept), "pricing")
-    with pytest.raises(ValueError) as refused:
+    with pytest.raises(ValueError) as said:
         merge(kept)
-    assert str(refused.value) == (
+    assert one["not_merged"] == str(said.value) == (
         "This copy began a history of its own, with no save in common with the folder, so it cannot be merged. Its files "
         f"are in {copy}. Copy what you need into the folder, then throw the copy away.")
     assert history.saves(str(kept)) == before and (copy / "new.md").exists()

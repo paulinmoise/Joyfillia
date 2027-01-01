@@ -92,8 +92,8 @@ def test_a_merge_keeps_a_copy_that_holds_a_sub_project_and_says_why(kept, where,
     assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"  # the rest came in
     assert (copy / where / "work.txt").read_text(encoding="utf-8") == "the work\n"
     assert done["kept_files"] == [f"{where}/"]
-    assert done["note"] == (f"Merged. The copy is kept, because {where} has a history of its own, and what is in it is "
-                            "not in the folder. Move what you need into the folder, then throw the copy away.")
+    assert done["note"] == (f"Merged. The copy is kept, because {where} has a history of its own, and not all that is in "
+                            "it is in the folder. Move what you need into the folder, then throw the copy away.")
     assert not (kept / where).exists()  # and no pointer to a save that is nowhere else
 
 
@@ -169,7 +169,8 @@ def test_a_history_begun_in_a_folder_that_is_already_saved_keeps_the_copy(kept, 
     assert listed(kept)["own_history"] == ["site"]
     done = merge(kept)
 
-    assert done["removed"] is False and "site has a history of its own" in done["note"]
+    assert done["removed"] is False and "site has a history of its own, and not all that is in it is in the folder" in done["note"]
+    assert (kept / "site" / "index.html").exists()  # its files are: only its history is not (brief 393, S5)
     assert os.path.lexists(copy / "site" / ".git")
 
 
@@ -342,6 +343,184 @@ def test_a_copy_that_cannot_be_looked_into_is_listed_as_not_known_and_hides_no_o
     assert told == {"first": (None, None, None), "second": (False, False, [])}
 
 
+# ── something else where a save holds only a pointer (brief 393, K1) ──────────────────────────────────────────────
+
+
+def with_a_pointer(folder: Path) -> None:
+    sub_project(folder / "app")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "a pointer, as Save made one before brief 384")
+
+
+def a_plain_file(place: Path, tmp_path: Path) -> None:
+    write(place, "the work\n")
+
+
+def a_link_to(target: str):
+    def make(place: Path, tmp_path: Path) -> None:
+        for name in ("empty", "full"):
+            (tmp_path / name).mkdir()
+        write(tmp_path / "full" / "x", "x\n")
+        try:
+            os.symlink(tmp_path / target, place)
+        except OSError:
+            pytest.skip("this computer does not let a person make a link")
+    make.__name__ = f"a link to {target}"
+    return make
+
+
+INSTEAD = [a_plain_file, a_link_to("empty"), a_link_to("full"), a_link_to("nowhere")]
+
+
+@pytest.mark.parametrize("made", INSTEAD, ids=lambda one: one.__name__)
+def test_what_stands_in_the_place_of_a_pointer_keeps_the_copy_and_is_named(kept, tmp_path, made):
+    with_a_pointer(kept)
+    copy = a_copy(kept)
+    (copy / "app").rmdir()
+    made(copy / "app", tmp_path)
+    write(copy / "prices.md", "Sponge 11\n")
+    assert listed(kept)["left_out"] is True
+
+    done = merge(kept)
+
+    assert (done["merged"], done["removed"], done["kept_files"]) == (True, False, ["app"])
+    assert done["why"] == ("app stands where the saves have a folder with a history of its own, so no save holds it")
+    assert os.path.lexists(copy / "app") and not os.path.isdir(copy / "app") or os.path.islink(copy / "app")
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+
+
+def test_an_empty_folder_or_nothing_in_the_place_of_a_pointer_lets_the_copy_go(kept):
+    with_a_pointer(kept)
+    a_copy(kept)
+    assert merge(kept)["removed"] is True
+    (a_copy(kept) / "app").rmdir()
+    assert merge(kept)["removed"] is True
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="a folder nobody may read is made with Linux's rights, and not for its first user")
+def test_a_pointers_folder_nobody_may_read_counts_as_holding_something(kept):
+    with_a_pointer(kept)
+    place = a_copy(kept) / "app"
+    place.chmod(0)
+    try:
+        assert merge(kept)["removed"] is False
+    finally:
+        place.chmod(0o700)
+
+
+def test_a_save_says_what_stands_in_the_place_of_a_pointer(kept):
+    with_a_pointer(kept)
+    shutil.rmtree(kept / "app")
+    write(kept / "app", "the work\n")
+    assert history.changes(str(kept)) == {"history": True, "changes": [], "in_its_place": ["app"]}
+    with pytest.raises(ValueError, match="app is not in your saves: they have a folder with a history of its own there"):
+        history.save(str(kept), "The work")
+    write(kept / "prices.md", "Sponge 11\n")
+    assert history.save(str(kept), "June")["in_its_place"] == ["app"]
+    assert (kept / "app").read_text(encoding="utf-8") == "the work\n"
+
+
+# ── the light look, for a reading that repeats (S3), and the walk, before a removal alone ────────────────────────
+
+
+def test_why_a_merged_copy_is_still_there_is_read_without_a_walk(kept, monkeypatch):
+    copy = a_copy(kept)
+    sub_project(copy / "app")
+    write(copy / "prices.md", "Sponge 11\n")
+    merge(kept)
+
+    def walked(*_args):
+        raise AssertionError("the folder was walked")
+    monkeypatch.setattr(history, "_walked", walked)
+    monkeypatch.setattr(history.os, "walk", walked)
+
+    still = copies.still_holds(str(kept), "pricing")
+    assert still.names() == ["app/"] and still.why().startswith("app has a history of its own")
+    assert copies.kept_files(str(kept), "pricing") == ["app/"]
+    assert copies.still_holds(str(kept), "nobody") is None
+
+
+def test_a_light_look_that_fails_says_that_it_cannot_tell(kept, monkeypatch):
+    a_copy(kept)
+    monkeypatch.setattr(history, "look", no_answer_at_all)
+    assert copies.still_holds(str(kept), "pricing").untold is True
+
+
+def no_answer_at_all(*_args, **_more):
+    raise ValueError(history._TOO_SLOW)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows takes each of these names for `.git` itself")
+@pytest.mark.parametrize("name", [".GIT", ".git.", ".git ", "GIT~1"])
+def test_a_history_by_another_spelling_is_found_before_a_removal(kept, name):
+    """On Windows each of them is `.git` (rule 15), and a folder made here may be brought there."""
+    copy = a_copy(kept)
+    (copy / "lost" / name / "objects").mkdir(parents=True)
+    assert merge(kept)["removed"] is False
+    assert (copy / "lost" / name / "objects").is_dir()
+
+
+def test_a_copy_that_cannot_be_found_again_in_the_list_counts_as_holding_something(kept, monkeypatch):
+    a_copy(kept)
+    one = copies._copy(str(kept), "pricing")
+    monkeypatch.setattr(copies, "_listed", lambda folder: [])
+    assert copies._at_stake(str(kept), one) == holds.Held(untold=True)
+    monkeypatch.setattr(copies, "_listed", no_answer_at_all)
+    assert copies._at_stake(str(kept), one).untold is True
+
+
+def test_a_folder_git_may_not_open_is_read_from_its_warning_and_is_left_out(kept, monkeypatch):
+    warned = "warning: could not open directory 'shut/in here/': Permission denied\nwarning: something else\n"
+    assert holds.read_status("", warned).unread == ["shut/in here"]
+    a_copy(kept)
+    real = history.look
+    monkeypatch.setattr(history, "look", lambda *args, **more: (real(*args, **more)[0], holds.Held(unread=("shut",))))
+    assert listed(kept)["left_out"] is True
+
+
+def test_git_is_spoken_to_in_english_whatever_the_computer_speaks(kept, monkeypatch):
+    for name, value in (("LANG", "de_DE.UTF-8"), ("LC_ALL", "de_DE.UTF-8"), ("LC_MESSAGES", "de_DE.UTF-8"), ("LANGUAGE", "de:fr")):
+        monkeypatch.setenv(name, value)
+    handed: list[dict] = []
+    real = history._start_and_wait
+
+    def start(command, environment, limit, **more):
+        handed.append(environment)
+        return real(command, environment, limit, **more)
+    monkeypatch.setattr(history, "_start_and_wait", start)
+    history.changes(str(kept))
+    assert handed and all(one["LC_ALL"] == "C" for one in handed)  # above every other setting of a language
+
+
+# ── names drawn for a person (S4) ────────────────────────────────────────────────────────────────────────────────
+
+HIDDEN, DRAWN = "a\u202egnp.b\u200b", "a[U+202E]gnp.b[U+200B]"
+
+
+def test_every_name_in_an_answer_is_drawn(kept):
+    sub_project(kept / HIDDEN)
+    write(kept / f"m{HIDDEN}", "one\n")
+    history.save(str(kept), "One")
+    write(kept / f"m{HIDDEN}", "two\n")
+    git(kept, "update-index", "--assume-unchanged", f"m{HIDDEN}")
+    write(kept / f"new{HIDDEN}", "new\n")
+    answer = history.changes(str(kept))
+    assert (answer["own_history"], answer["not_looked_at"]) == ([DRAWN], [f"m{DRAWN}"])
+    assert [one["path"] for one in answer["changes"]] == [f"new{HIDDEN}"]  # the file's own name, for who reads the file
+    assert [one["path"] for one in history.as_shown(answer)["changes"]] == [f"new{DRAWN}"]
+    assert history.save(str(kept), "Two")["own_history"] == [DRAWN]
+
+
+def test_what_a_copy_is_kept_for_is_drawn_in_every_answer(kept):
+    copy = a_copy(kept)
+    sub_project(copy / HIDDEN)
+    assert listed(kept)["own_history"] == [DRAWN]
+    done = merge(kept)
+    assert done["kept_files"] == [f"{DRAWN}/"] and DRAWN in done["note"] and HIDDEN not in done["note"]
+    assert copies.kept_files(str(kept), "pricing") == [f"{DRAWN}/"]
+
+
 # ── Save leaves a sub-project out, by name ───────────────────────────────────────────────────────────────────────
 
 
@@ -400,7 +579,7 @@ def test_a_copy_and_a_merge_go_on_beside_a_sub_project_in_the_folder(kept):
 def test_what_is_held_is_said_in_one_sentence_with_every_part():
     held = holds.Held(own=("app", "lib"), ignored=(".env",), unread=("shut",))
     assert held and held.names() == ["app/", "lib/", ".env", "shut/"]
-    assert held.why() == ("app and lib have a history of their own, and what is in them is not in the folder; "
+    assert held.why() == ("app and lib have a history of their own, and not all that is in them is in the folder; "
                           "it holds files its history leaves out, which would be lost: .env; "
                           "these folders could not be looked into: shut")
     assert not holds.Held()

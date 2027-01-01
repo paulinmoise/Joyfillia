@@ -41,11 +41,11 @@ describe("a folder's history, in plain words", () => {
   })
 
   it('reads which folders and files no save takes in, and nothing of another shape', async () => {
-    call.mockResolvedValueOnce({ history: true, changes: [], own_history: ['app'], not_looked_at: ['prices.md'] })
-    expect(await historyApi.changes(4)).toEqual({ history: true, changes: [], ownHistory: ['app'], notLookedAt: ['prices.md'] })
+    call.mockResolvedValueOnce({ history: true, changes: [], own_history: ['app'], in_its_place: ['lib'], not_looked_at: ['prices.md'] })
+    expect(await historyApi.changes(4)).toEqual({ history: true, changes: [], ownHistory: ['app'], inItsPlace: ['lib'], notLookedAt: ['prices.md'] })
 
     for (const strange of [null, 'app', [], [7], {}]) {
-      call.mockResolvedValueOnce({ history: true, changes: [], own_history: strange, not_looked_at: strange })
+      call.mockResolvedValueOnce({ history: true, changes: [], own_history: strange, in_its_place: strange, not_looked_at: strange })
       expect(await historyApi.changes(4)).toEqual({ history: true, changes: [] })
     }
   })

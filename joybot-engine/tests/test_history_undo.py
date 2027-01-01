@@ -242,6 +242,119 @@ def test_what_takes_too_long_to_keep_is_named_with_what_to_do(tmp_path, monkeypa
         "undone. Move web/node_modules out of the folder, or delete it if it can be made again, then press Undo all again.")
 
 
+# ── a folder that leaves itself out (brief 393, S1) ──────────────────────────────────────────────────────────────
+
+
+def a_link_out(place: Path, outside: Path) -> None:
+    try:
+        os.symlink(outside, place, target_is_directory=outside.is_dir())
+    except OSError:
+        pytest.skip("this computer does not let a person make a link")
+
+
+def test_a_folder_that_leaves_itself_out_stays_with_all_that_is_in_it_and_its_link_out(tmp_path):
+    """A language's environment: its own file of rules says `*`, so no save holds it nor the file, and no list shows it."""
+    folder = saved(tmp_path, {})
+    outside = tmp_path / "python"
+    outside.mkdir()
+    write(folder, {".venv/.gitignore": "# made by the program itself\n*\n", ".venv/lib/a.py": "a\n", ".venv/lib/.gitignore": "*.pyc\n",
+                   "cache/.gitignore": "/*\n", "cache/x": "x\n", "prices.md": "Sponge 11\n", "new.md": "new\n"})
+    a_link_out(folder / ".venv" / "bin", outside)
+    before = everything(folder)
+    assert {one["path"] for one in history.changes(str(folder))["changes"]} == {"prices.md", "new.md"}
+
+    kept = history.undo_all(str(folder))["kept"]
+
+    assert taken(folder, kept) == {"prices.md", "new.md"}
+    assert everything(folder) == {**{name: held for name, held in before.items() if name != "new.md"}, "prices.md": b"Sponge 10\n"}
+    assert os.path.islink(folder / ".venv" / "bin") and history.changes(str(folder))["changes"] == []
+
+
+@pytest.mark.parametrize("rules, stays", [
+    ("*\n", True), ("/*\n", True), (".gitignore\nmine/\n", True), (".git*\nmine/\n", True), ("**/.gitignore\nmine/\n", True),
+    ("mine/\n", False), ("*\n!.gitignore\n", False), ("# *\nmine/\n", False), ("*/\n", False),
+], ids=["all", "all at the top", "by its name", "by a pattern", "at any depth", "not itself", "itself let in again", "a remark", "folders alone"])
+def test_a_new_file_of_rules_counts_only_when_it_leaves_itself_out(tmp_path, rules, stays):
+    folder = saved(tmp_path, {})
+    write(folder, {"made/.gitignore": rules, "made/mine/x.txt": "the work\n", "prices.md": "Sponge 11\n"})
+    before = everything(folder)
+    shown = {one["path"] for one in history.changes(str(folder))["changes"]}
+    assert ("made/.gitignore" in shown) is not stays
+    kept = history.undo_all(str(folder))["kept"]
+    assert (folder / "made" / "mine" / "x.txt").exists() is stays and (folder / "made" / ".gitignore").exists() is stays
+    assert taken(folder, kept) == ({"prices.md"} if stays else {"prices.md", "made/.gitignore", "made/mine/x.txt"})
+    assert history.changes(str(folder))["changes"] == []
+    history.bring_back(str(folder), kept)
+    assert everything(folder) == before
+
+
+def test_a_file_of_rules_left_out_by_one_that_stays_counts_too_and_one_left_out_by_a_new_rule_goes(tmp_path):
+    folder = saved(tmp_path, {})
+    write(folder, {"a/.gitignore": ".gitignore\n", "a/b/.gitignore": "private/\n", "a/b/private/x": "x\n", "a/b/seen.md": "seen\n",
+                   "c/.gitignore": "d/\n", "c/d/.gitignore": "private/\n", "c/d/private/x": "x\n"})
+    kept = history.undo_all(str(folder))["kept"]
+    assert taken(folder, kept) == {"a/b/seen.md", "c/.gitignore", "c/d/.gitignore", "c/d/private/x"}
+    assert (folder / "a" / "b" / "private" / "x").exists() and history.changes(str(folder))["changes"] == []
+
+
+def test_a_folder_that_leaves_itself_out_where_the_last_save_has_a_file_stops_undo_all(tmp_path):
+    folder = saved(tmp_path, {})
+    (folder / "out").unlink()
+    write(folder, {"out/.gitignore": "*\n", "out/mine.txt": "the work\n"})
+    assert refused(folder).startswith("out/")
+
+
+# ── what stands where the last save has only a pointer, and names drawn (K1, S4) ─────────────────────────────────
+
+
+def test_undo_all_leaves_a_file_that_stands_where_the_last_save_has_a_pointer(tmp_path):
+    folder = saved(tmp_path, {})
+    sub_project(folder / "app")
+    git(folder / "app", "add", "-A")
+    git(folder / "app", "commit", "-q", "-m", "its own")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "a pointer, as Save made one before brief 384")
+    shutil.rmtree(folder / "app")
+    write(folder, {"app": "the work\n", "prices.md": "Sponge 11\n"})
+    kept = history.undo_all(str(folder))["kept"]
+    assert (folder / "app").read_bytes() == b"the work\n" and taken(folder, kept) == {"prices.md"}
+
+
+HIDDEN, DRAWN = "a\u202egnp.b\u200b", "a[U+202E]gnp.b[U+200B]"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a folder in the place of a file is made here with names Windows may refuse")
+def test_every_refusal_of_undo_all_draws_the_name_it_says(tmp_path, monkeypatch):
+    folder = saved(tmp_path, {HIDDEN: "saved\n"})
+    (folder / HIDDEN).unlink()
+    sub_project(folder / HIDDEN)
+    assert refused(folder).startswith(f"{DRAWN} stands where")
+    shutil.rmtree(folder / HIDDEN)
+    write(folder, {HIDDEN: "saved\n"})
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    write(outside, {"x": "x\n"})
+    a_link_out(folder / f"way{HIDDEN}", outside)
+    assert f"leads outside it: way{DRAWN}." in refused(folder)
+    write(folder, {".gitignore": "way*\n"})
+    assert f"leads outside it: way{DRAWN}." in refused(folder)
+    (folder / f"way{HIDDEN}").unlink()
+    (folder / ".gitignore").unlink()
+
+    write(folder, {f"big{HIDDEN}/x": "x\n"})
+    monkeypatch.setattr(history, "_run", _too_slow_to_keep(history._run))
+    assert f"big{DRAWN}/x holds too much" in refused(folder)
+
+
+def _too_slow_to_keep(real):
+    def run(where, *args, **more):
+        if "update-index" in args and "--add" in args:
+            raise ValueError(history._TOO_SLOW)
+        return real(where, *args, **more)
+    return run
+
+
 # ── a write while it runs, a stop in the middle, two at once ─────────────────────────────────────────────────────
 
 
@@ -472,6 +585,17 @@ def test_an_edit_in_a_left_out_file_an_older_save_brought_back_is_never_lost_by_
     assert (folder / "prices.md").read_bytes() == b"Sponge 11\n"
 
 
+@pytest.mark.parametrize("letter, mark", [("h", "--assume-unchanged"), ("S", "--skip-worktree")])
+def test_a_file_git_was_told_not_to_look_at_is_kept_by_undo_all_and_its_mark_stays(tmp_path, letter, mark):
+    folder = saved(tmp_path, {})
+    write(folder, {"prices.md": "my own, kept to myself\n", "new.md": "new\n"})
+    git(folder, "update-index", mark, "prices.md")
+    kept = history.undo_all(str(folder))["kept"]
+    assert taken(folder, kept) == {"prices.md", "new.md"}
+    assert git(folder, "show", f"{kept}:prices.md") == "my own, kept to myself\n"
+    assert git(folder, "ls-files", "-v", "prices.md") == f"{letter} prices.md\n"
+
+
 # ── the two small decisions ──────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -481,6 +605,19 @@ def test_what_stands_in_the_way_is_found_by_its_place():
     assert holds.in_the_way(["a/b", "c"], ["a/x", "cc", "c2/c", "d/"]) is None
     assert holds.in_the_way(["a/b", "c"], ["a/"]) == "a/"  # a history of its own where the save has files
     assert holds.in_the_way(["Out"], ["out/x"]) is None and holds.in_the_way(["Out"], ["out/x"], fold=str.casefold) == "out/x"
+    for saved_name, standing in (("Out/a", "out"), ("Out/a", "OUT/"), ("Out", "out"), ("Out/A", "out/a/x")):
+        assert holds.in_the_way([saved_name], [standing]) is None
+        assert holds.in_the_way([saved_name], [standing], fold=str.casefold) == standing
+
+
+@pytest.mark.skipif(os.name == "nt", reason="two names that differ by their capitals alone stand side by side only elsewhere")
+def test_undo_all_hands_in_how_the_disk_takes_two_names_for_the_same(tmp_path, monkeypatch):
+    folder = saved(tmp_path, {".gitignore": "OUT/\n"})
+    write(folder, {"OUT/mine.txt": "the work\n", "prices.md": "Sponge 11\n"})
+    with monkeypatch.context() as windows:
+        windows.setattr(history.system, "is_windows", lambda: True)
+        assert refused(folder).startswith("OUT/")
+    assert taken(folder, history.undo_all(str(folder))["kept"]) == {"prices.md"}
 
 
 @pytest.mark.parametrize("sizes, most", [

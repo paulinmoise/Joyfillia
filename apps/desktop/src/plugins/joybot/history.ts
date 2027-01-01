@@ -34,8 +34,10 @@ export interface FolderChanges {
   changes: FolderChange[]
   history: boolean
   proposed?: ProposedLine
-  /** Folders with a history of their own, and changed files the history was told not to look at: no save takes them in. */
+  /** Folders with a history of their own, a file where the saves have such a folder, and changed files the history was told
+   *  not to look at: no save takes them in. */
   ownHistory?: string[]
+  inItsPlace?: string[]
   notLookedAt?: string[]
 }
 
@@ -190,12 +192,13 @@ function askOf(value: unknown): ShareAsk {
 export const historyApi = {
   /** What changed since the last save. `history` is false when the folder has none yet; none is started. */
   async changes(workspaceId: number): Promise<FolderChanges> {
-    const answer = await post<{ changes: (Omit<FolderChange, 'said'> & { said?: unknown })[]; history: boolean; proposed?: unknown; own_history?: unknown; not_looked_at?: unknown }>('changes', {
+    const answer = await post<{ changes: (Omit<FolderChange, 'said'> & { said?: unknown })[]; history: boolean; proposed?: unknown; own_history?: unknown; in_its_place?: unknown; not_looked_at?: unknown }>('changes', {
       workspace_id: workspaceId
     })
 
     const proposed = wordsOf(answer.proposed, 'line')
     const ownHistory = namesOf(answer.own_history)
+    const inItsPlace = namesOf(answer.in_its_place)
     const notLookedAt = namesOf(answer.not_looked_at)
 
     return {
@@ -207,6 +210,7 @@ export const historyApi = {
       }),
       ...(proposed ? { proposed } : {}),
       ...(ownHistory ? { ownHistory } : {}),
+      ...(inItsPlace ? { inItsPlace } : {}),
       ...(notLookedAt ? { notLookedAt } : {})
     }
   },

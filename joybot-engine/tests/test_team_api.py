@@ -1471,13 +1471,13 @@ def test_save_merge_and_close_all_stops_at_a_copy_with_a_sub_project_and_names_i
 
     assert first["merged"] == [1, 2] and first["ready"] is False
     assert first["stopped"] == ("Shema's work was merged, but its copy is still there, because app has a history of its own, "
-                                "and what is in it is not in the folder. Keep what you need, then throw the copy away in "
+                                "and not all that is in it is in the folder. Keep what you need, then throw the copy away in "
                                 "the Terminal tool.")
     assert closing(client, None)["result"]["stopped"] == first["stopped"]
     assert (inner / "work.txt").read_text(encoding="utf-8") == "the work\n"
     shown = team_of(client)["workers"][1]
     assert shown["kept_files"] == ["app/"]
-    assert shown["kept_why"] == "app has a history of its own, and what is in it is not in the folder"
+    assert shown["kept_why"] == "app has a history of its own, and not all that is in it is in the folder"
 
     assert client.post("/teams/1/throw-away", json={"position": 2, "yes": True}).status_code == 200
     assert closing(client, None)["result"]["ready"] is True
@@ -1515,3 +1515,86 @@ def test_save_merge_and_close_all_stops_at_a_copy_whose_worker_left_a_save_behin
     assert closing(client, None)["result"]["stopped"] == first["stopped"]
     shown = team_of(client)["workers"][1]
     assert (shown["kept_files"], shown["kept_why"]) == ([], "1 of its saves is not in the folder")
+
+
+# ── brief 393 ────────────────────────────────────────────────────────────────
+
+
+def over_to_the_persons_branch(cakes, position: int) -> None:
+    """The person's own unfinished branch, and a worker that went over to it in its copy and worked there."""
+    who = ("-c", "user.name=Moses", "-c", "user.email=moses@example.com")
+    main = git(cakes, "symbolic-ref", "--short", "HEAD").strip()
+    tree = git(cakes, "rev-parse", "HEAD^{tree}").strip()
+    half = subprocess.run(["git", "-C", str(cakes), *who, "commit-tree", tree, "-p", main, "-m", "half done"], capture_output=True,
+                          text=True, check=True, env={**os.environ, "GIT_COMMITTER_DATE": "@1700000000 +0000"}).stdout.strip()
+    git(cakes, "branch", "draft", half)
+    git(in_copy(cakes, position), "switch", "-q", "draft")
+
+
+@pytest.mark.parametrize("position, before", [(1, []), (2, [1])], ids=["the first", "the second"])
+def test_merge_what_is_done_stops_at_a_copy_that_holds_saves_not_its_own_and_names_the_worker(
+        client, home, cakes, kb, conn, position, before):
+    team_of_three(client, home, cakes, kb, conn)
+    (cakes / "notes.md").unlink()
+    over_to_the_persons_branch(cakes, position)
+    name = {1: "Frank", 2: "Shema"}[position]
+    said = (f"{name}'s copy left the line of saves it began on, and 1 of the saves it would bring in was not made in it, so nothing "
+            "was merged. Ask its Agent to put its work back where the copy began, then merge again; or throw the copy away.")
+
+    end = merged(client)
+
+    assert (end["refused"] or end["result"]["refused"]) == said
+    assert (end["result"] or {}).get("merged", []) == before
+    assert ends_of(client) == ["merged" if n in before else None for n in MINE]
+    assert "half done" not in subjects(cakes)
+    assert closing(client, None)["result"]["stopped"] == said
+
+
+def test_the_team_panel_says_why_a_merged_copy_is_still_there_without_walking_it(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    (cakes / "notes.md").unlink()
+    inner = in_copy(cakes, 2) / "app"
+    inner.mkdir()
+    git(inner, "init", "-q")
+    (inner / "work.txt").write_text("the work\n", encoding="utf-8")
+    merged(client)
+
+    def walked(*_args):
+        raise AssertionError("the copy was walked")
+    monkeypatch.setattr(doors("history"), "_walked", walked)
+    monkeypatch.setattr(doors("history"), "at_stake", walked)
+    shown = team_of(client)["workers"][1]
+    assert shown["kept_files"] == ["app/"] and shown["kept_why"].startswith("app has a history of its own")
+
+
+def test_a_start_that_fails_looks_whole_before_it_takes_a_copy_back(client, home, cakes, monkeypatch):
+    """A history that is broken and alone in its folder is on no list of git's: only the walk before a removal meets it."""
+    def fail(*_args, **_more):
+        inner = in_copy(cakes, 1) / "lost"
+        inner.mkdir()
+        git(inner, "init", "-q")
+        (inner / ".git" / "HEAD").unlink()
+        assert copies.copies(str(cakes))["copies"][0]["own_history"] == []
+    monkeypatch.setattr(doors_board(), "create_team", fail)
+
+    refused = client.post("/teams", json=asked())
+
+    assert refused.status_code >= 400 and "mission-1-1" in refused.json()["detail"]
+    assert (in_copy(cakes, 1) / "lost" / ".git" / "objects").is_dir() and copy_names(cakes) == ["mission-1-1"]
+
+
+def test_a_copy_kept_for_what_it_holds_is_not_merged_again_by_close_all(client, home, cakes, kb, conn, monkeypatch):
+    team_of_three(client, home, cakes, kb, conn)
+    (in_copy(cakes, 1) / "app").mkdir()
+    git(in_copy(cakes, 1) / "app", "init", "-q")
+    closing(client)
+    asked_again: list[str] = []
+    monkeypatch.setattr(doors("history_copies"), "merge_copy", lambda _folder, name, *_: asked_again.append(name) or {"removed": False})
+    assert closing(client, None)["result"]["stopped"].startswith("Frank's work was merged, but its copy is still there")
+    assert asked_again == []
+
+
+def test_the_list_of_changes_draws_every_name(client, home, cakes):
+    (cakes / "a\u202egnp.b").write_text("x\n", encoding="utf-8")
+    answer = client.post("/folders/history/changes", json={"workspace_id": 1}).json()
+    assert [one["path"] for one in answer["changes"]] == ["a[U+202E]gnp.b"]

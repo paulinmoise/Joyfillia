@@ -3,6 +3,7 @@ import { createContext, type FormEvent, useContext, useRef, useState } from 'rea
 import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
+import { visible } from '../brain/notes'
 import { historyApi, NoAnswer, onlyHere, type ShareAsk } from '../history'
 import { t } from '../i18n'
 import { SectionLabel } from '../ui/components/Badge'
@@ -159,7 +160,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
       await readAgain()
 
       if (got.clash.length > 0) {
-        setFailed(text.clash(got.clash.map(one => one.path)))
+        setFailed(text.clash(got.clash.map(one => visible(one.path))))
       }
     }, 'getLatest', text.noAnswer)
 
@@ -281,6 +282,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
               </div>
               <p className="text-small text-ink-soft">{by ? `${text.aboutBy(by)} ${text.aboutNote}` : text.aboutNote}</p>
               <NotInSaves names={changes.data.ownHistory} words={text.ownHistory} />
+              <NotInSaves names={changes.data.inItsPlace} words={text.inItsPlace} />
               <NotInSaves names={changes.data.notLookedAt} words={text.notLookedAt} />
             </form>
 

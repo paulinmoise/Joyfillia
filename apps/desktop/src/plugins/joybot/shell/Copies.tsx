@@ -240,7 +240,7 @@ function CopyRow({ act, busy, copy, now, onThrowAway, owner }: CopyRowProps) {
         </>
       }
       facts={[owner.line, copy.madeAt ? text.made(whenLabel(copy.madeAt, now)) : '', copy.usable ? sizeOf(copy.size) : '']}
-      note={!copy.usable ? text.notUsable : copy.leftItsBranch ? text.leftItsBranch : undefined}
+      note={noteOf(copy)}
       owner={owner}
       tag={<Tag tone={holds === 'work' ? 'info' : 'quiet'}>{text.holds[holds]}</Tag>}
     />
@@ -290,6 +290,15 @@ function Press({ disabled, label, onPress }: { disabled: boolean; label: string;
       {label}
     </button>
   )
+}
+
+/** The line under a row: why a merge would refuse the copy, before what it would bring in, which is said only when both are known. */
+function noteOf(copy: FolderCopy): string | undefined {
+  if (!copy.usable) {
+    return text.notUsable
+  }
+
+  return copy.notMerged ?? (copy.leftItsBranch ? (copy.unsaved === null ? text.leftNotKnown : text.leftItsBranch) : undefined)
 }
 
 function sizeOf(size: FolderCopy['size']): string {

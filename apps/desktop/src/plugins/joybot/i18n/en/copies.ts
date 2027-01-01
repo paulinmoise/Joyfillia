@@ -30,6 +30,7 @@ export const copies = {
   moreThan: (size: string) => `more than ${size}`,
   notUsable: 'This copy no longer belongs to the folder’s history, so Joyfillia leaves it alone. Its files are still on this computer.',
   leftItsBranch: 'It left the line of saves it began on. Merging brings in what it holds now.',
+  leftNotKnown: 'It left the line of saves it began on.',
   holds: { work: 'Not in the folder yet', nothing: 'Nothing new', 'left out': 'Nothing to merge', 'not known': 'Not known' },
   open: 'Open the Session',
   throwAway: 'Throw it away',

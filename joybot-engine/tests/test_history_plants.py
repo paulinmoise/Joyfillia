@@ -1050,8 +1050,8 @@ def test_the_two_lists_agree():
 # ── what each call costs in git calls (brief 279, S5) ───────────────────────────────────────────────────────────
 
 GIT_CALLS: dict[str, int] = {
-    "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 21,
-    "bring_back": 17, "undone": 7, "let_go": 5, "look_back": 15, "back_to": 18, "saves": 6, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
+    "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 25,
+    "bring_back": 20, "undone": 7, "let_go": 5, "look_back": 15, "back_to": 18, "saves": 6, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 18,
     "merge_copy": 43, "changed_files": 10, "throw_away": 8, "kept_files": 11, "keep_folders_version": 33, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12, "bring_back_copy": 34,
@@ -1071,7 +1071,10 @@ what they show, and tries git's move before it makes it. `bring_back`, `look_bac
 Since brief 391 the hidden saves are read in a git of their own, so that a broken one hides no other (`bring_back` 16, `undone` 6,
 `let_go` 4 until then); `saves` asks once which are the folder's own line (5), and `look_back` what that save's rules would let in
 (12: the computer's rules, the save's list, the files they show; one less to know the save). `back_to` asks whether a lock
-is in the way, and one less to know the save."""
+is in the way, and one less to know the save.
+Since brief 393 what Undo all takes away is kept and comes back byte for byte: `undo_all` (21 until then) reads the folder's
+marks and its private list once more, hashes the files as they are, and has the folder's own list forget their sizes;
+`bring_back` (17) takes the files that are there as they are, in a list of its own."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 
@@ -1261,8 +1264,9 @@ def test_every_public_call_of_the_history_enters_one_call():
     # files) and `brought_back` (not offered again).
     # Four more since brief 385: `look_back`, `back_to`, `undone` and `let_go`. Brief 384 adds six, what no save keeps:
     # `history.look`, `history.look_at_all` and `history.at_stake`, `history_copies.held`, which asks it of a copy, and of
-    # `copies_found`: `not_in_folder` and `begun_anew`.
-    assert len(public) == 41, public
+    # `copies_found`: `not_in_folder` and `begun_anew`. Brief 393 adds three: `history.at_a_glance`, the light look a screen
+    # asks for, `history_copies.still_holds`, which asks it of a copy, and `copies_found.why_not_merged`.
+    assert len(public) == 44, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 

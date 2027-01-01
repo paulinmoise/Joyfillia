@@ -416,6 +416,35 @@ def test_a_folder_in_its_place_is_never_removed(kept, old):
     assert (old / "a.txt").exists()
 
 
+def test_a_git_started_within_two_seconds_of_the_lock_may_hold_it(kept, old):
+    """The disk and the list of programs do not tell the same moment alike: what is that close counts as held."""
+    written = old.stat().st_mtime
+    assert decided(old, Program(cwd=str(kept), started=written + 1.9)) == lock.HELD
+    assert decided(old, Program(cwd=str(kept), started=written + 2.1)) == lock.FREED
+
+
+def test_one_touched_while_the_programs_are_read_is_not_even_moved(kept, old, monkeypatch):
+    monkeypatch.setattr(lock.os, "rename", lambda *_: pytest.fail("it was moved"))
+
+    def touched():
+        os.utime(old, (1_000_000_000, 1_000_000_000))
+        return []
+    assert lock.free(old, touched) == lock.HELD and old.exists()
+
+
+@pytest.mark.parametrize("more", [{"index": "another"}, {"timeout": 20}], ids=["a list of its own", "a call in a hurry"])
+def test_only_a_change_of_the_folders_own_list_removes_a_lock(kept, old, tmp_path, more):
+    """A private list has a lock of its own, and the wall's own calls, in a hurry, never remove one."""
+    if "index" in more:
+        more = {"index": str(tmp_path / "index")}  # as every private list is named, so its lock has the same name
+        (tmp_path / "index.lock").write_bytes(b"")
+    with pytest.raises(ValueError):
+        history._run(str(kept), "add", "-A", "--", ".", **more)
+    assert old.exists() and beside(old) == ["index.lock"]
+    history.save(str(kept), "Dearer")
+    assert not old.exists()
+
+
 def test_a_lock_on_another_computers_disk_stays(kept, old, monkeypatch):
     monkeypatch.setattr(lock, "elsewhere", lambda path: True)
     assert lock.free(old, list) == lock.HELD and old.exists()

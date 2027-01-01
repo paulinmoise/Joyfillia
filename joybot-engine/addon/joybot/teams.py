@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import budget as budget_rules
+from .copies_found import THIS
 
 MOST_WORKERS = 6
 COPIES = ".worktrees"
@@ -291,22 +292,20 @@ def start(
 
 def _take_back(mission_id: int, ids: list[str], made: list[str], *, folder: str, books: Any, board: Any, copies: Any) -> list[str]:
     """Undo a start that failed part-way: nothing of it may run, and no empty copy is left. Nothing is
-    ever merged: a copy that already holds work is kept, and its name comes back (review 018)."""
+    ever merged: a copy that already holds work is kept, and its name comes back (review 018). Each is looked at whole,
+    as before any removal (`history_copies.held`)."""
     if board is not None:
         try:
             board.stop(ids, mission_id=mission_id)
         except Exception:
             pass
-    try:
-        listed = {one["name"]: one for one in copies.copies(folder)["copies"]}
-    except Exception:
-        listed = {}
     kept = []
     for name in made:
-        one = listed.get(name)
-        nothing = one is not None and (one.get("unmerged"), one.get("unsaved"), one.get("left_out"), one.get("own_history")) == (
-            0, False, False, [])
-        if not nothing:
+        try:
+            held = copies.held(folder, name)
+        except Exception:
+            held = None
+        if held is None or held:
             kept.append(name)  # work in it, or it cannot be told: kept, listed, for the Owner
             continue
         try:
@@ -353,9 +352,12 @@ def merge_done(
             notes.append(f"{name}'s copy is no longer there, so its work was not merged.")
             continue
         except ValueError as refused:
+            said = str(refused)
+            if said.startswith(THIS):
+                said = f"{name}'s copy{said[len(THIS):]}"
             if not merged:
-                raise
-            return {"merged": merged, "clash": None, "notes": notes, "refused": str(refused)}
+                raise ValueError(said) from refused
+            return {"merged": merged, "clash": None, "notes": notes, "refused": said}
         if not answer.get("merged"):
             clash = {"position": kept.position, "agent": kept.agent, "title": kept.title, "files": answer.get("clash", [])}
             return {"merged": merged, "clash": clash, "notes": notes}

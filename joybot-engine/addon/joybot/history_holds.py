@@ -7,6 +7,7 @@ program or opens a file. The answer (`Held`) is what Save leaves out by name, an
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ class Held:
 
     changes: bool = False  # changes that are not saved yet
     own: tuple[str, ...] = ()  # folders with a history of their own, and those where a save holds only a pointer to one
+    instead: tuple[str, ...] = ()  # a file or a link where a save holds only a pointer to such a folder
     ignored: tuple[str, ...] = ()  # files its history leaves out
     marked: tuple[str, ...] = ()  # changed files git was told not to look at (`update-index --assume-unchanged`)
     saves: int = 0  # a copy's saves that are not in the folder it came from
@@ -34,16 +36,21 @@ class Held:
         return self != Held()
 
     def names(self) -> list[str]:
-        """Every name of it, a folder with a `/` at its end."""
-        return [*(f"{name}/" for name in self.own), *self.ignored, *self.marked, *(f"{name}/" for name in self.unread)]
+        """Every name of it, as a person is shown it, a folder with a `/` at its end."""
+        return [visible(name) for name in (*(f"{name}/" for name in self.own), *self.instead, *self.ignored, *self.marked,
+                                           *(f"{name}/" for name in self.unread))]
 
     def why(self) -> str:
         """Why what holds this is not removed, to stand after "because"."""
-        one = len(self.own) == 1
+        one, lone = len(self.own) == 1, len(self.instead) == 1
         said = [
             (self.changes, "it holds changes that are not saved yet"),
+            # True of a new one, whose files no save holds, and of a history begun in a saved folder, whose files came in.
             (self.own, f"{_and(self.own)} {'has' if one else 'have'} a history of {'its' if one else 'their'} own, and "
-                       f"what is in {'it' if one else 'them'} is not in the folder"),
+                       f"not all that is in {'it' if one else 'them'} is in the folder"),
+            (self.instead, f"{_and(self.instead)} {'stands' if lone else 'stand'} where the saves have "
+                           f"{'a folder with a history of its own' if lone else 'folders with a history of their own'}, so no "
+                           f"save holds {'it' if lone else 'them'}"),
             (self.ignored, f"it holds files its history leaves out, which would be lost: {_listed(self.ignored)}"),
             (self.marked, "it holds changed files its history was told not to look at: " + _listed(self.marked)),
             (self.saves, f"{self.saves} of its saves {'is' if self.saves == 1 else 'are'} not in the folder"),
@@ -54,11 +61,16 @@ class Held:
         return "; ".join(words for there, words in said if there)
 
     def not_in_saves(self) -> str:
-        """Which folders a save does not hold, as a sentence of its own; '' for none."""
-        if not self.own:
-            return ""
-        return (f"{_and(self.own)} has a history of its own, so its files are not in your saves." if len(self.own) == 1
-                else f"{_and(self.own)} have a history of their own, so their files are not in your saves.")
+        """What a save does not hold, in sentences of its own; '' for none."""
+        said = []
+        if self.own:
+            said.append(f"{_and(self.own)} has a history of its own, so its files are not in your saves." if len(self.own) == 1
+                        else f"{_and(self.own)} have a history of their own, so their files are not in your saves.")
+        if self.instead:
+            said.append(f"{_and(self.instead)} is not in your saves: they have a folder with a history of its own there."
+                        if len(self.instead) == 1 else
+                        f"{_and(self.instead)} are not in your saves: they have folders with a history of their own there.")
+        return " ".join(said)
 
 
 def _shown(names: tuple[str, ...]) -> tuple[list[str], str]:
@@ -127,7 +139,7 @@ class Index:
 
     pointers: list[str] = field(default_factory=list)  # folders it holds only as a pointer to another history's save
     marked: list[tuple[str, str, str]] = field(default_factory=list)  # (path, mode, id) of files not to be looked at
-    paths: list[str] = field(default_factory=list)
+    paths: dict[str, tuple[str, str]] = field(default_factory=dict)  # each name it holds, with its mode and id
 
 
 _POINTER = "160000"
@@ -140,7 +152,7 @@ def read_index(listed: str) -> Index:
         fields = about.split(" ")
         if not tab or len(fields) != 4:
             continue
-        found.paths.append(path)
+        found.paths[path] = fields[1], fields[2]
         if fields[1] == _POINTER:
             found.pointers.append(path)
         elif fields[0].islower() or fields[0] == "S":  # small: `--assume-unchanged`; S: `--skip-worktree`
@@ -171,6 +183,28 @@ def in_the_way(saved: Iterable[str], standing: Iterable[str], fold: Callable[[st
         if here in folders or here in files or not files.isdisjoint(folders_of([here])):
             return name
     return None
+
+
+def hides_itself(rules: Iterable[str]) -> bool:
+    """Whether a file of rules leaves itself out by its own lines (`history._anchored`, from its own folder), as the one in
+    a folder that leaves itself out does (`*`). The last line that names it decides."""
+    hidden = False
+    for line in rules:
+        name = line.removeprefix("!").removeprefix("/")
+        while name.startswith("**/"):
+            name = name[3:]
+        if fnmatch.fnmatchcase(".gitignore", name.replace("[^", "[!")):
+            hidden = not line.startswith("!")
+    return hidden
+
+
+def quoted(name: str) -> bytes:
+    """A name as git reads one from a line: as it is, or between quotes with each sign by its number when it would be cut
+    or taken for a quoted one."""
+    raw = name.encode("utf-8", "surrogateescape")
+    if not raw.startswith(b'"') and not any(sign in raw for sign in (b"\n", b"\r")):
+        return raw
+    return b'"' + b"".join(b"\\%03o" % sign for sign in raw) + b'"'
 
 
 def heaviest(sizes: Mapping[str, int]) -> str:

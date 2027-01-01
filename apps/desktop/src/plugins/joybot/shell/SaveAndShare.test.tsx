@@ -82,6 +82,12 @@ describe('what no save takes in', () => {
     expect(screen.getByText('Not in your saves: what changed in prices.md. The folder’s history was told not to look at it.')).toBeTruthy()
   })
 
+  it('names a file that stands where the saves have a folder with a history of its own', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [], inItsPlace: ['app'] })
+    show()
+    expect(await screen.findByText('Not in your saves: app. They have a folder with a history of its own there.')).toBeTruthy()
+  })
+
   it('counts the names past the first five', async () => {
     api.changes.mockResolvedValue({ history: true, changes: [], ownHistory: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })
     show()

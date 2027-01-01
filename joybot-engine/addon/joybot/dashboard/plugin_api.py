@@ -793,7 +793,8 @@ def what_changed_in_a_folder(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         changed = _part("history").changes(folder)
-        return _part("own_words").beside(store, payload["workspace_id"], folder, changed, lambda: _names(store))
+        return _part("history").as_shown(
+            _part("own_words").beside(store, payload["workspace_id"], folder, changed, lambda: _names(store)))
 
 
 @router.post("/folders/history/save")
@@ -1761,11 +1762,12 @@ def _folders(store: Any) -> dict:
 
 def _kept_after_merge(folder: str | None, kept: Any) -> dict:
     """What a merged worker's copy was kept for, while it is still there: the names, and why in the history's own words
-    ('' when only its files were in use). None for both otherwise."""
+    ('' when the light look finds nothing: most often its files were in use). None for both otherwise. The screen asks
+    every few seconds, so the copy is never walked here."""
     held = None
     if kept.copy_ended == "merged" and folder:
         with suppress(ValueError, OSError):  # a copy that cannot be read: nothing is said of it
-            held = _part("history_copies").held(folder, kept.copy)
+            held = _part("history_copies").still_holds(folder, kept.copy)
     return {"kept_files": None if held is None else held.names()[:20], "kept_why": None if held is None else held.why()}
 
 
