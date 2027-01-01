@@ -128,4 +128,24 @@ Yes or no to: the fix of 3; the layout of 2, with "Send a picture" in the foot; 
 
 ## Report
 
+2 January 2027. Real app: `D:\jf-r5`, new Sessions on the free model only. Pictures: `D:\jf-r5\kit\pics\397-*.png`.
+
+- **Built:** fault 3: words handed to a busy Agent's box obey `display.busy_input_mode`. Fault 2: the preview's buttons stand where the drawings have them, and the rows fold. **Fault 1: not reproduced, nothing changed for it.**
+- **Tests, types, lint, build:** not run by me; the orchestrator ran them on `3202f5f62b4`. I wrote the code before any test was seen to fail (the computer was held).
+- **Fault 3, seen:** two reports sent while the Agent worked, with what the window posts to the engine recorded, and the old file put in for a control and taken out again:
+  - with the change: `session.redirect` 0, `prompt.submit` 2, no message; both waited, then were answered once each, in order
+  - old file: `session.redirect` 2, and "Prompt failed ... does not allow this from its window." on screen
+  - **Not a real team:** they went through the watcher's own sender (`appReportDeps.send`), after the claim. A team needs "Allow", which is refused while the debugging port is open.
+- **Fault 2, seen:** 1690, 1298 and 640 px inside, beside the chat and filled: all 10 buttons inside the panel, none covered. At 1298 and 640 beside the chat, and at 640 filled, the foot takes two rows. Tab at 1690 goes heading, card, through the page (with and without a link), foot. Not walked by Tab: the board and the narrow widths.
+- **Fault 1, roads tried: 16 returns to a Session with its preview open, all painted** (window picture, and frames drawn inside the page): from Home or the Brain 4; between two Sessions, both with a page, 6; first opens after a restart 2; after 65 s minimised 1; its file saved while it was off screen 3.
+  - Not tried: the window covered by another; going to a Session with no page (a closed one shows no preview, and there was no room for a third).
+  - While minimised the window still called itself `visible`, so that road may not be what a person's app does.
+  - Measured on a good page, to compare with a white one: ours `visible`, draws frames, its real size, itself on top, right address. The engine's second copy is there each time, 0 by 0, and draws nothing. So the two copies alone do not make the page white.
+- **Files changed:** `use-composer-submit.ts` (the one engine-app place), `use-composer-submit.busy.joybot.test.tsx`, `ToolPanel.tsx`, `ToolPanel.row.test.tsx`, a comment in `ui/shell.css`
+- **The standard:** owners: the box's submit hook; `ToolPanel.tsx`. Rules 4, 20, 29 (broken in order, see Tests), 32. No debt rose. Today's problem: two of three solved. Next change: easier, both roads into the box obey one setting.
+- **Branch and commits:** `room/397-the-preview-and-a-second-report-i6tm`, `2b265e24440` and `3202f5f62b4`
+- **Not done:** the cause of fault 1; "2 files changed" (left out, agreed)
+- **Surprising:** below about 640 px the whole window is empty: no side, no bar, no panel (`397-row-400.png`). The smallest window allowed is 400. Older than this brief or not: not checked. Also, "NEXT" is still drawn over a waiting report's first word (known). `lefthook` is not in this worktree, so no commit hook ran.
+- **Next change:** the probe for a white page is kept: `node cdp.mjs eval:397sum.js` in `D:\jf-r5\kit`, to run the moment one is seen, before closing the preview.
+
 ## Verification
