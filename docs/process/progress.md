@@ -4,7 +4,7 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-**State on 1 January 2027, 09:30.** `main` is at `VERSION` 189, pushed; no code was merged today but 361. The orchestrator is thr_agmm6262a3. [The board](board.md) has every job; [the day's page](daily/2027-01-01.md) is the Owner's.
+**State on 1 January 2027, 17:30.** The computer went down without a proper end some time after 10:38 and was back at 17:14; the whole suite of 190 (tag W3) goes on from file 43 on the newest joined code. `joint-191` holds 384, 385, 386 and 388, under review (390, 392); 391 mends what 389 found. `main` is at `VERSION` 189, pushed; no code was merged today but 361. The orchestrator is thr_agmm6262a3. [The board](board.md) has every job; [the day's page](daily/2027-01-01.md) is the Owner's.
 
 - **Everything built today stands joined, not merged,** on `origin/joint-2027-01-01`: 356, 360, 362 to 365, 367 to 372, 379, 380, with the mends of reviews 366, 373 to 378 and 381, as one `VERSION` 190. Checkouts: `D:\VIBE CODING\jf-verify` (the running suite; do not touch it until it ends) and `D:\VIBE CODING\jf-join` (made by the orchestrator, to be removed), where joins are made.
 - **Passed on this computer on that code:** types, lint (0 errors), our screens (2,686), the platform tests but the engine app's known ones, the engine diff, the guard's Windows forms at the hook.
