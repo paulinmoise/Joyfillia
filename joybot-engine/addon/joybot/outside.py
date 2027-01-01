@@ -125,23 +125,23 @@ def _powershell_name(typed: str) -> str:
 def _switched(words: list[str], row: roads.Switches) -> _Request:
     """A request's words as its row reads them (`send_roads.Switches`): `--name value`, `--name=value`, and a short
     switch glued to its value in a bundle (`-qO-`, `-U"$K"`). An unknown `--name=value` still sends its value."""
-    request, index = _Request(), 1
+    request, index, aside = _Request(), 1, False
     taking = {*row.values, *row.method, *row.data, *row.url, *row.saved, *row.through, *row.unread, *row.unread_at}
     while index < len(words):
-        word = words[index]
+        word, own, aside = words[index], aside, not aside and words[index] in row.aside  # `own`: that switch's value
         name, value = program_words.stuck(word, taking)
         if not word.startswith("-") or word == "-":
             request.loose.append(word)
-            request.more += [word] if row.aside and words[index - 1] not in row.aside else []
+            request.more += [word] if row.aside and not own and not program_words.in_comment(word) else []
         elif value is not None or name in taking:
             if value is None:
                 index += 1
                 value = words[index] if index < len(words) else ""
+                request.more += [value] if own else []  # `--interface -o HOST`: `-o` was the value, not a switch
             if name in row.settings:
                 request.sent.append(value)  # as written too, whatever it sets
                 name, value = program_words.setting(value, taking)
-                if name in row.method and value.upper() not in roads.SENDING:
-                    name = ""  # it takes no send back that a switch beside it makes
+                name = "" if name in row.method and value.upper() not in roads.SENDING else name  # takes no send back
             if name in row.method:
                 request.method = value
             elif name in row.data:
@@ -308,11 +308,11 @@ def _other(words: list[str]) -> Send | None:
 
 
 def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False) -> Send | None:
-    pieces = handed.pieces(command)
+    pieces = handed.pieces(command, top=not depth)
     lexed = [words for _, words in pieces]
     *each, other = program_words.fed(pieces, given)  # `given`: what runs the line feeds it something
     renamed = [] if depth else bash_names.renamed(command, lexed)  # brief 343
-    for words, fed in [*zip(map(program_words.arrows_behind, lexed), each), *((words, other) for words in renamed)]:
+    for words, fed in [*zip(lexed, each), *((words, other) for words in renamed)]:
         read = handed.read(words, here)
         found = None
         if read.untold and not read.from_file:

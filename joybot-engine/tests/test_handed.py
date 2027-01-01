@@ -673,7 +673,8 @@ def test_399_a_line_written_back_keeps_its_words_and_which_of_its_less_than_sign
 
 @pytest.mark.parametrize("first", ["socat.bat", "socat.cmd", "./socat.bat", "./socat.ps1", "./socat.sh", "./socat", "bin/socat"])
 def test_357_a_file_of_the_folder_named_socat_is_read_as_any_other_file(tmp_path, first):
-    """Review 399, finding 4: what the file holds is read, and it is kept in `opened`, as under another name."""
+    """Review 399, findings 4 and 10: what the file holds is read, and it is kept in `opened`, as under another name;
+    and what `EXEC:` runs is read beside it."""
     def told(word: str) -> tuple:
         file = tmp_path / word
         file.parent.mkdir(exist_ok=True)
@@ -684,8 +685,92 @@ def test_357_a_file_of_the_folder_named_socat_is_read_as_any_other_file(tmp_path
             one.replace("other", "socat") for one in (read.untold, written))
 
     as_any = told(first.replace("socat", "other"))
-    assert told(first) == as_any
+    lines, *rest = told(first)
+    assert (lines, rest) == (("date", *as_any[0]), list(as_any[1:]))
     assert as_any[1] and as_any[3]  # the file is read, and a line that writes it before it runs it asks
+
+
+# ── brief 357, after review 399: a comment, and an arrow that hides which program runs ───────────────────────────
+
+
+@pytest.mark.parametrize("line, commented", [
+    ("curl h # a <b", ["#", "a", "<b"]), ("ls #a; rm b\nls c", ["#a", "rm", "b"]), ("curl h '#' a", []), ("curl h a#b c", []),
+    ("curl h \\ # a", []),  # bash's word there is ` #`, and what follows is no comment
+])
+def test_357_the_lexer_marks_the_comments_of_the_line_bash_itself_runs(line, commented):
+    def marked(top: bool) -> list[str]:
+        return [word for _, words in handed.pieces(line, top) for word in words if words_of.in_comment(word)]
+
+    assert (marked(True), marked(False)) == (commented, [])
+    assert [words for _, words in handed.pieces(line, True)] == handed.commands(line)
+
+
+def test_357_an_arrow_in_a_comment_is_never_sure():
+    [words] = handed.commands("xh h # </dev/null")
+    [arrow] = words_of.arrows(words[-1])[2]
+    assert not arrow.sure
+    assert words_of.fed(handed.pieces("cat a | xh h # </dev/null", True))[1]
+    assert words_of.fed(handed.pieces("cat a | xh h # </dev/null"))[1]
+    assert not words_of.fed(handed.pieces("xh h # <json>", True))[0]
+
+
+@pytest.mark.parametrize("line, arrows", [
+    ("x '</dev/null\"\"' h", 0), ("x '\"a\"<b' h", 0), ("x '\"<b\"' h", 0), ("x </dev/null'\"\"' h", 1),
+])
+def test_399_a_quoted_less_than_beside_a_quote_is_no_arrow_when_the_line_is_written_back(line, arrows):
+    """Review 399, finding 12."""
+    def count(words: list) -> int:
+        return sum(len(words_of.arrows(word)[2]) for word in words)
+
+    [words] = handed.commands(line)
+    [again] = handed.commands(handed.joined(words))
+    assert (count(words), count(again)) == (arrows, arrows)
+
+
+@pytest.mark.parametrize("line, freed", [
+    ("bash<x.sh", "bash <x.sh"), ("git<x push", "git push <x"), (">o rm f", "rm f >o"), ("< a cat b", "cat b < a"),
+    ("sort<f>g", "sort <f>g"), ("rm< x f", "rm < x f"), ("sudo<x rm f", "sudo rm f <x"), ("A=1 >o rm f", "A=1 rm f >o"),
+    ("timeout 5 bash<x.sh", "timeout 5 bash <x.sh"), ("python<a.py # run it", "python <a.py # run it"),
+    ("2>/dev/null <x ls>", "ls 2>/dev/null <x >"), ("xargs<f cp x", "xargs cp x <f"),
+])
+def test_357_a_program_behind_an_arrow_is_read_both_ways(line, freed):
+    """As written, as every rule read it before; and freed of its arrow, as a line of its own."""
+    [words] = handed.commands(line)
+    read = handed.read(words)
+    assert read.lines == (freed,)
+    assert read.words[-1] in line.split()
+    [again] = handed.commands(freed)
+    assert freed not in handed.read(again).lines  # and no further
+
+
+@pytest.mark.parametrize("line", ["bash x.sh", "cat <a.txt", "wc -l<a.txt", "echo a>b", "exec<f", "<f", "'a<b' c", "A=1 <f"])
+def test_357_a_line_that_shows_its_program_is_read_once(line):
+    [words] = handed.commands(line)
+    assert all("<" not in one and ">" not in one for one in handed.read(words, files=False).lines)
+
+
+def test_357_a_program_that_lost_its_marks_is_freed_too():
+    """The hold's reader and the reader of deletes split a line themselves, and give plain words."""
+    assert handed.read(["rm<x", "f"]).lines == ("rm f <x",)
+    assert handed.read([">o", "rm", "f"]).lines == ("rm f >o",)
+    assert handed.read(["Hi<b>there</b>", "f"]).lines == ()  # they split at a `>`, so this one stood in quotes
+
+
+STUCK = [("bash<x.sh", "bash < x.sh"), ("python<a.py", "python < a.py"), ("node<a.js", "node < a.js"), ("sh<<<date", "sh <<< date"),
+         ("powershell<x.ps1", "powershell < x.ps1"), ("sudo bash<x.sh", "sudo bash < x.sh"), ("cmd<x.cmd", "cmd < x.cmd"),
+         ("timeout 5 bash<x.sh", "timeout 5 bash < x.sh"), ("<x.sh bash", "< x.sh bash"), ("python<a.py # x", "python < a.py # x")]
+
+
+@pytest.mark.parametrize("around", ["{}", "for i in 1; do {}; done", "bash -c '{}'", "start {}", "if true; then {}; fi"])
+@pytest.mark.parametrize("stuck, spaced", STUCK)
+def test_357_a_shell_fed_by_an_arrow_stuck_to_it_cannot_be_read(stuck, spaced, around):
+    asked = handed.untold(around.format(stuck))
+    assert asked and asked == handed.untold(around.format(spaced))
+
+
+@pytest.mark.parametrize("line", ["cat<notes.txt", "sort<a.txt", "wc -l<a.txt", "sort<a.txt>b.txt", "2>/dev/null ls", "cat<a.txt | sort"])
+def test_357_an_ordinary_line_with_a_stuck_arrow_is_read(line):
+    assert handed.untold(line) == ""
 
 
 def test_357_a_socat_inside_a_socat_is_read_to_the_bound_of_every_line_handed_on():

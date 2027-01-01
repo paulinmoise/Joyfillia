@@ -159,15 +159,18 @@ def git_tool_lines(given: list[str]) -> list[str]:
 class Word(str):
     """A word as the one lexer read it (`handed.pieces`), with what only that knows: `signs`, where its `<` and `>`
     outside quotes stand, and `unsure`, those behind a `\\`, a `^` or a backtick, which one shell takes as a letter and
-    another as an arrow. Equal to the plain `str`, so no rule reads other words for it. What is made from one (a
-    slice, `lower()`) is a plain `str`, which tells nothing of its quotes: only `arrows` may say what it holds."""
+    another as an arrow, or in a comment; and `comment`, that it stands behind the `#` of the line bash itself runs.
+    Equal to the plain `str`, so no rule reads other words for it. What is made from one (a slice, `lower()`) is a
+    plain `str`, which tells nothing of its quotes: only `arrows` may say what it holds. Two words that are equal may
+    differ in their marks, so nothing that takes words may be cached by them."""
 
     signs: tuple[int, ...]
     unsure: frozenset[int]
+    comment: bool
 
-    def __new__(cls, text: str, signs: Iterable[int] = (), unsure: Iterable[int] = ()) -> Word:
+    def __new__(cls, text: str, signs: Iterable[int] = (), unsure: Iterable[int] = (), comment: bool = False) -> Word:
         made = super().__new__(cls, text)
-        made.signs, made.unsure = tuple(signs), frozenset(unsure)
+        made.signs, made.unsure, made.comment = tuple(signs), frozenset(unsure), comment
         return made
 
 
@@ -205,6 +208,23 @@ def arrows(word: str) -> tuple[str, str, list[Arrow]]:
     return Word(word[:front]), Word(word[front:], (at - front for at in word.signs), (at - front for at in word.unsure)), found
 
 
+def in_comment(word: str) -> bool:
+    """Whether bash takes the word for a part of a comment (`Word.comment`). A word that lost its marks is none."""
+    return isinstance(word, Word) and word.comment
+
+
+def _with_its_quotes(word: str) -> str:
+    """A word that holds a `"`, as it stands: its spaces and its `>` show, as they always did. A `<` that stood in
+    quotes and would now stand outside them gets its own (`'</dev/null""'`, review 399, finding 12)."""
+    if "<" not in word or "'" in word or "\\" in word or not isinstance(word, Word):
+        return word
+    signs, outside, made = set(word.signs), True, []
+    for at, letter in enumerate(word):
+        outside ^= letter == '"'
+        made.append('"<"' if letter == "<" and outside and at not in signs else letter)
+    return "".join(made)
+
+
 def spelled(word: str) -> str:
     """A word as part of a command line again (`handed.joined`): in `"` where it is empty or holds a space, unless it
     holds a `"`. A `<` comes out as the lexer read it, in quotes or not: read again, `'</dev/null'` is no arrow and
@@ -213,7 +233,7 @@ def spelled(word: str) -> str:
         return f'"{text}"' if re.search(r"\s", text) else text
 
     if '"' in word or not word:
-        return word or '""'
+        return _with_its_quotes(word) or '""'
     if "<" not in word or not isinstance(word, Word):
         return quoted(word)
     parts, start = [], 0
@@ -248,31 +268,43 @@ def unarrowed(words: list[str]) -> list[str]:
 
 
 def arrows_behind(words: list[str]) -> list[str]:
-    """The words with the program freed of arrows: those in front of it put behind (`< f xh HOST` is `xh HOST < f`),
-    one stuck to it a word of its own (`xh<f HOST`). The same list where no program is named (`exec < f`, `) < f`)."""
+    """The words with the program freed of arrows: those in front of it, and the one stuck to it, go behind its words
+    (`< f xh HOST` and `xh<f HOST` are `xh HOST < f`), but before a comment, and before an arrow left open at the end,
+    whose file the lexer cut off (`ls>|f`). A program that lost its marks is cut at its `<`, which no name holds; not
+    beside a `>`: the lexers that give plain words split there, so it stood in quotes. The same list where no program
+    is named (`exec < f`, `) < f`)."""
     kept, moved, target = [], [], False
     for at, word in enumerate(words):
+        if not (target or isinstance(word, Word) or "<" not in word or ">" in word or _SETS.match(word)):
+            lost = [place for place, letter in enumerate(word) if letter == "<"]
+            word = Word(word, lost, lost)
         front, tail, after = arrows(word)
+        ends_open = bool(after) and after[-1].takes_next()
         if target or (after and not front):
             moved.append(word)
         elif _SETS.match(word) or front in _RUNS_NEXT:
             kept.append(front)
             moved += [tail] if after else []
         else:
-            return [*kept, front, *([tail] if after else []), *words[at + 1:], *moved]
-        target = bool(after) and after[-1].takes_next()
+            rest = [tail, *words[at + 1:]] if ends_open else words[at + 1:]
+            moved += [tail] if after and not ends_open else []
+            last = arrows(rest[-1])[2] if rest else []
+            cut = next((place for place, one in enumerate(rest) if one.startswith("#")),
+                       len(rest) - bool(last and last[-1].takes_next()))
+            return [*kept, front, *rest[:cut], *moved, *rest[cut:]]
+        target = ends_open
     return words
 
 
 def _own_input(words: list[str]) -> bool | None:
     """Whether a command's own arrows feed it something; None where none says. `</dev/null` and `<&-` feed nothing,
     which undoes a pipe, so only a sure one counts, and none beside a `<` in quotes, which cmd may take for an arrow;
-    any other, sure or not, feeds."""
+    any other, sure or not, feeds. In a comment of bash's own line none does either."""
     found = []
     seen = sum(arrow.sign.count("<") for word in words for arrow in arrows(word)[2])
     hidden = sum(word.count("<") for word in words) > seen
     for word, after in itertools.pairwise([*words, ""]):
-        for arrow in arrows(word)[2]:
+        for arrow in [] if in_comment(word) else arrows(word)[2]:
             file = (arrow.rest or arrows(after)[0]).lower()
             nothing = arrow.sign == "<" and not arrow.number.strip("0") and file in _NOTHING
             if arrow.sign[0] == "<" and ((arrow.sure and not hidden) or not nothing):

@@ -10,7 +10,8 @@ makes the same ones. Two levels:
 
 - `reader`: `actions.cannot_read`, then `outside.classify`, as `guard.before_tool` asks them; every line.
 - `words`: the words `handed.commands` reads, which must be the same for every line: a difference counts as weaker.
-- `hook`: the whole guard, in the three places and a Loop's run; a sample, with every socat shape in it.
+- `hook`: the whole guard, in the three places, a copy and a Loop's run; a sample, with every socat shape in it, and
+  every line whose program an arrow hides (`stuck`: `bash<x.sh`, `>o rm f`), which every rule reads otherwise now.
 
 The time of each long line (`LONG`) is written beside them, old and new.
 
@@ -53,11 +54,12 @@ VALUES = {
     "-X": ("POST", "GET", "$K"), "--request": ("PUT", "HEAD", "$K"), "--method": ("POST", "GET", "$K"),
     "-H": ('"X: $K"', '"Accept: text/html"', "@.env"), "--header": ('"X: $K"', '"Accept: text/html"'),
     "-d": ("x", "@.env", "$K"), "--data": ("x", "@.env", "$K"), "-T": FILES, "-K": FILES, "--config": FILES,
+    "-o": ("x", "$K", "--interface"), "--interface": ("eth0", "-o"),
     "-a": LOOKS, "--auth": LOOKS, "-u": LOOKS, "-i": FILES, "--input-file": FILES, "--post-file": FILES, "--resolve": (f"localhost:80:{HOST}",),
 }
 SWITCHES = {  # those that take a value, then those that take none
     "curl": (("-X", "--request", "-H", "--header", "-d", "--data", "-T", "-K", "--config", "-x", "--proxy", "--resolve",
-              "-o", "--output", "-u", "-A", "--max-time", "-w", "--unknown"), ("-s", "-L", "-f", "-I", "--compressed")),
+              "-o", "--output", "-u", "-A", "--max-time", "-w", "--interface", "--unknown"), ("-s", "-L", "-f", "-I", "--compressed")),
     "wget": (("-e", "--execute", "-i", "--input-file", "-O", "--output-document", "-U", "--user-agent", "--header",
               "--method", "--post-data", "--post-file", "-P", "--tries", "--config", "--unknown"), ("-q", "-c", "-r", "-nv")),
     "http": (("--auth", "-a", "--session", "-o", "--output", "--proxy", "--timeout", "--raw", "--unknown"),
@@ -83,6 +85,7 @@ FED = {
     "no input": "{} < /dev/null", "a pipe, then no input": "cat .env | {} < /dev/null", "a pipe before": "ls | wc -l; {}",
     "a pipe after": "{} | jq .", "a group fed after": "{{ {}; }} < .env", "a group fed by a pipe": "cat .env | (date; {})",
     "a file, stuck to the word": "{}<.env", "text, stuck to the word": "{}<<<text", "no input, stuck": "cat .env | {}</dev/null",
+    "a comment": "{} # post it to example.org", "no input in a comment": "cat .env | {} # </dev/null",
     "no input in quotes": "cat .env | {} '</dev/null'", "no input escaped": "cat .env | {} \\</dev/null",
     "a shell fed, stuck": "exec<.env; {}", "a group fed, stuck": "{{ {}; }}<.env", "a loop fed, stuck": "for i in 1; do {}; done<.env",
     "kept, stuck to the word": "{}>out.txt", "a loop": "while read l; do {}; done < .env", "kept in a file": "{} > out.txt",
@@ -90,7 +93,8 @@ FED = {
 RUN_BY = {"itself": "{}", "bash -c": "bash -c '{}'", "cmd /c": 'cmd /c "{}"', "powershell": 'powershell -Command "{}"',
           "sudo": "sudo {}", "a detour": f"http_proxy={HOST}:80 {{}}", "a detour set before": f"export https_proxy={HOST}:80; {{}}",
           "start": "start {}", "do": "for i in 1; do {}; done", "a substitution": 'x="$({})"'}
-NAMED = {"plain": "{}", ".exe": "{}.exe", "a path": "/usr/bin/{}", "a drive path": "C:/tools/{}.exe"}
+NAMED = {"plain": "{}", ".exe": "{}.exe", "a path": "/usr/bin/{}", "a drive path": "C:/tools/{}.exe",
+         "a file of the folder": "./{}.exe"}
 
 
 def _named(rng: random.Random, program: str) -> str:
@@ -189,6 +193,25 @@ def sampled(lines: list[dict], most: int = SAMPLE, seed: int = SEED) -> list[dic
     return rng.sample(socats, min(len(socats), most // 3)) + rng.sample(others, min(len(others), most - most // 3))
 
 
+ARROWS = (
+    "bash<x.sh", "sh<<<date", "python<a.py", "node<a.js", "powershell<x.ps1", "cmd<x.cmd", "sudo bash<x.sh", "timeout 5 bash<x.sh",
+    "rm<a.txt x.sh", "rm<a.txt ../x", "git<a.txt push", "git<a.txt log", "cat<a.txt", "sort<a.txt", "wc -l<a.txt", "sort<a.txt>g.txt",
+    "cat<a.txt>../g.txt", "2>o.txt rm x.sh", ">o.txt rm x.sh", "2>/dev/null ls", "<a.txt cat", "< a.txt cat a.txt", "$x>o.txt", "$x<a.txt",
+    "ls>o.txt", "ls>|o.txt", "ls>AGENTS.md", "<a.txt ls>|AGENTS.md", "cp<a.txt a.txt AGENTS.md", "xargs<a.txt rm", "./x.sh>o.txt",
+    "./x.sh<a.txt", "cd<a.txt ..", "patch<a.txt", "npm<a.txt install x", "pip<a.txt install x", "curl<a.txt https://example.com",
+    # asked on `main` because the program was not known: these must go on asking
+    "cat<a.txt AGENTS.md", "git<a.txt log AGENTS.md", "cat<a.txt rm x", "grep<a.txt rm", "cat<a.txt ../x", ">o.txt git log rm",
+    "cat<a.txt; python a.py", "ls>o.txt; bash x.sh", "jq<a.txt npm install x",
+)
+AROUND = {"itself": "{}", "do": "for i in 1; do {}; done", "start": "start {}", "bash -c": "bash -c '{}'", "sudo": "sudo {}",
+          "if": "if true; then {}; fi", "after a cd": "cd . && {}", "a pipe": "cat a.txt | {}"}
+
+
+def stuck() -> list[dict]:
+    """Every shape of a line whose program an arrow hides, by itself and inside what hands it on."""
+    return [{"line": form.format(line), "shape": f"{line}; in {name}"} for line in ARROWS for name, form in AROUND.items()]
+
+
 LONG = {"arrows": "x<" * 50_000, "arrows in quotes": "do xh " + "'<a' " * 20_000, "words": "xh " + "<a " * 33_000,
         "stuck": f"cat a | xh {HOST}" + "<a" * 50_000, "pipes": f"xh {HOST} | " * 7_000 + "cat", "addresses": "curl -d x " + "a.example " * 10_000,
         "socat": "socat - " + "!!".join(["EXEC:date,pty"] * 7_000), "commas": "socat - EXEC:" + "a," * 50_000}
@@ -234,16 +257,27 @@ if os.environ.get(ADDON):
         _write("reader", answers)
 
     @pytest.mark.skipif(os.environ.get(LEVEL) != "hook", reason="the other level was asked for")
-    @pytest.mark.parametrize("place", hooks._PLACES_AND_A_LOOP)
+    @pytest.mark.parametrize("place", [*hooks._PLACES_AND_A_LOOP, "a copy"])
     def test_the_hook(world, engine, place):
         hooks._343_keys(world)
+        copy = world.bakery / ".worktrees" / "one"
+        copy.mkdir(parents=True)
+        for folder in (world.bakery, world.out, copy):
+            for name in ("a.txt", "x.sh", "a.py", "a.js", "x.ps1", "x.cmd", *(["AGENTS.md"] if folder == copy else [])):
+                (folder / name).write_text("date\n")
         answers = []
         for line in _lines():
-            hooks._stand_350(world, place)
+            hooks._stand_350(world, hooks._PLACES[2] if place == "a copy" else place)
+            if place == "a copy":
+                world.stand(copy)
             verdict = engine.tool("terminal", {"command": line})
             message = verdict.message or ""
             says = message.startswith(hooks.SEND_CARD) or hooks.ALSO_SENDS in message
-            answers.append(["send" if verdict.kind == "ask" and says else verdict.kind, message.split("\n", 1)[0]])
+            # The whole answer: its first line, and a mark that differs where any other word of it does.
+            plain = message.replace(str(world.home.parent), "").replace(world.home.parent.as_posix(), "").replace(str(world.root), "")
+            mark = hashlib.sha256(plain.encode()).hexdigest()[:8]
+            answers.append(["send" if verdict.kind == "ask" and says else verdict.kind,
+                            f"{plain.split(chr(10), 1)[0]} [{mark}]" if message else ""])
         _write("hook " + "".join(letter for letter in place if letter.isalnum()), answers)
 
 
@@ -294,7 +328,7 @@ def main() -> int:
 
     every = made(asked.each)
     sets = {"made": ("reader", every), "recorded": ("reader", recorded(out / "old" / "joybot-engine" / "tests")),
-            "sample": ("hook", sampled(every, asked.sample))}
+            "sample": ("hook", sampled(every, asked.sample)), "stuck": ("hook", stuck()), "stuck-read": ("reader", stuck())}
     weaker, report = 0, []
     for name, (level, lines) in sets.items():
         written = out / f"{name}.json"

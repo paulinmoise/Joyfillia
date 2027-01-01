@@ -88,7 +88,7 @@ _HEREDOC = re.compile(r"^\d*<<(-?)(.*)$")
 _COMMENT_AFTER = " \t\r\n;|&()"
 
 
-def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
+def _lex(text: str, top: bool = False) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
     """The command line as its commands, and what was noted on the way: `comment-quote` when a `#` comment holds a
     quote, which another reader takes for the start of a quoted word that hides the next line. A here-document is
     read as the words `<<<` (or `<<<'`) and its text, as a here-string is (`FED_TEXT`)."""
@@ -99,7 +99,7 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
     first_quote: int | None = None  # where in the word its first quote opened
     dollar: int | None = None  # where in the word a `$` stands outside quotes; `ansi`: where a `$'…'` opened
     ansi: int | None = None
-    signs: list[int] = []  # where in the word a `<` or `>` stands outside quotes; `unsure`: behind a shell's escape
+    signs: list[int] = []  # where in the word a `<` or `>` stands outside quotes; `unsure`: escaped, or in a comment
     unsure: list[int] = []
     comment = False
     notes: set[str] = set()
@@ -122,7 +122,7 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
                                      bool(found_doc.group(1)), False))
                 elif found_doc:
                     waiting = (words, len(words), bool(found_doc.group(1)))
-            words.append(program_words.Word(spelled, signs, unsure))
+            words.append(program_words.Word(spelled, signs, unsure, comment and top))
         word.clear()
         signs.clear()
         unsure.clear()
@@ -206,10 +206,11 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
                 notes.add("escaped")  # `\;`, `\"`: the shell takes it as a letter; the hold's reader splits there
             if ch == "#" and not started and (i == 0 or text[i - 1] in _COMMENT_AFTER):
                 comment = True  # read on as words: cmd takes `#` as a letter and runs what follows a `&`
+                top = top and text[max(i - 2, 0): max(i - 1, 0)] != "\\"  # `\ #`: a word of bash's that begins with a space
             dollar = len(word) if ch == "$" and not comment else dollar
             if ch in "<>":
                 signs.append(len(word))
-                unsure += [len(word)] if text[max(i - 1, 0)] in "\\^`" else []
+                unsure += [len(word)] if comment or text[max(i - 1, 0)] in "\\^`" else []
             word.append(ch)
             started = True
         i += 1
@@ -217,10 +218,11 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
     return found, frozenset(notes)
 
 
-def pieces(text: str) -> list[tuple[str, list[str]]]:
+def pieces(text: str, top: bool = False) -> list[tuple[str, list[str]]]:
     """The command line as its commands, each with the separators before it (`|`, `&&`, `;`...) and its words.
-    Quotes are honoured; nothing is run."""
-    return _lex(text)[0]
+    Quotes are honoured; nothing is run. `top`: bash runs this line itself, so its comments are marked; in a line
+    handed on a `#` may be a letter (cmd's) or have lost its quotes (`joined`)."""
+    return _lex(text, top)[0]
 
 
 def commands(text: str) -> list[list[str]]:
@@ -1667,13 +1669,19 @@ def read(words: list[str], here: str | None = None, *, files: bool = True, line:
     if any(_a_variable(line) for line in extra):
         return Read(**common, untold=IN_A_VARIABLE)
     made = [line for word in words for line in _substitutions(word)]
+    made += program_words.socat_runs(rest[1:]) if rest and program(rest[0]) == "socat" else []  # a file of the folder too
+    if (freed := program_words.arrows_behind(rest)) != rest:
+        # An arrow in front of the program, or stuck to it (`bash<x.sh`, `>o rm f`), hides which one runs. The line is
+        # read both ways, as written and freed of it, so a rule judges the stricter of the two (brief 357).
+        ahead = words[:len(words) - len(rest)] if words[len(words) - len(rest):] == rest else through.assigned
+        made.append(joined([*ahead, *freed]))
     if (found is None or not found.untold) and rest and _settings_run(rest, through.assigned):
         names = " ".join(one.split("=", 1)[0] for one in through.assigned)
         found = Read(words=[], untold=NOT_OPENED.format(name=names), from_file=True)
     if found is None or not found.untold:
         held = next((why for line in made if (why := _held(line))), "")
         if held:
-            return Read(**common, untold=MADE, opened=found.opened if found else ())
+            return Read(**common, lines=found.lines if found else (), untold=MADE, opened=found.opened if found else ())
     if found is None:
         return Read(**common, lines=tuple(extra + made))
     return Read(**common, lines=tuple(extra + made) + found.lines, untold=found.untold, from_file=found.from_file,
@@ -1778,9 +1786,6 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
         return _script(first, here, files, by_shell=False)
     if of_the_folder(first) and here is not None:  # where the work stands cannot be told: as before (review 339)
         return _program_file(first, here, files, name)  # a line that writes it before it runs it asks
-    if name == "socat" and (runs := program_words.socat_runs(given)):  # no file of the folder: read above
-        held = next((why for one in runs if (why := _held(one))), "")
-        return Read(words=[], lines=() if held else tuple(runs), untold=held)
     return None
 
 
