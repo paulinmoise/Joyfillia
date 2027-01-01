@@ -13,7 +13,7 @@ import pytest
 from conftest import HELD, part
 from test_board import finish
 from test_library import as_trusted, start_session, trusted
-from test_team_api import (  # noqa: F401 - fixtures, and how a team is started and ended through its doors
+from test_team_api import (  # fixtures, and how a team is started and ended through its doors
     asked,
     cakes,
     client,

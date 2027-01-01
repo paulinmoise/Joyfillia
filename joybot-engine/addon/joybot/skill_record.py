@@ -7,7 +7,6 @@ import hashlib
 import logging
 import os
 import stat
-from dataclasses import dataclass
 from pathlib import Path
 
 from .system import is_link
@@ -18,17 +17,6 @@ MAX_FILE = 1024 * 1024
 MAX_FILES = 50
 """The shelf's own limits for a skill: the bytes of one file, and how many files."""
 _PIECE = 64 * 1024
-
-
-@dataclass(frozen=True)
-class HeldSkill:
-    """A skill in a Workspace's folder, or in a copy of it, that is not used (`skill_use.py`)."""
-
-    workspace_id: int
-    workspace: str
-    skill: str  # by the name of its folder
-    digest: str | None  # as the Library recorded it; None when it never did
-    copy: str = ""  # the name of the copy it is in, "" for the folder itself
 
 
 def skill_digest(skill: Path) -> str | None:

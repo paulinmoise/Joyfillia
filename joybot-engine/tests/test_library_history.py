@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from conftest import part
-from test_history import everything, git, own_git_settings  # noqa: F401 - the second is a fixture every test here has
+from test_history import everything, git, own_git_settings  # the second is a fixture every test here has
 from test_library import (  # fixtures; `workspace_folder` is this file's own
     BAKERY,
     SKILL_TEXT,

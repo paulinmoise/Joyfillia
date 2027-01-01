@@ -175,6 +175,18 @@ Read only, 2 January 2027. One question goes to you: the first under "Tests of t
 10. **The three unheld rules,** in `test_library_copies.py`: a copy git lists whose `.git` file now points elsewhere (`_admin`); one copy moved and linked back (`_names`); a folder whose own git settings name a program: no copy trusted, the folder as before.
 11. **Left open, as today:** the moment between the check and the reading; a person's own `/name` and the engine's own putting of a skill in a prompt (brief 380).
 
+### The second mend (F6 and F7)
+
+Written 2 January 2027, not run but for ruff. It takes the place of point 5 above, and of `changed_skills()` in point 1.
+
+1. **F6.** `_asked_for` takes the engine's own steps in its order. No name is taken apart here.
+2. **A plugin's skill is judged by where its file is.** One can stand in a Workspace's folder: a plugin's folder that is a link, or a project's own plugins. Newly refused there.
+3. **Found on the way: the same question gets two answers.** Asked for a plugin's skill whose file is gone, the engine says so and forgets the skill; asked again, it looks in the folder. The guard's question was the first, so the Agent's would have been the second, for a file nobody judged. The guard asks again after a "no".
+4. **What asking does besides.** The forgotten skill: see 3. For `joybot:<name>` the engine loads our add-on again, as it does at a Session's start: our hooks are taken off and put back at the end of the list while the engine walks it, so another plugin's `pre_tool_call` that stood after ours can be passed over for that one call. By reading, not run. The engine's own load comes after the hooks.
+5. **F7.** The engine cannot say: refused, to the Agent alone, after one more look.
+6. **Older assertions changed:** `test_368_when_the_engine_cannot_say_…` (its first line: an unchanged skill is refused too, by the decision on F7) and `test_library_remove.py:61` (`changed_skills()` is gone; it asks `judged`).
+7. **Seen, not touched:** a second stream on a Library skill's file (`SKILL.md:x`, Windows) is not in its hash, and `skill_view` may serve it by `file_path`. By reading.
+
 ## Report
 
 ## Verification

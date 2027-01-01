@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from conftest import HELD, part, slow
 from test_guard_hooks import _made_link
-from test_history import git, own_git_settings  # noqa: F401 - the second is a fixture every test here has
+from test_history import git, own_git_settings  # the second is a fixture every test here has
 from test_history_copies import OLD_LOCK, left_untouched, lock_of, sweep
 from test_library import (  # fixtures; `workspace_folder` is this file's own
     BAKERY,

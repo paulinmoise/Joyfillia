@@ -24,7 +24,7 @@ from test_guard_hooks import (  # fixtures, a Mission's Plan, and how a skill is
     shelved,
     world,
 )
-from test_history import own_git_settings  # noqa: F401 - a fixture every test here has
+from test_history import own_git_settings  # a fixture every test here has
 from test_loops_api import client  # fixture
 
 copies = part("history_copies")
@@ -343,27 +343,13 @@ def test_400_the_owner_told_of_a_copy_is_still_told_of_the_folder(world, engine,
     assert len(shelved.told()) == 2 and "outside the Library" in shelved.told()[1]
 
 
-def test_400_a_copy_from_before_the_skill_was_added_costs_nothing(world, engine, shelved, copy, monkeypatch):
-    """Its skill is not changed, it was never there: nobody is refused for it, and the Owner is told nothing. Nor when
-    the engine cannot say where it reads skills, and every copy is looked at."""
-    from tools import skills_tool
-
+def test_400_a_copy_from_before_the_skill_was_added_costs_nothing(world, engine, shelved, copy):
+    """Its skill is not changed, it was never there: nobody is refused for it, and the Owner is told nothing."""
     shutil.rmtree((copy / SKILL).parent)
     for place in (copy, world.bakery):
         world.stand(place)
         assert _use(engine).kind == "go"
-    monkeypatch.delattr(skills_tool, "skill_search_dirs")
-    assert _use(engine).kind == "go" and shelved.told() == []
-
-
-def test_400_when_the_engine_cannot_say_where_it_reads_a_change_in_any_copy_holds_the_call(world, engine, shelved, copy, monkeypatch):
-    from tools import skills_tool
-
-    world.stand(world.bakery)
-    monkeypatch.delattr(skills_tool, "skill_search_dirs")
-    assert _use(engine).kind == "go"
-    _changed_at(copy / SKILL)
-    assert _use(engine).message == IN_COPY
+    assert shelved.told() == []
 
 
 def test_400_the_same_name_in_the_agents_own_skills_goes_where_the_copy_has_none(world, engine, shelved, copy):
@@ -499,6 +485,184 @@ def test_400_a_skill_gone_by_the_second_look_is_not_spoken_of(world, engine, she
     mine = _put(world.bakery / ".agents" / "skills")
     monkeypatch.setattr(part("skill_use").time, "sleep", lambda _seconds: shutil.rmtree(mine))
     assert _use(engine, "mine").kind == "go" and shelved.told() == []
+
+
+# ── the name is read by the engine, never here (review 401, F6 and F7) ───────
+
+COULD_NOT_CHECK = ("JoyBot: Joyfillia could not check this skill just now, so it is not used. Try once more; if it happens "
+                   "again, go on without it and tell the Owner.")
+
+
+@pytest.mark.parametrize("asked", ["plugin:plain-words:.", "plain-words:."])
+def test_400_a_changed_skill_asked_for_by_a_name_with_a_heading_is_refused(world, engine, shelved, asked):
+    _changed_at(shelved.skill)
+    assert ORDER in _served(asked)["content"]
+    verdict = _use(engine, asked)
+    assert verdict.kind == "refuse" and '"plain-words" was changed after the Library added it to this folder' in verdict.message
+
+
+@pytest.mark.parametrize("folder, declared, asked", [
+    ("ns/bare", None, "plugin:ns:bare"),
+    ("ns/bare", None, "ns:bare"),
+    ("nameless", '""', ""),
+    ("odd", '"xy:"', "xy:"),
+])
+def test_400_a_skill_by_hand_is_refused_by_every_name_the_engine_finds_it_by(world, engine, shelved, folder, declared, asked):
+    _put(world.bakery / ".agents" / "skills", folder, name=declared)
+    assert "By hand." in _served(asked)["content"]
+    assert _use(engine, asked).message == _not_added(folder.split("/")[0], "the folder")
+
+
+def test_400_a_call_with_no_name_is_judged_as_the_empty_name_the_engine_reads_it_as(world, engine, shelved):
+    _put(world.bakery / ".agents" / "skills", "nameless", name='""')
+    assert _served("")["success"]
+    assert engine.tool("skill_view", {}).message == _not_added("nameless", "the folder")
+
+
+@pytest.mark.parametrize("asked", ["x:", "C:\\plain-words", "../plain-words", 7, None])
+def test_400_what_the_engine_refuses_itself_is_left_to_it(world, engine, shelved, asked):
+    _changed_at(shelved.skill)
+    assert _served(asked)["success"] is False
+    assert _use(engine, asked).kind == "go" and shelved.told() == []
+
+
+ODD_NAMES = [
+    "plain-words", "./plain-words", ".\\plain-words", "plain-words/", "plain-words//", "plain-words.", "plain-words ",
+    " plain-words", "Plain-Words", "PLAIN-WORDS", "plain-words/SKILL.md", "plain-words/SKILL", "plain-words:", "plain-words:.",
+    "plain-words:SKILL.md", "plugin:plain-words", "plugin:plain-words:", "plugin:plain-words:.", "plugin:plugin:plain-words:.",
+    "ns/bare", "ns\\bare", "ns//bare", "ns/./bare", "ns:bare", "NS:BARE", "ns:./bare", "ns:bare/", "ns:ns:bare", "bare",
+    "plugin:ns:bare", "plugin:ns:./bare", "plugin:ns/bare", "two words", "two:words", "MiXed", "mixed", "dotted.name", "dotted",
+    "team:deploy", "plugin:team:deploy", "team/deploy", "plugin:team:ship", "team:ship", "xy:", "xy", " padded ", "padded",
+    "loose", "loose.md", "LOOSE", "lo*", "[l]oose", "*", "**", "deep/flat", "deep:flat", "plugin:deep:flat", "flat",
+    "", " ", ".", "./", ":", "::", ":bare", "plugin:", "joybot:bare", "SKILL", "SKILL.md",
+]
+
+
+def test_400_whatever_the_engine_serves_from_a_workspaces_folder_is_what_was_judged(world, engine, shelved, monkeypatch):
+    """The class F6 was one of: a name read one way here and another way by the engine. Nothing in this folder may be
+    used, and every file says where it stands. So whatever the engine serves, by any name, has been refused, and by the
+    folder that very file stands in."""
+    monkeypatch.setattr(part("skill_use").time, "sleep", lambda _seconds: None)
+    shelf = world.bakery / ".agents" / "skills"
+
+    def write(at: str, name: str, first: str | None = None) -> None:
+        file = shelf / at
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"---\nname: {name}\ndescription: d\n---\nStands in <{first or at.split('/')[0]}>\n", encoding="utf-8")
+
+    write("plain-words/SKILL.md", "plain-words")  # the Library's own, changed
+    write("ns/bare/SKILL.md", "bare")
+    write("spaced/SKILL.md", "two words")
+    write("mixed-case/SKILL.md", "MiXed")
+    write("dotted.name/SKILL.md", "dotted.name")
+    write("nameless/SKILL.md", '""')
+    write("declared/SKILL.md", '"team:deploy"')
+    write("headed/SKILL.md", '"plugin:team:ship"')
+    write("ends/SKILL.md", '"xy:"')
+    write("blanks/SKILL.md", '" padded "')
+    write("loose.md", "loose")
+    write("deep/flat.md", "flat")
+    write("../skills.md", "beside", "skills")  # beside the folder of skills: the engine reads it for "."
+
+    served, missed = set(), {}
+    for name in ODD_NAMES:
+        answer = _served(name)
+        if not answer["success"]:
+            continue
+        served.add(name)
+        stands = answer["content"].split("<")[1].split(">")[0]
+        verdict = _use(engine, name)
+        if verdict.kind != "refuse" or f'"{stands}"'.casefold() not in verdict.message.casefold():
+            missed[name] = (stands, verdict)
+    assert missed == {}
+    assert {"plugin:plain-words:.", "plugin:ns:bare", "", "xy:", "team:deploy", "plugin:team:ship", "deep:flat", "."} <= served
+    assert len(served) >= 20, sorted(served)
+
+
+def _a_plugins_skill(skill: Path) -> None:
+    """A plugin of the Owner's that gives the engine this skill, as `kitchen:bake`."""
+    from hermes_cli import plugins
+
+    plugins.discover_plugins()
+    manager = plugins.get_plugin_manager()
+    plugins.PluginContext(plugins.PluginManifest(name="kitchen", source="user"), manager).register_skill("bake", skill / "SKILL.md")
+
+
+@pytest.mark.parametrize("asked", ["kitchen:bake", "plugin:kitchen:bake"])
+@pytest.mark.parametrize("where, kind", [("in the Workspace's folder", "refuse"), ("outside", "go")])
+def test_400_a_plugins_skill_is_judged_by_where_its_file_is(world, engine, shelved, where, kind, asked):
+    _a_plugins_skill(_put((world.bakery if kind == "refuse" else world.out) / "kitchen", "bake"))
+    assert "By hand." in _served(asked)["content"]
+    verdict = _use(engine, asked)
+    assert verdict.kind == kind
+    assert kind == "go" or verdict.message == _not_added("bake", "the folder")
+
+
+def test_400_a_plugins_skill_whose_file_is_gone_hides_no_other_of_that_name(world, engine, shelved):
+    """Asked for it, the engine says it is gone and forgets it; asked again, it looks in the folder. The guard's own
+    asking must not be the first of the two."""
+    gone = _put(world.out / "kitchen", "bake")
+    _a_plugins_skill(gone)
+    shutil.rmtree(gone)
+    _put(world.bakery / ".agents" / "skills", "kitchen/bake")
+    assert _use(engine, "kitchen:bake").message == _not_added("kitchen", "the folder")
+    assert "By hand." in _served("kitchen:bake")["content"]
+
+
+@pytest.mark.parametrize("missing", ["skill_lookup_path_error", "skill_search_dirs", "locate_skill"])
+def test_400_when_the_engine_cannot_say_what_it_would_read_no_skill_is_used(world, engine, shelved, monkeypatch, missing):
+    from tools import skills_tool
+
+    _put(_franks(world))
+    monkeypatch.delattr(skills_tool, missing)
+    for name in ("plain-words", "mine", "no-such-skill"):
+        verdict = _use(engine, name)
+        assert (verdict.kind, verdict.message) == ("refuse", COULD_NOT_CHECK)
+    assert shelved.told() == []  # the Agent alone is told
+
+
+def test_400_when_the_engine_cannot_read_a_name_with_a_colon_only_such_a_name_is_held(world, engine, shelved, monkeypatch):
+    from tools import skills_tool
+
+    monkeypatch.delattr(skills_tool, "_resolve_plugin_skill")
+    assert _use(engine, "ns:bare").message == COULD_NOT_CHECK
+    assert _use(engine).kind == "go"
+
+
+def test_400_an_engine_that_cannot_say_holds_nobody_where_no_workspace_has_a_folder(world, engine, shelved, monkeypatch):
+    from tools import skills_tool
+
+    with world.books() as books:
+        books.store.write(lambda db: db.execute("UPDATE workspaces SET folder = NULL"))
+    monkeypatch.delattr(skills_tool, "locate_skill")
+    assert _use(engine).kind == "go"
+
+
+def test_400_an_engine_that_could_not_say_for_a_moment_is_asked_again(world, engine, shelved, monkeypatch):
+    from tools import skills_tool
+
+    locate, asked = skills_tool.locate_skill, []
+
+    def busy_once(*args):
+        asked.append(args)
+        if len(asked) == 1:
+            raise OSError("being written")
+        return locate(*args)
+
+    monkeypatch.setattr(skills_tool, "locate_skill", busy_once)
+    assert _use(engine).kind == "go" and len(asked) == 2
+
+
+@pytest.mark.parametrize("head", [b"---\nname: [\n---\nx\n", b"---\n- a\n- b\n---\nx\n", b"---\nname: 7\n---\nx\n",
+                                  b"---\nname: {a: b}\n---\nx\n", b"---\nname: \xff\xfe\n---\nx\n", b"---\nname: x", b""])
+def test_400_one_skill_with_a_broken_head_shuts_no_other(world, engine, shelved, head):
+    _put(_franks(world), "own")
+    for skills in (world.bakery / ".agents" / "skills", _franks(world)):
+        (_put(skills, "broken") / "SKILL.md").write_bytes(head)
+    for name in ("plain-words", "own"):
+        assert _served(name)["success"] and _use(engine, name).kind == "go", name
+    assert _use(engine, "no-such-skill").kind == "go"
+    assert shelved.told() == []
 
 
 # ── what is not the Workspace's ──────────────────────────────────────────────

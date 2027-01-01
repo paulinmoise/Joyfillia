@@ -4,7 +4,8 @@ given at a Session's start, and a skill is read later. `check` is one entry of t
 A skill that stands in a Workspace's folder, or in a copy of it, goes only when it is one the Library recorded for that
 Workspace and stands there as recorded (`library_state.read`: no link anywhere). Anything else there is refused, so no
 way of putting a skill there has to be known. A skill of the Agent's own, one that comes with Joyfillia and a project
-outside every Workspace that the Owner trusted himself are not judged here.
+outside every Workspace that the Owner trusted himself are not judged here. Which file a name means is for the engine
+alone to say (`_asked_for`): no name is taken apart here, and when the engine cannot say, no skill is used.
 
 The engine also puts a skill into a prompt with no tool call, where nothing is checked. So an Agent nobody watches gets
 none that way (brief 380): `check` refuses a Task made with skills, `own_places` the same on the engine's command line,
@@ -12,9 +13,11 @@ and a Loop's job holds none (`loops.JOB_FIELDS`). Not held: a person's own `/nam
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +26,9 @@ from .actions import Call, Refuse
 from .books import SKILL_TOLD_KEY
 from .inbox import Inbox
 from .library import SKILLS, Library, Shelf
-from .library_state import GONE, SAME
+from .library_state import SAME
 from .own_places import TASK_WITHOUT_SKILLS
 from .shown import visible
-from .skill_record import HeldSkill
 from .store import Workspace
 
 log = logging.getLogger(__name__)
@@ -64,10 +66,27 @@ SKILL_NOT_ADDED_NOTE = (
 NOT_ADDED_TOLD_KEY = "library_skill_not_added:{workspace}:{copy}:{skill}"
 """Store setting: the Owner was told of a skill of that name, in the folder (`copy` empty) or in that copy."""
 
+COULD_NOT_CHECK = (
+    "JoyBot: Joyfillia could not check this skill just now, so it is not used. Try once more; if it happens again, go on "
+    "without it and tell the Owner."
+)
+"""What the Agent alone is told when the engine cannot say which file it would read."""
+
 _MOST_NAME = 60
 """The most letters of a skill's name that are shown: what nobody recorded may be called anything."""
 _REPLACED_WAIT_S = 0.3
 """How long a skill that would be refused is given before it is looked at again: the Library itself may be writing it."""
+
+
+@dataclass(frozen=True)
+class HeldSkill:
+    """A skill in a Workspace's folder, or in a copy of it, that is not used."""
+
+    workspace_id: int
+    workspace: str
+    skill: str  # by the name of its folder
+    digest: str | None  # as the Library recorded it; None when it never did
+    copy: str = ""  # the name of the copy it is in, "" for the folder itself
 
 
 def check(call: Call) -> Refuse | None:
@@ -79,9 +98,7 @@ def check(call: Call) -> Refuse | None:
         return None
     time.sleep(_REPLACED_WAIT_S)
     held = _held(call)  # everything again, from which file it is: not only whether that one is as it was
-    if held is None:
-        return None
-    return _refused(call, held)
+    return _refused(call, held) if isinstance(held, HeldSkill) else held
 
 
 def _names_a_skill(skills: Any) -> bool:
@@ -94,16 +111,17 @@ def _names_a_skill(skills: Any) -> bool:
 # ── which file, and whose place it is in ─────────────────────────────────────
 
 
-def _held(call: Call) -> HeldSkill | None:
-    """The skill this call would read, when it may not; None when it may, and when the engine reads none."""
+def _held(call: Call) -> HeldSkill | Refuse | None:
+    """The skill this call would read, when it may not; None when it may, and when the engine reads none. A refusal when
+    the engine cannot say what it would read, while any Workspace has a folder."""
     library, spaces = Library(call.books.store, Shelf({}, [])), [one for one in call.books.store.workspaces() if one.folder]
     if not spaces:
         return None
     try:
-        files, stands = _asked_for(call.args.get("name"))
+        files, stands = _asked_for(call.args.get("name", ""))  # a call with no name asks the engine for ""
     except Exception as error:
         log.warning("Library: the engine could not say which skill was asked for: %s", type(error).__name__)
-        return _any_changed(library, spaces)
+        return Refuse(COULD_NOT_CHECK)
     if stands and (whose := _whose(stands[0], spaces)) is not None and _around(stands[1], whose[0]):
         stands = stands[1:]  # the Session stands in the Workspace, the project it reads from does not
     # A project's skill is judged by every place that says whose project it is. Each file also by where it is itself: a
@@ -122,14 +140,23 @@ def _asked_for(name: Any) -> tuple[list[str], list[str]]:
     """The file the engine would read for `name`, as spelled and where it really is. And, when it finds it in a
     project's own skills, the places that say whose project that is: where the Session stands, as spelled; the project's
     root; and each entry of the Agent's trust list that leads to that root, as spelled, for an entry of the Library's may
-    lead elsewhere by now (review 401). Empty when the engine reads none. Raises when the engine cannot say."""
+    lead elsewhere by now (review 401). Empty when the engine reads none. Raises when the engine cannot say.
+
+    The engine's own steps in its own order (`skills_tool.skill_view`): change one only where that one changed."""
     from agent import runtime_cwd, skill_utils
     from tools import skills_tool
 
-    if not isinstance(name, str) or not name.strip():
+    if skills_tool.skill_lookup_path_error(name):  # also for what is no text; an empty name is a name
         return [], []
+    second = None
+    if ":" in name:
+        of_a_plugin, second = _in_the_plugins(name)
+        if of_a_plugin is not None:
+            return of_a_plugin, []
+        if second and skills_tool.skill_lookup_path_error(second):
+            return [], []
     roots, _ = skills_tool.skill_search_dirs()
-    _, _, found = skills_tool.locate_skill(name, name.replace(":", "/", 1) if ":" in name else None, roots)
+    _, _, found = skills_tool.locate_skill(name, second, roots)
     if found is None:
         return [], []
     files = [os.path.abspath(found), os.path.realpath(found)]
@@ -139,7 +166,29 @@ def _asked_for(name: Any) -> tuple[list[str], list[str]]:
     entries = [os.path.abspath(skill_utils._expand_path(entry))
                for entry in skill_utils._config_str_list(skill_utils._skills_cfg_get("trusted_project_dirs"))]
     return files, [os.path.abspath(runtime_cwd.resolve_agent_cwd()), project,
-                   *(one for one in entries if folder_rule._same_place(os.path.realpath(one), project))]
+                   *(one for one in entries if _same_place(os.path.realpath(one), project))]
+
+
+def _in_the_plugins(name: str) -> tuple[list[str] | None, str | None]:
+    """What the engine's list of the plugins' skills says of a name with a colon: the file, as spelled and where it
+    really is, for a plugin may stand in a Workspace's folder; an empty list when it answers that there is none to use.
+    Or None, and the second name it goes on to look for in the folders."""
+    from hermes_cli.plugins import get_plugin_manager
+    from tools import skills_tool
+
+    for _ in range(2):  # a skill whose file is gone is taken off the list by being asked for: the next answer is another
+        served, second = skills_tool._resolve_plugin_skill(name, None, None, False)
+        if served is None:
+            return None, second
+        answer = json.loads(served)
+        if answer.get("success"):
+            found = get_plugin_manager().find_plugin_skill(answer["name"])
+            return [os.path.abspath(found), os.path.realpath(found)], None
+    return [], None
+
+
+def _same_place(one: str, other: str) -> bool:
+    return folder_rule.inside(one, other) and folder_rule.inside(other, one)
 
 
 def _whose(place: str, spaces: list[Workspace]) -> tuple[Workspace, str] | None:
@@ -150,14 +199,14 @@ def _whose(place: str, spaces: list[Workspace]) -> tuple[Workspace, str] | None:
     if found is None:
         return None
     held_to = folder_rule.held_to(place, found[1])
-    return spaces[int(found[0])], "" if folder_rule._same_place(held_to, found[1]) else os.path.basename(held_to)
+    return spaces[int(found[0])], "" if _same_place(held_to, found[1]) else os.path.basename(held_to)
 
 
 def _around(project: str, workspace: Workspace) -> bool:
     """Whether a Workspace's folder lies in a larger project: that one's skills are not the Workspace's, and only the
     Owner himself can have trusted it. An entry of the Library's that leads there is still asked about by itself."""
     folder = os.path.realpath(workspace.folder)
-    return folder_rule.inside(folder, project) and not folder_rule._same_place(folder, project)
+    return folder_rule.inside(folder, project) and not _same_place(folder, project)
 
 
 def _agents_own(file: str, workspace: Workspace, home: Path) -> bool:
@@ -189,24 +238,9 @@ def _not_as_recorded(library: Library, workspace: Workspace, copy: str, file: st
         name = Path(file).stem if flat else os.path.basename(os.path.dirname(file))
     recorded, now = library.judged(workspace.id, base)
     known = next((one for one in recorded if os.path.normcase(one) == os.path.normcase(name)), None)
-    if there and known is not None and now[known] == SAME and folder_rule._same_place(os.path.realpath(base), str(base)):
+    if there and known is not None and now[known] == SAME and _same_place(os.path.realpath(base), str(base)):
         return None
     return HeldSkill(workspace.id, workspace.name, known or name, recorded.get(known) if known else None, copy)
-
-
-def _any_changed(library: Library, spaces: list[Workspace]) -> HeldSkill | None:
-    """For an engine that cannot say what it would read: the first skill of the Library's, in any Workspace's folder or
-    in any place where its copies stand, that is not as recorded. A copy made before the skill was added has none."""
-    if changed := library.changed_skills():
-        return changed[0]
-    for workspace in spaces:
-        copies = _base(workspace, "") / folder_rule.COPIES
-        for copy in sorted(one.name for one in copies.iterdir()) if copies.is_dir() else []:
-            recorded, now = library.judged(workspace.id, _base(workspace, copy))
-            for name, digest in recorded.items():
-                if now[name] not in (SAME, GONE):
-                    return HeldSkill(workspace.id, workspace.name, name, digest, copy)
-    return None
 
 
 # ── what is said of it ───────────────────────────────────────────────────────

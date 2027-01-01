@@ -39,7 +39,7 @@ from .library_state import plain_folder, unlink_inside
 from .library_trust import trust_lock as _trust_lock
 from .order_names import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
-from .skill_record import MAX_FILE, MAX_FILES, HeldSkill, as_recorded, skill_digest
+from .skill_record import MAX_FILE, MAX_FILES, as_recorded, skill_digest
 from .skill_record import digest_of as _digest_of
 from .store import BrainStore
 from .teams import HISTORY_STAYS
@@ -523,15 +523,6 @@ class Library:
         recorded = self._skills(workspace_id)
         now = self._reading(workspace_id, base, recorded).skills if recorded else {}
         return {name: digest for name, (_, digest) in recorded.items()}, now
-
-    def changed_skills(self) -> list[HeldSkill]:
-        """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
-        found = []
-        for workspace in [one for one in self._store.workspaces() if one.folder]:
-            recorded, now = self.judged(workspace.id, Path(os.path.realpath(workspace.folder)))
-            found += [HeldSkill(workspace.id, workspace.name, name, digest)
-                      for name, digest in recorded.items() if now[name] != library_state.SAME]
-        return found
 
     def trust_by_agent(self) -> dict[str, list[str]]:
         """For each Agent, the folders it may trust for skills: those of the Workspaces it is a Member of that have

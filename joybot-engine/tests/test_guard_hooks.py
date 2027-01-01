@@ -3041,9 +3041,10 @@ def test_368_the_same_name_in_the_agent_s_own_skills_elsewhere_is_not_refused(wo
 
 
 def test_368_when_the_engine_cannot_say_which_skill_it_is_a_changed_one_holds_the_call(world, engine, shelved, monkeypatch):
+    """So does one nobody changed since the ruling of 2 January 2027 (`test_skill_use.py`, brief 400)."""
     from tools import skills_tool
 
     monkeypatch.delattr(skills_tool, "locate_skill")
-    assert _use(engine).kind == "go"  # nothing changed: the engine is not asked
+    assert _use(engine).kind == "refuse"
     shelved.skill.write_text("changed\n")
     assert _use(engine).kind == "refuse"
