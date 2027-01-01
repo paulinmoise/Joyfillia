@@ -85,6 +85,16 @@ def test_the_commands_come_in_order_with_what_they_printed_and_nothing_else(home
     assert work.calls([a_try(home, ended=case["ended"])], home=home, place=place) == case["calls"]
 
 
+@pytest.mark.parametrize("name", ["con", "aux", "nul.old"])
+def test_an_agent_whose_name_is_a_devices_on_windows_shows_its_commands(tmp_path, place, name):
+    """Seen on the real app on 1 January 2027: an Agent named Con, and a pane that said "It ran no command."."""
+    home = tmp_path / "profiles" / name
+    home.mkdir(parents=True)
+    written(home, place, ran(1, "echo cake", "cake"))
+
+    assert [one["command"] for one in work.calls([a_try(home)], home=home, place=place)] == ["echo cake"]
+
+
 def test_a_task_not_started_has_no_command_and_needs_no_store(home, place):
     assert work.calls([], home=home, place=place) == []
 
