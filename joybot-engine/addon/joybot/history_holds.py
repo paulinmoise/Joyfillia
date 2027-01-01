@@ -25,6 +25,7 @@ class Held:
     own: tuple[str, ...] = ()  # folders with a history of their own, and those where a save holds only a pointer to one
     ignored: tuple[str, ...] = ()  # files its history leaves out
     marked: tuple[str, ...] = ()  # changed files git was told not to look at (`update-index --assume-unchanged`)
+    saves: int = 0  # a copy's saves that are not in the folder it came from
     unread: tuple[str, ...] = ()  # folders that could not be looked into
     untold: bool = False  # the look itself failed: it may hold anything
     in_use: bool = False  # nothing of these, but a program uses its files
@@ -45,6 +46,7 @@ class Held:
                        f"what is in {'it' if one else 'them'} is not in the folder"),
             (self.ignored, f"it holds files its history leaves out, which would be lost: {_listed(self.ignored)}"),
             (self.marked, "it holds changed files that git was told not to look at: " + _listed(self.marked)),
+            (self.saves, f"{self.saves} of its saves {'is' if self.saves == 1 else 'are'} not in the folder"),
             (self.unread, f"these folders could not be looked into: {_listed(self.unread)}"),
             (self.untold, "Joyfillia could not tell all that it holds"),
             (self.in_use, "something on this computer is using its files"),

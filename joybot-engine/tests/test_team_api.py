@@ -1335,3 +1335,21 @@ def test_a_start_that_fails_keeps_a_copy_that_holds_a_sub_project(client, home, 
 
     assert refused.status_code >= 400 and "mission-1-1" in refused.json()["detail"]
     assert (in_copy(cakes, 1) / "app" / "work.txt").exists()
+
+
+def test_save_merge_and_close_all_stops_at_a_copy_whose_worker_left_a_save_behind(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    copy = in_copy(cakes, 2)
+    (copy / "idea.md").write_text("an idea\n", encoding="utf-8")
+    git(copy, "add", "-A")
+    git(copy, "-c", "user.name=Frank", "-c", "user.email=frank@example.com", "commit", "-q", "-m", "an idea")
+    git(copy, "switch", "-q", "-c", "other", "HEAD~1")
+    (copy / "second.md").write_text("the work\n", encoding="utf-8")
+
+    first = closing(client)["result"]
+
+    assert (cakes / "second.md").exists() and not (cakes / "idea.md").exists()
+    assert first["ready"] is False and first["stopped"] == (
+        "Shema's work was merged, but its copy is still there, because 1 of its saves is not in the folder. Keep what you "
+        "need, then throw the copy away in the Terminal tool.")
+    assert closing(client, None)["result"]["stopped"] == first["stopped"]
