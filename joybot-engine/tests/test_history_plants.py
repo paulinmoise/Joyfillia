@@ -1038,7 +1038,7 @@ GIT_CALLS: dict[str, int] = {
     "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 21,
     "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 18,
-    "merge_copy": 40, "changed_files": 10, "throw_away": 8, "kept_files": 9, "keep_folders_version": 33, "online_status": 5, "share": 16,
+    "merge_copy": 41, "changed_files": 10, "throw_away": 8, "kept_files": 9, "keep_folders_version": 33, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12, "bring_back_copy": 34,
 }
 """Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
@@ -1086,7 +1086,7 @@ def test_the_git_calls_of_the_hidden_save_are_counted(world: World, monkeypatch)
     assert tuple(counted) == KEEP_UNSAVED_CALLS
 
 
-MERGE_CHANGING_A_SAVED_FILE_CALLS = 41
+MERGE_CHANGING_A_SAVED_FILE_CALLS = 42
 """`merge_copy` of a copy that changed a file the folder has saved (`CALLS`' copy only adds one): 39 until brief 337,
 which keeps the bytes of each file the merge changes before it writes, in one more git call (`_keep_bytes`); 40 until brief 384, as `merge_copy`."""
 
@@ -1239,7 +1239,7 @@ def test_every_public_call_of_the_history_enters_one_call():
     # archived copies with work), `find` (the one asked for), `check` (refused before a file is written), `unpack` (its
     # files) and `brought_back` (not offered again). Brief 384 adds three, what no save keeps: `history.look` and
     # `history.at_stake`, and `history_copies.held`, which asks it of a copy.
-    assert len(public) == 34, public
+    assert len(public) == 35, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 

@@ -563,6 +563,18 @@ def _marked_changed(path: str, mode: str, saved: str) -> bool:
 
 
 @one_call()
+def look_at_all(folder: str) -> list[dict]:
+    """What changed in a copy, with the marks taken off the changed files git was told not to look at, so the next save
+    takes them in as any change. Never for the person's own folder: a mark there is theirs, and only named."""
+    changed, held = look(folder)
+    if not held.marked:
+        return changed
+    for mark in ("--no-assume-unchanged", "--no-skip-worktree"):  # git takes one in a call
+        _run(folder, "update-index", mark, "-z", "--stdin", feed=_nul(held.marked), slow=True)
+    return _changes(folder)
+
+
+@one_call()
 def at_stake(folder: str) -> _held.Held:
     """Everything the folder holds that no save keeps, asked afresh, for the moment before it is removed: `look` wholly,
     and a walk of the whole folder for a history git itself does not list. A look that fails for any reason counts as
@@ -745,7 +757,8 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
 @one_call()
 def changes(folder: object) -> dict:
     """Each file changed, new or removed since the last save. A folder with no history has none,
-    and is not given one. `own_history`, only when there are any: the folders no save takes in (`look`)."""
+    and is not given one. Only when there are any, what no save takes in (`look`): `own_history`,
+    folders with a history of their own; `not_looked_at`, changed files git was told not to look at."""
     whole = _folder(folder)
     if not _kept(whole):
         return {"history": False, "changes": []}
@@ -754,14 +767,16 @@ def changes(folder: object) -> dict:
 
 
 def _named_apart(held: _held.Held) -> dict:
-    return {"own_history": list(held.own)} if held.own else {}
+    """What no save takes in, by name, beside an answer: only the parts there are any of."""
+    return {**({"own_history": list(held.own)} if held.own else {}),
+            **({"not_looked_at": list(held.marked)} if held.marked else {})}
 
 
 @one_call()
 def save(folder: object, line: object, *, admin: Path | None = None) -> dict:
     """Keep every change in the folder as one save, with the line that says what it is about. `admin`: for a copy,
-    its place in the folder's history (`history_copies._copy`). `own_history` in the answer, only when there are any:
-    the folders it left out, each with a history of its own (`look`)."""
+    its place in the folder's history (`history_copies._copy`). In the answer, only when there are any, what it
+    left out, as `changes` names it."""
     if not isinstance(line, str) or not " ".join(line.split()):
         raise ValueError("Say in a line what this save is about.")
     line = " ".join(line.split())

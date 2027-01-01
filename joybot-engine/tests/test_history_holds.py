@@ -211,6 +211,38 @@ def test_a_change_git_was_told_not_to_look_at_is_never_lost_with_its_copy(kept, 
     assert "Sponge 11\n" in [one.read_text(encoding="utf-8") for one in there]
 
 
+@pytest.mark.parametrize("mark", ["--assume-unchanged", "--skip-worktree"])
+def test_a_marked_change_in_a_copy_comes_into_the_folder_as_any_other(kept, mark):
+    copy = a_copy(kept)
+    write(copy / "prices.md", "Sponge 11\n")
+    write(copy / "site" / "index.html", "<h1>June</h1>\n")
+    git(copy, "update-index", "--assume-unchanged", "site/index.html")
+    git(copy, "update-index", mark, "prices.md")
+
+    with pytest.raises(ValueError, match="This copy has unsaved changes"):
+        copies.merge_copy(str(kept), "pricing")
+    assert merge(kept) == {"merged": True, "removed": True, "clash": []}
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert (kept / "site" / "index.html").read_text(encoding="utf-8") == "<h1>June</h1>\n"
+
+
+def test_a_file_a_copy_chose_not_to_have_is_no_removal(kept):
+    """`--skip-worktree` with the file gone: a part of the folder that is not there on purpose, not a file removed."""
+    copy = a_copy(kept)
+    git(copy, "update-index", "--skip-worktree", "prices.md")
+    (copy / "prices.md").unlink()
+    assert merge(kept)["removed"] is True and (kept / "prices.md").exists()
+
+
+def test_a_marked_file_in_the_folder_itself_is_named_and_its_mark_stays(kept):
+    write(kept / "prices.md", "my own, kept to myself\n")
+    git(kept, "update-index", "--assume-unchanged", "prices.md")
+    write(kept / "new.md", "new\n")
+    assert history.changes(str(kept))["not_looked_at"] == ["prices.md"]
+    assert history.save(str(kept), "New")["not_looked_at"] == ["prices.md"]
+    assert git(kept, "ls-files", "-v", "prices.md") == "h prices.md\n"
+
+
 @pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
                     reason="a folder nobody may read is made with Linux's rights, and not for its first user")
 def test_a_folder_nobody_may_read_keeps_the_copy(kept):

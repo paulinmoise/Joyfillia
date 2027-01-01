@@ -501,7 +501,7 @@ def merge_copy(folder: object, name: object, line: object = None) -> dict:
             raise ValueError(_writes._left_by_a_check(whole, unsaved) or "This folder has unsaved changes. Save or undo them first, then merge.")
         if _run(whole, "symbolic-ref", "-q", "HEAD", check=False).returncode != 0:
             raise ValueError("This folder is not on a branch, so there is nothing to merge into.")
-        if _changes(one["path"]):
+        if _history.look_at_all(one["path"]):
             if line is None:
                 raise ValueError("This copy has unsaved changes. Save them first, then merge.")
             _history.save(one["path"], line, admin=one["admin"])
