@@ -126,6 +126,8 @@ HTTPIE = Switches(  # also xh, which reads the same
 )
 FEEDS = frozenset({"socat"})
 """Programs that feed the command they run."""
+UNQUOTES = frozenset({"cmd", "start"})
+"""Programs whose line another shell reads by its own quotes: any `<` in it may be an arrow (cmd: `'<.env '`)."""
 POWERSHELL_SAVED_TO = ("-outfile", "-sessionvariable")
 """A request's switches that only name where its answer is kept, on this PC: their value is never what is sent."""
 STREAMED = ("telnet://",)

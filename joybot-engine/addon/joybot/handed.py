@@ -99,6 +99,8 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
     first_quote: int | None = None  # where in the word its first quote opened
     dollar: int | None = None  # where in the word a `$` stands outside quotes; `ansi`: where a `$'…'` opened
     ansi: int | None = None
+    signs: list[int] = []  # where in the word a `<` or `>` stands outside quotes; `unsure`: behind a shell's escape
+    unsure: list[int] = []
     comment = False
     notes: set[str] = set()
     heredocs: list[tuple[list[str], int, str, bool, bool, bool]] = []  # words, at, end word, as written, tabs, apart
@@ -120,8 +122,10 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
                                      bool(found_doc.group(1)), False))
                 elif found_doc:
                     waiting = (words, len(words), bool(found_doc.group(1)))
-            words.append(spelled)
+            words.append(program_words.Word(spelled, signs, unsure))
         word.clear()
+        signs.clear()
+        unsure.clear()
         started, first_quote, dollar = False, None, None
 
     def end_command() -> None:
@@ -143,7 +147,7 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
                 if (plain.lstrip("\t") if tabs else plain) == end:
                     break
                 lines.append(line)
-            spelled = [FED_TEXT + ("'" if as_written else ""), "\n".join(lines)]
+            spelled = [program_words.Word(FED_TEXT + ("'" if as_written else ""), (0, 1, 2)), program_words.Word("\n".join(lines))]
             if index < len(owner):
                 owner[index: index + (2 if apart else 1)] = spelled
         heredocs.clear()
@@ -203,6 +207,9 @@ def _lex(text: str) -> tuple[list[tuple[str, list[str]]], frozenset[str]]:
             if ch == "#" and not started and (i == 0 or text[i - 1] in _COMMENT_AFTER):
                 comment = True  # read on as words: cmd takes `#` as a letter and runs what follows a `&`
             dollar = len(word) if ch == "$" and not comment else dollar
+            if ch in "<>":
+                signs.append(len(word))
+                unsure += [len(word)] if text[max(i - 1, 0)] in "\\^`" else []
             word.append(ch)
             started = True
         i += 1
@@ -223,7 +230,7 @@ def commands(text: str) -> list[list[str]]:
 
 def joined(words: list[str]) -> str:
     """Words as one command line again, each with spaces or nothing in it quoted."""
-    return " ".join(f'"{word}"' if (not word or re.search(r"\s", word)) and '"' not in word else word for word in words)
+    return " ".join(map(program_words.spelled, words))
 
 
 # ── the program a word names ─────────────────────────────────────────────────

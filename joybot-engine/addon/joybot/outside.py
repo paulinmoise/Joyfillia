@@ -199,7 +199,7 @@ def _httpie(words: list[str]) -> _Request:
     if loose:
         request.data.extend(item for item in loose[1:] if "=" in item or "@" in item)
         request.sent += loose[1:]
-        request.urls.append(next((word for word in program_words.unarrowed(loose)
+        request.urls.append(next((word for word in _switched(program_words.unarrowed(words), roads.HTTPIE).loose
                                   if word != raw and word.upper() not in roads.METHODS), loose[0]))
         # The first word was the address until brief 357; it still counts as one where it made the line ask.
         (request.urls if request.data or request.method.upper() in roads.SENDING else request.loose).append(loose[0])
@@ -324,7 +324,8 @@ def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool
             found = _handoff_send(read.words) or _web(read.words, read.proxied, fed) or _other(read.words)
         if found is None and depth < handed.MAX_DEPTH:
             # What a shell or a program is handed to run is a command line of its own.
-            fed = fed or bool(read.words and _program(read.words[0]) in roads.FEEDS)
+            runner = _program(read.words[0]) if read.words else ""
+            fed = fed or runner in roads.FEEDS or (runner in roads.UNQUOTES and any("<" in line for line in read.lines))
             found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here, fed)) is not None), None)
         if found is not None:
             return replace(found, command=command)

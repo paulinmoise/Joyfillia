@@ -4,6 +4,7 @@ the commands socat runs (`socat_runs`, brief 357).
 
 `option`, `plain`, `stuck`, `has_switch` and `setting` read any command's words, for `outside`;
 `fed` says which commands of a line a pipe or an arrow feeds, its own or that of the group it stands in.
+`Word` is a word with the arrows the lexer saw in it, and `arrows` the one function that reads them.
 
 Words only, after the shell's quotes are taken off: the command reader (`handed`) asks these where it meets the
 program, so this module imports none of the add-on's.
@@ -14,7 +15,8 @@ from __future__ import annotations
 import itertools
 import os
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
+from typing import NamedTuple
 
 _SQLITE_VALUES = frozenset({"separator", "newline", "nullvalue", "vfs", "lookaside", "pagecache", "heap", "maxsize",
                             "mmap", "escape", "zip"})
@@ -154,8 +156,79 @@ def git_tool_lines(given: list[str]) -> list[str]:
     return found + [word[2:] for word in given if word.startswith("-x") and len(word) > 2]
 
 
-_ARROW = re.compile(r"(?:\d*|&)[<>][<>&|']*(.*)", re.DOTALL)
-_INPUT = re.compile(r"0?(<<<'?|<>|<)(.*)", re.DOTALL)
+class Word(str):
+    """A word as the one lexer read it (`handed.pieces`), with what only that knows: `signs`, where its `<` and `>`
+    outside quotes stand, and `unsure`, those behind a `\\`, a `^` or a backtick, which one shell takes as a letter and
+    another as an arrow. Equal to the plain `str`, so no rule reads other words for it. What is made from one (a
+    slice, `lower()`) is a plain `str`, which tells nothing of its quotes: only `arrows` may say what it holds."""
+
+    signs: tuple[int, ...]
+    unsure: frozenset[int]
+
+    def __new__(cls, text: str, signs: Iterable[int] = (), unsure: Iterable[int] = ()) -> Word:
+        made = super().__new__(cls, text)
+        made.signs, made.unsure = tuple(signs), frozenset(unsure)
+        return made
+
+
+class Arrow(NamedTuple):
+    sign: str    # `<`, `>>`, `<<<`
+    number: str  # the stream written in front of it (`2`, `&`), "" for none
+    rest: str    # what is stuck behind it: the file, `&3`; "" where that is the next word
+    sure: bool   # False: a plain `str`, read by its look, or a sign that is a letter to some shell (`Word.unsure`)
+
+    def takes_next(self) -> bool:
+        return not self.rest.strip("&'")  # `<<<'` is a here-document taken as written (`handed.FED_TEXT`)
+
+
+_LOOKS = re.compile(r"(\d*|&)([<>]+)")
+_STREAM = re.compile(r"\d*|&")
+
+
+def arrows(word: str) -> tuple[str, str, list[Arrow]]:
+    """A word's part in front of its arrows, the part from the first one on, and the arrows: `evil.example<.env` is a
+    host and an arrow, `'</dev/null'` in quotes is neither. The one place that says so. A word that lost its marks is
+    never proof that it holds none: it is read as it looks, an arrow where it starts like one, and never `sure`."""
+    marked, looks = isinstance(word, Word), _LOOKS.match(word)
+    signs = set(word.signs) if marked else set(range(*looks.span(2))) if looks else set()
+    starts = sorted(at for at in signs if at - 1 not in signs)
+    if not starts:
+        return word, "", []
+    front = 0 if _STREAM.fullmatch(word[:starts[0]]) else starts[0]
+    found = []
+    for start, end in itertools.pairwise([*starts, len(word)]):
+        stop = next(at for at in range(start, end + 1) if at not in signs)
+        found.append(Arrow(word[start:stop], word[front:start] if start == starts[0] else "", word[stop:end],
+                           marked and word.unsure.isdisjoint(range(start, stop))))
+    if not marked:
+        return word[:front], word[front:], found
+    return Word(word[:front]), Word(word[front:], (at - front for at in word.signs), (at - front for at in word.unsure)), found
+
+
+def spelled(word: str) -> str:
+    """A word as part of a command line again (`handed.joined`): in `"` where it is empty or holds a space, unless it
+    holds a `"`. A `<` comes out as the lexer read it, in quotes or not: read again, `'</dev/null'` is no arrow and
+    `<'my file'` is one. A quoted `>` loses its quotes as it always did: rules ask for the write they then see."""
+    def quoted(text: str) -> str:
+        return f'"{text}"' if re.search(r"\s", text) else text
+
+    if '"' in word or not word:
+        return word or '""'
+    if "<" not in word or not isinstance(word, Word):
+        return quoted(word)
+    parts, start = [], 0
+    for at in (*(at for at in word.signs if word[at] == "<"), len(word)):
+        text = word[start:at]
+        body = text.rstrip("\\^")  # these stay outside the quotes, beside the sign they make unsure
+        if re.search(r"\s", body):
+            parts.append(quoted(body) + text[len(body):])
+        else:
+            parts.append(text if "'" in text else re.sub(r"\\?<", lambda sign: f'"{sign.group()}"', text))
+        parts.append(word[at:at + 1])
+        start = at + 1
+    return "".join(parts)
+
+
 _NOTHING = frozenset({"/dev/null", "nul", "&-"})
 _SETS = re.compile(r"[A-Za-z_]\w*\+?=")
 _RUNS_NEXT = frozenset({"exec", "time", "command", "builtin", "sudo", "env", "nohup", "!"})
@@ -164,37 +237,46 @@ _ENDS = frozenset({"}", "done", "fi", "esac"})
 
 
 def unarrowed(words: list[str]) -> list[str]:
-    """The words without the arrows among them and the files those name."""
+    """The words without the arrows among them or stuck to them, and the files those name."""
     found, target = [], False
     for word in words:
-        arrow = None if target else _ARROW.match(word)
-        if arrow is None and not target:
-            found.append(word)
-        target = arrow is not None and not arrow.group(1)
+        front, _, after = arrows(word)
+        if not target and (front or not after):
+            found.append(front)
+        target = bool(after) and after[-1].takes_next()
     return found
 
 
 def arrows_behind(words: list[str]) -> list[str]:
-    """The words with the arrows in front of the program put behind it: `< f xh HOST` is `xh HOST < f`. The same
-    list where no program is named (`exec < f`, `} < f`'s arrow alone)."""
-    at, kept, arrows = 0, [], []
-    while at < len(words):
-        if arrow := _ARROW.match(words[at]):
-            taken = 1 if arrow.group(1) else 2
-            arrows += words[at:at + taken]
-            at += taken
-        elif _SETS.match(words[at]) or words[at] in _RUNS_NEXT:
-            kept.append(words[at])
-            at += 1
+    """The words with the program freed of arrows: those in front of it put behind (`< f xh HOST` is `xh HOST < f`),
+    one stuck to it a word of its own (`xh<f HOST`). The same list where no program is named (`exec < f`, `) < f`)."""
+    kept, moved, target = [], [], False
+    for at, word in enumerate(words):
+        front, tail, after = arrows(word)
+        if target or (after and not front):
+            moved.append(word)
+        elif _SETS.match(word) or front in _RUNS_NEXT:
+            kept.append(front)
+            moved += [tail] if after else []
         else:
-            return [*kept, *words[at:], *arrows]
+            return [*kept, front, *([tail] if after else []), *words[at + 1:], *moved]
+        target = bool(after) and after[-1].takes_next()
     return words
 
 
 def _own_input(words: list[str]) -> bool | None:
-    """Whether a command's own arrows feed it something; None where it has none. `</dev/null` and `<&-` feed nothing."""
-    found = [arrow.group(1) != "<" or (arrow.group(2) or after).lower() not in _NOTHING
-             for word, after in itertools.pairwise([*words, ""]) if (arrow := _INPUT.match(word))]
+    """Whether a command's own arrows feed it something; None where none says. `</dev/null` and `<&-` feed nothing,
+    which undoes a pipe, so only a sure one counts, and none beside a `<` in quotes, which cmd may take for an arrow;
+    any other, sure or not, feeds."""
+    found = []
+    seen = sum(arrow.sign.count("<") for word in words for arrow in arrows(word)[2])
+    hidden = sum(word.count("<") for word in words) > seen
+    for word, after in itertools.pairwise([*words, ""]):
+        for arrow in arrows(word)[2]:
+            file = (arrow.rest or arrows(after)[0]).lower()
+            nothing = arrow.sign == "<" and not arrow.number.strip("0") and file in _NOTHING
+            if arrow.sign[0] == "<" and ((arrow.sure and not hidden) or not nothing):
+                found.append(not nothing)
     return any(found) if found else None
 
 
