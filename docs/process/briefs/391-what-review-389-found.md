@@ -68,4 +68,37 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
+1 January 2027, Opus 5.6, high, Linux. Commit `c76b26391f`. Everything in scope is built; no ruled fix turned out wrong.
+
+**Built**
+- **F1:** `GIT_OPTIONAL_LOCKS=0` in `_environment`. `back_to` meets a lock before the first byte, in 384's words. "Part-way" is judged by every file. If another program locks the list after the write, it is waited for (2 s); if it stays, a sentence names what the next Save will miss.
+- **F2:** asked again directly before git writes, for both calls. The gap on 5,000 files: 7 git calls and 132 ms before, **0 calls and 0.1 ms now**. The look itself (18 ms) and git's own write (243 ms) stay open, as in a merge.
+- **F3:** on the joined code the file stays with its edit; nothing had to change. Three tests (a rule in the folder's own list, in `.gitignore`, the computer's).
+- **F4:** `_own_line` (first parent); `saves` says `back`, and the screen offers only there.
+- **F5:** `GIT_NO_REPLACE_OBJECTS=1`. Added beside it: `GIT_GRAFT_FILE` set to nothing, because a forged `info/grafts` got round F4.
+- **F6:** `look_back` gives `let_in` (five names, those that look like keys first) and `let_in_count`. Files of rules that no save holds (a `.venv` that leaves itself out) are reckoned with, or the question would be false. 50,000 left-out files: 2.4 s, an answer of 233 letters.
+- **7:** a broken hidden save is passed over; both sentences are true now; a history with no save answers `history: false`, so the dialog and the Files panel offer the first save. **8:** all written. **9:** `os.name` is gone; the test also counts `_winapi`, so that call is now `system.held_by_another` (one function in `system.py`, which the brief does not name).
+
+**The two questions.** Today's problem: yes. The next change: easier, each rule sits in one function every caller passes. Against it: `history.py` grew by 136 lines; its split is next.
+
+**Ran** (Python 3.14, SQLite 3.55, Node 26.15.1)
+- F1, 24 presses, 3,000 files, three panels reading without pause: the base said "part-way" falsely twice and refused 6 Saves; now 0 and 0.
+- The twelve files of "Done when": 2,520 passed, 15 skipped, 19 xfailed, 0 failed (on the base two fail, both in `test_system`). Also `unsaved`, `watch`, `own_words`, `copies_found`, `import_cycles`: all passed. `online`: 130 passed, 1 failed (`…declines_says_so`, which fails on the base).
+- Screens: 94 files, 1,199 passed. `ruff`, `typecheck`, eslint: no error. Engine diff: empty.
+- 24 rules broken on purpose, 24 caught. New tests were seen failing first, but for F3, those of item 8 (they hold what was there), and two written beside their code (a link in place of a file of rules, `held_by_another`).
+
+**Tests changed:** `test_history_plants.py`, git calls: `bring_back` 16 to 17, `undone` 6 to 7, `let_go` 4 to 5, `look_back` 12 to 15, `saves` 5 to 6. Four looks no longer run the Owner's own hooks: 23 xfailed to 19. `Saved.test.tsx` now says `back`; `SplitDialog.test.tsx` and `copies.test.ts` held the two untrue sentences.
+
+**Good to know:** after "Get the latest", saves of the folder that somebody else merged in as the second parent are not offered either (the ruling's own words). `test_history_lock.py` must run alone: it sees every git on the computer.
+
+**Not done or not seen:** Windows (a file held open, `held_by_another`, `GIT_GRAFT_FILE` as `nul`), the real app, the new sentences on a screen. An object file overwritten on the disk itself is not looked for. `VERSION` untouched.
+
 ## Verification
+
+1 January 2027, the Boss.
+
+- Report and whole diff read. In scope, with two additions I accept: `info/grafts` is not followed either (it went round F4), and the check for a file held open now stands in `system.py`, where `test_system` wants it. No test loosened; four looks no longer run the computer's own hooks.
+- On Windows by hand: git takes `GIT_GRAFT_FILE=nul` and reads the history as before.
+- Joined on `joint-191` (`46cec37261b`), no conflict.
+- **Not run here:** every test, types, screens, the real app (the computer is held by the whole suite of 190).
+- Waits for: review by another model, in one look at the whole of 191 after 390 and 392 are answered.
