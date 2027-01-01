@@ -19,7 +19,15 @@ import { $desktopBoot } from '@/store/boot'
 import { notify, notifyError } from '@/store/notifications'
 import { $desktopOnboarding } from '@/store/onboarding'
 
-import { classifyLocalBootFailure, type LocalBootFailureCopy, localBootFailureCopy } from './boot-failure-cause'
+// JOYBOT: brief 402, the one start failure with a sentence of Joyfillia's own; see `specialRights` below.
+import { t as joyfillia } from '@/plugins/joybot/i18n'
+
+import {
+  classifyLocalBootFailure,
+  isStartedWithSpecialRights,
+  type LocalBootFailureCopy,
+  localBootFailureCopy
+} from './boot-failure-cause'
 import type { RemoteReauth } from './boot-failure-reauth'
 import {
   deriveProviderShape,
@@ -371,10 +379,14 @@ export function BootFailureOverlay() {
 
   const copy = t.boot.failure
 
+  // JOYBOT: brief 402. Only closing the app and starting it from the Start menu helps.
+  const specialRights = isStartedWithSpecialRights(boot.error)
+
   // SSH failures keep their own gloss; every other local failure is classified
   // into one plain sentence, raw output collapsed underneath (desktop-05).
-  const failureCopy: LocalBootFailureCopy =
-    connectionConfig?.mode === 'ssh'
+  const failureCopy: LocalBootFailureCopy = specialRights
+    ? { headline: joyfillia.shell.startPage.specialRights, rawDetail: boot.error }
+    : connectionConfig?.mode === 'ssh'
       ? { headline: sshFailureMessage(connectionConfig, boot.error, t.settings.gateway), rawDetail: null }
       : localBootFailureCopy(boot.error, t.boot.causes)
 
@@ -430,7 +442,11 @@ export function BootFailureOverlay() {
   // guidance instead of the generic remote-failure copy (#85335).
   const cloudDown = Boolean(boot.isCloudBackendDown)
 
-  if (remoteReauth) {
+  if (specialRights) {
+    // JOYBOT: brief 402, only "Open logs", which every case has.
+    actions = []
+    hint = ''
+  } else if (remoteReauth) {
     actions = [
       {
         key: 'signin',
@@ -540,9 +556,12 @@ export function BootFailureOverlay() {
                 {remoteReauth ? copy.remoteTitle : cloudDown ? copy.cloudDownTitle : copy.title}
               </h2>
             </DialogPrimitive.Title>
-            <p className="mt-1 text-[0.8125rem] leading-5 text-(--ui-text-tertiary)">
-              {remoteReauth ? copy.remoteDescription : cloudDown ? copy.cloudDownDescription : copy.description}
-            </p>
+            {/* JOYBOT: brief 402, no "try a recovery step" where there is none. */}
+            {specialRights ? null : (
+              <p className="mt-1 text-[0.8125rem] leading-5 text-(--ui-text-tertiary)">
+                {remoteReauth ? copy.remoteDescription : cloudDown ? copy.cloudDownDescription : copy.description}
+              </p>
+            )}
           </div>
         </div>
 
