@@ -1,11 +1,12 @@
 """A team's copies and the Library's skills (brief 400): each worker's copy is trusted from its start, and no list names
-one that Merge what is done, Save, merge and close all or Throw this away took away.
+one that Merge what is done, Save, merge and close all, Throw this away or a start that failed took away.
 
 Against a real store, a real (temporary) task board and real git, as `test_team_api.py`, whose helpers these are.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from conftest import HELD, part
 from test_board import finish
 from test_library import as_trusted, start_session, trusted
 from test_team_api import (  # noqa: F401 - fixtures, and how a team is started and ended through its doors
+    asked,
     cakes,
     client,
     closing,
@@ -72,3 +74,20 @@ def test_a_worker_thrown_away_leaves_no_trust_and_the_others_copy_keeps_its_own(
     thrown = client.post("/teams/1/throw-away", json={"position": 1, "yes": True})
     assert thrown.status_code == 200, thrown.text
     assert trusted(home, "frank") == [as_trusted(cakes), team[1]]
+
+
+def test_a_team_that_could_not_start_leaves_no_trust_for_the_copies_it_took_back(client, home, cakes, kb, conn, monkeypatch):
+    """Another Agent started while the copies stood, so they were on the lists."""
+    for loaded in (library_trust, doors("library_trust")):
+        monkeypatch.setattr(loaded, "COPIES_WITHIN", HELD)
+    in_store(home, lambda store: library.Library(store, library.read_shelf(SHELF)).add(1, "plain-words"))
+    seen = []
+
+    def no_tasks(*_args, **_more):
+        start_session(home, "frank").shutdown()
+        seen.extend(trusted(home, "frank"))
+
+    monkeypatch.setattr(doors("board"), "create_team", no_tasks)
+    assert client.post("/teams", json=asked(line="Saved before the workers started")).status_code in (409, 503)
+    assert seen == [as_trusted(cakes), *(as_trusted(cakes) + os.sep + os.path.join(".worktrees", f"mission-1-{n}") for n in (1, 2))]
+    assert not in_copy(cakes, 1).exists() and trusted(home, "frank") == [as_trusted(cakes)]

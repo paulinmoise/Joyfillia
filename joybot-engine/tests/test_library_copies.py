@@ -17,6 +17,7 @@ import pytest
 from conftest import HELD, part, slow
 from test_guard_hooks import _made_link
 from test_history import git, own_git_settings  # noqa: F401 - the second is a fixture every test here has
+from test_history_copies import OLD_LOCK, left_untouched, lock_of, sweep
 from test_library import (  # fixtures; `workspace_folder` is this file's own
     BAKERY,
     SKILL_TEXT,
@@ -168,6 +169,28 @@ def test_a_folder_that_only_stands_where_copies_do_is_not_trusted(lib, home, cop
     assert trusted(home, "frank") == [as_trusted(workspace_folder), as_trusted(copy)]
 
 
+def test_a_copy_git_lists_whose_own_file_points_elsewhere_by_now_is_not_trusted(lib, home, copy, workspace_folder):
+    """git's list goes by the folder's history alone; which history the copy itself names is asked too."""
+    other = a_worker_s(workspace_folder, name="mission-1-2")
+    shutil.copy(other / ".git", copy / ".git")
+    assert str(copy.resolve()) in [str(Path(one["path"]).resolve()) for one in copies._listed(str(workspace_folder))]
+    lib.trust(home)
+    assert trusted(home, "frank") == [as_trusted(workspace_folder), as_trusted(other)]
+
+
+def test_a_copy_moved_and_linked_back_is_not_trusted(lib, home, copy, workspace_folder, tmp_path):
+    shutil.move(copy, tmp_path / "elsewhere")
+    _made_link(copy, tmp_path / "elsewhere")
+    lib.trust(home)
+    assert trusted(home, "frank") == [as_trusted(workspace_folder)]
+
+
+def test_no_copy_is_trusted_where_the_folders_settings_could_start_a_program(lib, home, copy, workspace_folder):
+    git(workspace_folder, "config", "core.sshCommand", "no-such-program")
+    lib.trust(home)
+    assert trusted(home, "frank") == [as_trusted(workspace_folder)]
+
+
 def test_the_copies_folder_made_a_link_trusts_nothing_through_it(lib, home, copy, workspace_folder, tmp_path):
     shutil.move(workspace_folder / ".worktrees", tmp_path / "elsewhere")
     _made_link(workspace_folder / ".worktrees", tmp_path / "elsewhere")
@@ -298,3 +321,17 @@ def test_a_copy_that_was_kept_is_trusted_as_before(client, lib, store, home, cop
     asked = {"workspace_id": BAKERY, "name": copy.name, "yes": "yes"}
     assert client.post("/folders/history/copies/throw-away", json=asked).status_code == 422
     assert trusted(home, "frank") == [as_trusted(workspace_folder), as_trusted(copy)]
+
+
+def test_a_copy_brought_back_is_trusted_only_as_it_came_back(client, lib, home, copy, workspace_folder, sweep, monkeypatch):
+    """The engine's tidy-up took the copy away and left its entry, which the copy brought back would have again."""
+    (copy.joinpath(*PLAIN) / "SKILL.md").write_text("changed\n", encoding="utf-8")
+    lock_of(workspace_folder, copy.name).write_text(OLD_LOCK, encoding="utf-8")
+    left_untouched(workspace_folder, copy.name)
+    sweep(workspace_folder)
+    monkeypatch.setenv("HERMES_HOME", str(home))  # `sweep` gave the engine a folder of its own
+    assert not copy.exists() and as_trusted(copy) in trusted(home, "frank")
+    [kept] = copies.copies(str(workspace_folder))["archived"]
+    answer = client.post("/folders/history/copies/bring-back", json={"workspace_id": BAKERY, "id": kept["id"]})
+    assert answer.status_code == 200, answer.text
+    assert copy.exists() and trusted(home, "frank") == [as_trusted(workspace_folder)]

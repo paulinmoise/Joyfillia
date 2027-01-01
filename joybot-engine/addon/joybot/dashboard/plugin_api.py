@@ -83,8 +83,8 @@ def _store() -> Iterator[Any]:
 
 @contextmanager
 def _store_then_trust() -> Iterator[Any]:
-    """The store, for a call that may merge a copy of a folder or take it away: however it ended, the trust lists are
-    written again, so none names a copy that has gone (`library_trust`)."""
+    """The store, for a call that may merge a copy of a folder, take it away or bring it back: however it ended, the trust
+    lists are written again, so none names a copy that has gone, or one that is not as it was (`library_trust`)."""
     with _store() as store:
         try:
             yield store
@@ -946,7 +946,7 @@ def copies_of_a_folder(payload: dict = Body(...)) -> dict:
 def bring_an_archived_copy_back(payload: dict = Body(...)) -> dict:
     """Make again a copy the engine put away, by its id in the list. The history check looks first, and then takes in
     only what the copy made."""
-    with _store() as store, _refusals():
+    with _store_then_trust() as store, _refusals():
         folder, books, watch = _folder_of(store, payload.get("workspace_id")), _part("books").Books(store), _part("history_watch")
         watch.before(books, agent="", tool="a copy brought back", unwatched=False, redact=lambda text: text, note=lambda *_: None)
         copy = _part("history_copies").bring_back_copy(folder, payload.get("id"))
@@ -2070,7 +2070,7 @@ def start_a_team(asked: dict = Body(...)) -> dict:
     acts = asked.get("acts_by_itself", True)
     if not isinstance(acts, bool):
         raise HTTPException(status_code=422, detail="Say whether the Boss acts on reports by itself: on or off.")
-    with _store() as store, _refusals():
+    with _store_then_trust() as store, _refusals():
         workers = asked.get("workers")
         # More than the engine's own most is refused in its own words, on Free and on Pro alike.
         if isinstance(workers, list) and 0 < len(workers) <= teams.MOST_WORKERS:
