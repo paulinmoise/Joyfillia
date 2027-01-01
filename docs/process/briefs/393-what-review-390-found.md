@@ -67,4 +67,36 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
+1 January 2027, Opus 5.6, high, Linux. Commit `ee34b3320a`, then `joint-191` with 394 merged in (`c49c80f9e1`; `_run`'s head and the counts' note met, both kept). Items 1 to 9 are built; no ruled fix turned out wrong.
+
+**Built**
+- **K1:** `_at_a_pointer` in `history.py`: only an empty folder, or nothing, holds nothing. A file, link or junction there is `Held.instead`: the copy stays and names it, and the panel has one more "Not in your saves" line.
+- **K2:** the hidden save keeps each file byte for byte, and the folder's own list forgets the sizes before git writes. **Each place looked at:** the fault was in Undo all and "Bring them back" alone. Going back to an older save, a merge, Get the latest, keeping the folder's version and an archive brought back were right on the base too; they are held by tests now. `core.safecrlf=true` also stopped Undo all; it no longer does.
+- **S1:** `_left_in` is the one reading of the rules, for Undo all and `look_back`. **S2:** `copies_found.why_not_merged`, asked by `merge_copy`, so by every door; the list of copies says it before the press; the team's merge stops and names the worker.
+- **S3:** `at_a_glance` for the panel, `at_stake` before a removal. **S4:** names drawn where each sentence is made, and on the clash card. **S5:** both sentences. **N1:** `_take_back` asks `copies.held`, which is `at_stake`. **9:** `LC_ALL=C` in `_environment`. **10:** the rules that can be held on Linux are held.
+
+**The two questions.** Today's problem: yes. The next change: easier, each rule sits in one function. Against it: `history.py` grew by 115 lines.
+
+**Ran** (Python 3.14.9, Node 26.15.1)
+- The 14 files of "Done when": 2,666 passed, 19 skipped, 19 xfailed, 0 failed. `line_ends`, `online`, `unsaved`, `watch`, `own_words`, `import_cycles`: 553 passed, 13 skipped, 1 failed (`…declines_says_so`, run on the base too: it fails there).
+- **Joined with 394:** the same 20 files: 3,239 passed, 32 skipped, 19 xfailed, 0 failed (that one passes now); `share_look` and `secretscan`: 530 passed, 2 skipped. Screens: 65 files, 779 passed. `ruff`, `typecheck`, eslint and the engine diff again: clean.
+- Before the join, screens: 65 files, 774 passed. `ruff`, `typecheck`, eslint: no error. Engine diff: empty. The diff read for keys: none.
+- Seen failing on the base first: 44 tests for items 1 and 3 to 9, and 36 of the 111 in `test_history_line_ends.py` (computer, person, folder; the other 75 hold the places that were right). The lock tests hold what was there. 29 rules broken on purpose: 26 caught, and the other 3 after a test was added or put right.
+- 50,000 files, base to now: undo one file 2.75 to 2.90 s, bring it back 0.94 to 1.19 s; undo 20,000 new files 7.15 to 7.40 s. The panel's look: about 0.2 s.
+
+**Tests changed:** `test_history_plants.py`, git calls: `undo_all` 21 to 25, `bring_back` 17 to 20; public calls 41 to 44. `test_history_holds.py`, `test_team_api.py` and `TeamPanes.test.tsx` held S5's untrue sentences.
+
+**Limits**
+- S2 goes by the two signs ruled. A save made on the person's other branch after the copy was made, and not online, is not told apart. A copy on its own branch that merged another line in is not asked.
+- Hidden saves made before this one come back by the folder's line-end settings, as before. So may new ones with a git older than 2.42 and a `.gitattributes` (by reading, not run).
+- A file under an explicit `text` rule, saved with Windows line ends, may stay listed after Undo all until a Save (by reading, not run).
+- "A file is open…" of Get the latest (`history_online.py`, not in scope) does not draw its name.
+
+**Not done or not seen:** Windows, the real app, the new sentences on a screen. `VERSION` untouched.
+
 ## Verification
+
+1 January 2027, the orchestrator. Every line of the add-on's and the screens' diff read, and every test line that went away: those are the counts of git's calls and S5's untrue sentences, as the Report says. In scope, no new dependency, no key, no check loosened. Joined on `joint-191` (`c3ab45cedb8`, with 394). `ruff` on the join passes; the engine diff is empty.
+
+- **The gap in S2 that the builder names is accepted for now:** a save the person makes on another branch of theirs after the copy was made, with that branch in the copy too and not online, counts as the copy's own. git keeps no sign that tells them apart. In known issues with the merge of 191.
+- **Not run here:** any test of this branch, on Windows or not (the whole suite of 190 holds the computer). The line-end faults were found because this computer has `core.autocrlf=true`, so `test_history_line_ends.py` and `test_history_undo.py` on Windows decide K2. The real app is owed too. All before the merge as VERSION 191, after review 395.
