@@ -6,8 +6,8 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 **State on 2 January 2027, 01:10.** `main` is at `VERSION` 191, pushed: everything of 1 January is merged (190: 356, 360, 362 to 372, 379, 380, 387; 191: 384 to 386, 388, 391, 393, 394). The orchestrator is thr_agmm6262a3. [The board](board.md) has every job; [the day's page](daily/2027-01-02.md) is the Owner's.
 
-- **Running:** the whole add-on suite over 191, which covers 190 too (`D:\jf-r5\kit\whole.ps1 -Tag W4`, results in `D:\jf-r5\kit\wholeW4\summary.txt`, ending `END`; started again it skips what is done). It holds `D:\VIBE CODING\jf-verify`; no other test run until it ends. Its result goes into [what is built](../engineering/what-is-built.md).
-- **Then, one at a time on this computer:** 357, then 397 and 398. The small mends made after review 396 are read with 357's review.
+- **Done:** the whole add-on suite over 191, which covers 190 too: 167 files, 17,264 passed, no failure ([what is built](../engineering/what-is-built.md)).
+- **Now, one at a time on this computer** (everything is written and read, by another model where tier 3 asks it): the orchestrator's mend of a removal that stops half-way (`mend-half-removed-copy`, `VERSION` 192), 398, 397 (then the white page on the test app), 357 with review 399's part 2, 400 with review 401's part 2. After 357 the whole suite again.
 - **Cloud:** none running; no new one near 80 per cent of the Cloud Credits (ruling of 1 January).
 - **To be removed** when nothing needs them: the checkout `D:\VIBE CODING\jf-join`, the branches `joint-2027-01-01` and `joint-191` on the remote.
 - **Waiting for the Owner (none blocks):** the GitHub bill and lock (340's ten hosted runs); a sentence for a search of the whole home folder; the five `reflect` proposals of 17 December; rulings to overturn if he wishes.
