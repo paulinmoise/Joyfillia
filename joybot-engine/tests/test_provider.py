@@ -58,7 +58,7 @@ def test_what_one_member_remembers_another_member_is_given(root, bakery):
 
     assert answer == {"ok": True, "id": 1, "where": "Bakery"}
     given = shema.prefetch("who is our oven supplier?")
-    assert re.search(r'^- Frank noted \(Bakery, [0-9-]{10}\): "The oven supplier is Kigali Steel"$', given, re.M)
+    assert re.search(r'^- Frank noted \(Bakery, [0-9-]{10}\): "The oven supplier is Kigali Steel"$', given, re.MULTILINE)
     assert search(shema, "supplier")["memories"][0]["text"] == "The oven supplier is Kigali Steel"
 
 
@@ -120,7 +120,7 @@ def test_a_note_the_agent_writes_for_itself_reaches_its_workspace(root, bakery):
     frank.on_memory_write("add", "memory", "Flour price rose 8%", {"session_id": "s1"})
 
     given = shema.prefetch("flour price")
-    assert re.search(r'^- Frank noted \(Bakery, [0-9-]{10}\): "Flour price rose 8%"$', given, re.M)
+    assert re.search(r'^- Frank noted \(Bakery, [0-9-]{10}\): "Flour price rose 8%"$', given, re.MULTILINE)
     [kept] = everything(root)
     assert (kept.source_kind, kept.stated_by_owner) == ("notes", False)
 
