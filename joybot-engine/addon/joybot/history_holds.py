@@ -8,7 +8,7 @@ program or opens a file. The answer (`Held`) is what Save leaves out by name, an
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from .shown import visible
@@ -155,6 +155,37 @@ def folders_of(paths: Iterable[str]) -> set[str]:
             found.add(above)
             above = above.rpartition("/")[0]
     return found
+
+
+def in_the_way(saved: Iterable[str], standing: Iterable[str], fold: Callable[[str], str] = str) -> str | None:
+    """The first of the names `standing` in a folder that is where a save has something else: below one of its files, or
+    in the place of one of its folders. A name is a file, or a folder with a history of its own (`x/`), which is judged as
+    one thing. Bringing that save back could delete it. None when there is none.
+    `fold`: how the disk takes two names for the same, `str.casefold` on Windows."""
+    files = {fold(name) for name in saved}
+    folders = folders_of(files)
+    for name in standing:
+        here = fold(name.rstrip("/"))
+        if here in folders or here in files or not files.isdisjoint(folders_of([here])):
+            return name
+    return None
+
+
+def heaviest(sizes: Mapping[str, int]) -> str:
+    """Of these files and their sizes, what makes them too much: the deepest folder that still holds nearly all of the
+    weight of the folder above it, or one file."""
+    at, inside = "", dict(sizes)
+    while inside:
+        parts: dict[str, int] = {}
+        for name, size in inside.items():
+            part = name[len(at):].split("/", 1)[0]
+            parts[part] = parts.get(part, 0) + size
+        most = max(parts, key=lambda part: parts[part])
+        if at and parts[most] < 0.8 * sum(parts.values()):
+            break
+        at = f"{at}{most}/"
+        inside = {name: size for name, size in inside.items() if name.startswith(at)}
+    return at.rstrip("/")
 
 
 def is_a_history(name: str) -> bool:

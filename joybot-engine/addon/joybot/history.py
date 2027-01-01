@@ -194,8 +194,9 @@ def _submodules_left_out(folder: str, args: tuple[str, ...], index: str | None, 
         return args, None
     held = _text(_run(folder, "ls-files", "--stage", "-z", index=index, timeout=timeout))
     submodules = [entry.partition("\t")[2] for entry in held.split("\0") if entry.startswith("160000 ")]
-    new = _text(_run(folder, "ls-files", "-z", "--others", "--exclude-standard", index=index, timeout=timeout, slow=True))
-    submodules += [name.rstrip("/") for name in new.split("\0") if name.endswith("/")]
+    if "-u" not in args[at:]:  # `add -u` takes in nothing new
+        new = _text(_run(folder, "ls-files", "-z", "--others", "--exclude-standard", index=index, timeout=timeout, slow=True))
+        submodules += [name.rstrip("/") for name in new.split("\0") if name.endswith("/")]
     if not submodules:
         return args, None
     end = args.index("--")
@@ -776,26 +777,116 @@ def save(folder: object, line: object, *, admin: Path | None = None) -> dict:
     return {**_saves(whole, 1)["saves"][0], **_named_apart(held)}
 
 
+# ── undo all (brief 384) ─────────────────────────────────────────────────────
+
+_CHANGING = "A file in this folder changed while Undo all was looking, so nothing was undone. Try again in a moment."
+
+
 @one_call()
 def undo_all(folder: object) -> dict:
-    """Bring the folder back to the last save, new files included. What is taken away is first kept as
-    a hidden save, not in the list of saves, which `bring_back` brings back. Files git is told to
-    ignore are neither kept nor removed. Nothing changed: nothing is done."""
+    """Bring the folder back to the last save, new files included. Everything is kept first, as one hidden save that
+    the list of saves does not show and `bring_back` brings back: its parent is the last save, and what was taken away is
+    the difference between the two. It is whole before the first file is touched, and git removes only what it holds.
+
+    What is new is judged by the rules of the last save, which are in force again when this is done: a file only a
+    newer rule hides is kept and taken away, and one the last save's rules hide is neither. A folder with a history of
+    its own is left alone. Nothing changed: nothing is done. Refused in words, with nothing touched, when a file that no
+    save keeps stands where the last save has something else, or a file changes meanwhile."""
     whole = _with_history(folder)
-    if not _changes(whole):
+    found = _changes(whole)
+    if not found:
         return {"kept": None}
-    _refuse_links_outside(whole)
+    _refuse_links_outside(whole, found)
     with tempfile.TemporaryDirectory(prefix="joyfillia-undo-") as scratch:
-        index = os.path.join(scratch, "index")  # the folder's own list of staged files is not touched
-        _run(whole, "read-tree", "HEAD", index=index)
-        _run(whole, "add", "-A", "--", ".", index=index, slow=True)
-        tree = _text(_run(whole, "write-tree", index=index)).strip()
-    kept = _text(_run(whole, *_identity(whole), "commit-tree", tree, "-p", "HEAD", "-m", _UNDONE_LINE)).strip()
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    _run(whole, "update-ref", f"{_UNDONE}{stamp}", kept)
-    _run(whole, "reset", "-q", "--hard", "HEAD", slow=True)
-    _run(whole, "clean", "-q", "-f", "-d", "--", ".", slow=True)
+        index = os.path.join(scratch, "index")  # the folder's own list of staged files is not touched until all is kept
+        tree = _everything_now(whole, index, os.path.join(scratch, "rules"))
+        back = ("read-tree", "-m", "-u")  # git's own move from one save to another: it looks at each file's time first
+        if _run(whole, *back, "-n", tree, "HEAD", index=index, slow=True, check=False).returncode != 0:
+            raise ValueError(_CHANGING)
+        kept = _text(_run(whole, *_identity(whole), "commit-tree", tree, "-p", "HEAD", "-m", _UNDONE_LINE)).strip()
+        _run(whole, "reset", "-q", "HEAD", slow=True)  # nothing staged, no merge half done; no file is touched
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        _run(whole, "update-ref", f"{_UNDONE}{stamp}", kept)
+        if _run(whole, *back, tree, "HEAD", index=index, slow=True, check=False).returncode != 0:
+            raise ValueError("Undo all stopped part-way, perhaps because a file is open in another program. Nothing is lost: "
+                             "what it took away is kept. Close other programs using this folder, then press Undo all again.")
+    _run(whole, "update-index", "-q", "--refresh", slow=True, check=False)
     return {"kept": kept}
+
+
+def _everything_now(whole: str, index: str, rules: str) -> str:
+    """The folder as it is, as a tree of git's: the last save with every change, and every new file the last save's own
+    rules do not hide (written to the file `rules`). `index`: the private list it is made in. Refused in words when
+    going back to the last save would delete something this does not hold."""
+    def git(*args: str, **more):
+        return _run(whole, *args, index=index, **more)
+
+    def others(*which: str) -> list[str]:
+        return _names(git("ls-files", "-z", "--others", *which, f"--exclude-from={rules}", slow=True))
+
+    git("read-tree", "HEAD")
+    saved = _held.read_index(_text(git("ls-files", "-v", "-s", "-z")))
+    excluded = os.path.join(whole, ".git", "info", "exclude")
+    try:
+        with open(excluded, "rb") as opened:
+            own_rules = opened.read(1 << 20).decode("utf-8", "replace")
+    except FileNotFoundError:
+        own_rules = ""
+    with open(rules, "w", encoding="utf-8", newline="\n") as written:  # later lines weigh more, as git reads them
+        written.write("\n".join([_global_rules(git), own_rules, *_saved_rules(git, "HEAD"), ""]))
+    git("add", "-u", "--", ".", slow=True)
+    new = others()
+    left = [name for name in new if name.endswith("/")] + others("--ignored")
+    fold = str.casefold if os.name == "nt" else str
+    stands = _held.in_the_way(set(saved.paths).difference(saved.pointers), left, fold)
+    if stands:
+        raise ValueError(f"{stands.rstrip('/')} stands where your last save has something else of that name, and no save keeps "
+                         "what is in it. Move it out of the folder, then press Undo all again. Nothing was undone.")
+    new = [name for name in new if not name.endswith("/")]
+    _refuse_hidden_links_outside(whole, new)
+    _keep_new(whole, index, new)
+    return _text(git("write-tree")).strip()
+
+
+def _refuse_hidden_links_outside(whole: str, names: list[str]) -> None:
+    """As `_refuse_links_outside`, for names no list of changes shows, which may be many: each folder is looked at once."""
+    root, seen = os.path.normcase(os.path.realpath(whole)), {}
+    for name in names:
+        out = _through_link_out(whole, name, root, seen)
+        if out is None and os.path.islink(os.path.join(whole, *name.split("/"))):
+            out = leads_outside(whole, name)
+        if out:
+            raise ValueError(f"This folder holds a link that leads outside it: {out.rstrip('/')}. Remove the link, then try again.")
+
+
+def _keep_new(whole: str, index: str, names: list[str]) -> None:
+    """Put these new files into the private list, whatever the rules of the moment hide. Past git's time limit, refused
+    with the name of the folder that made it too much (on Windows each small file of its own costs about 10 ms, so many
+    are written into one pack: `_PACKED`)."""
+    if not names:
+        return
+    packed = ["-c", "core.bigFileThreshold=1", "-c", "core.autocrlf=false"] if len(names) > _PACKED and os.name == "nt" else []
+    try:
+        _run(whole, *packed, "-c", "core.safecrlf=false", "update-index", "--add", "-z", "--stdin", index=index,
+             feed=_nul(names), slow=True)
+    except ValueError as refused:
+        if str(refused) != _TOO_SLOW:
+            raise
+        sizes = {name: _size_of(os.path.join(whole, name)) for name in names}
+        most = _held.heaviest(sizes)
+        count = sum(name == most or name.startswith(f"{most}/") for name in names)
+        raise ValueError(
+            f"Undo all keeps what it takes away, and {most} holds too much to keep in time ({count} "
+            f"{'file' if count == 1 else 'files'}). Nothing was undone. Move {most} out of the folder, or delete it if it can be "
+            "made again, then press Undo all again.") from None
+
+
+def _size_of(path: str) -> int:
+    """What a file weighs when it is kept: its bytes, and a block for the file itself."""
+    try:
+        return os.lstat(path).st_size + 4096
+    except OSError:
+        return 4096
 
 
 @one_call()
