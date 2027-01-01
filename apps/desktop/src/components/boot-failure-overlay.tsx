@@ -15,12 +15,12 @@ import { reestablishCloudAgentSession } from '@/lib/cloud-agent-session'
 import { DESKTOP_DOCS_URL } from '@/lib/docs'
 import { openExternalLink } from '@/lib/external-link'
 import { ChevronLeft, ExternalLink, FileText, Loader2, LogIn, RefreshCw, SlidersHorizontal, Wrench } from '@/lib/icons'
+// JOYBOT: brief 402, the one start failure with a sentence of Joyfillia's own; see `specialRights` below.
+import { t as joyfillia } from '@/plugins/joybot/i18n'
 import { $desktopBoot } from '@/store/boot'
 import { notify, notifyError } from '@/store/notifications'
 import { $desktopOnboarding } from '@/store/onboarding'
 
-// JOYBOT: brief 402, the one start failure with a sentence of Joyfillia's own; see `specialRights` below.
-import { t as joyfillia } from '@/plugins/joybot/i18n'
 
 import {
   classifyLocalBootFailure,

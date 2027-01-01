@@ -14,6 +14,8 @@ import {
 import { CONVERSATION_LEASE, READ_ALOUD_LEASE, syncTtsLease } from '@/lib/tts-lease'
 import { toLiveHistory } from '@/lib/voice-live'
 import { clearWakeIndicator, syncWakeIndicatorWithVoice } from '@/lib/wake-indicator'
+// JOYBOT: brief 402, what is spoken is what is drawn; see `drawnMessages` below.
+import { inJoyfilliasWords } from '@/plugins/joybot/chat/words'
 import { $voiceConversationStartRequest, takeVoiceConversationStart } from '@/store/composer'
 import { resetBrowseState } from '@/store/composer-input-history'
 import { recordFeatureUse } from '@/store/desktop-metrics'
@@ -23,8 +25,6 @@ import { $voiceLiveStatus, refreshVoiceLiveStatus, selectedVoiceChatMode } from 
 import { $autoSpeakReplies, $voiceStopPhrase, setAutoSpeakReplies } from '@/store/voice-prefs'
 import { retainVoiceStreamPaint } from '@/store/voice-stream-paint'
 import { resumeWakeAfterVoice } from '@/store/wake-word'
-// JOYBOT: brief 402, what is spoken is what is drawn; see `drawnMessages` below.
-import { inJoyfilliasWords } from '@/plugins/joybot/chat/words'
 
 import { pinFloatingComposerCapture } from '../floating-target'
 import type { ComposerTarget } from '../focus'
