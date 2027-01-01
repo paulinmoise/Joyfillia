@@ -1062,7 +1062,7 @@ def test_a_pdf_dictionary_with_a_key_written_twice_is_searched_under_each_readin
     # A fixed key, not `a_key()`: the other reading (ASCII85 of the hex digits) gives random bytes, and for 16 of 800
     # random keys (brief 340) they held a string and the one-byte show operator `'`, so the page was rightly asked
     # about as well (`pdf-words`). This made-up key's other reading shows no words, so the finding below is exact.
-    key = "sk-made-up-key-for-the-pdf-test-0000"
+    key = "sk-made-up-key-for-the-pdf-test-00000"
     write(tmp_path, "a.pdf", a_pdf_with(dictionary, key.encode().hex().encode() + b">"))
     packed = scan.pack(tmp_path)
     assert {(f.kind, bool(f.inside)) for f in packed.findings} == {("key", True)}
