@@ -1,0 +1,69 @@
+# 391: an older save comes back without a loss, a false word or a surprise (review 389)
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 3 (a person's files are written over)
+- **Way of working:** turn-based
+- **Runs on:** Opus 5.6 (`claude-opus-5-6`), high effort, cloud (why: no Windows needed to build; the computer is held by the whole suite)
+- **Base:** `origin/joint-191` (384, 385 and 386 joined, not merged to `main` yet)
+- **Approach first:** no. The fixes are ruled below; where the code shows one to be wrong, stop and say so
+
+## Goal
+
+"Bring it back" and "Bring them back" never write over a file nobody kept, never say something untrue about what happened, and the question says everything that will surprise the person. Today's problem: review 389's F1 to F6. The next change: each rule goes where every call gets it, not at one caller.
+
+## Read first
+
+- [Review 389](389-review-of-385-and-386.md), Report; briefs [384](384-no-work-is-lost-by-a-merge-or-an-undo.md) and [385](385-a-save-can-always-be-brought-back.md), Reports
+- `joybot-engine/addon/joybot/history.py` (`_environment`, `_run`, `_go_to`, `_may_go_to`, `_to_a_save`, `look_back`, `_saves`, `_saved_rules`, `undo_all`), `history_back.py`, `history_lock.py`, `teams.py:225-260`; on screen `shell/Saved.tsx`, `shell/Undone.tsx`, `history.ts`, `i18n/en/shell.ts`, `i18n/en/team.ts`
+- The ruling of 1 January 2027 on brief 391 in `docs/decisions/ledger.md`
+
+## In scope: what each becomes
+
+1. **F1, a false "part-way".** Every git of ours that only looks takes no lock: `GIT_OPTIONAL_LOCKS=0` in `_environment`, once. `back_to` meets a lock in the way before the first byte (384's `history_lock` says whose it is) and refuses in its words. "It stopped part-way" is said only when a file is not as it was to be; a list that could not be renewed afterwards is no such thing.
+2. **F2, a file made meanwhile.** What is in the way is asked once more, directly before git writes. Say in the Report how wide the gap is now, in calls and in milliseconds on 5,000 files.
+3. **F3, the lost edit.** Re-run the review's road on the joined code: an older save that holds a file left out by now, brought back, edited, then Undo all. The edit is in the hidden save, or the file stays. A test, whatever you find.
+4. **F4, saves from inside a copy.** `back_to` and `look_back` take only a save of the folder's own line (first parent from the last save); `saves` says for each whether it can be brought back, and the screen offers it there only. Such a save keeps its row.
+5. **F5, swapped objects.** `GIT_NO_REPLACE_OBJECTS=1` in `_environment`, once, for every call. A test that what is written is what the save holds.
+6. **F6, older rules.** `look_back` also gives the files that are left out today and would not be after going back (by the older save's own rules, as 384 reads them for Undo all). The question names them, at most five and a count: they will show under "Not saved yet", and the next Save would take them in.
+7. **The notes that are faults:** one broken hidden ref does not refuse the whole list; "First saves everything in it" and "goes on from where it was" become true sentences; a first save cut off by a killed program is not taken for a folder with unsaved changes when a team starts.
+8. **Tests for the rules the review found unheld,** where one can be written on Linux: `refuse_names` is asked; the 16 MB left free; a hidden ref with two parents; a half-made history with a save is not taken back; the cut of a drawn summary; no first save with no board; the three on screen.
+
+## Not in scope
+
+`history_online.py`, `secretscan.py`, the question before a share (388 builds it now). The guard. The engine's folders, CI config, "Done when", `VERSION`. Splitting `history.py` (its own brief, next).
+
+## Constraints
+
+- git is run only through `history._run`. No look walks the folder on the 4-second reading of the panel.
+- Plain, true sentences; never the word git. No new layout. No new dependency. The documents name no other product.
+- No test is loosened; a changed count in `test_history_plants.py` is named in the Report, old and new.
+
+## Threat note
+
+An Agent writing in the folder while the person presses; the panel open and asking every 4 seconds; an Agent that swapped objects, forged or broke a hidden ref; a folder with many left-out files (the answer for F6 is bounded); a person who reads the question once and trusts it.
+
+## Your machine
+
+A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 or later; the screens' tests need the pinned node and pnpm, then `pnpm install --frozen-lockfile` at the root. Such tools go into your own sandbox, never into the project. Run only the test files of what you change, `ruff`, types and lint; the whole suite runs on Windows afterwards.
+
+## Skills to load
+
+`agent-skills:test-driven-development`, `agent-skills:security-and-hardening` (work on if your machine lacks them)
+
+## Done when
+
+- New tests for 1 to 7, each seen failing first; F1 by many presses with the panel's reading beside it, none of which says "part-way".
+- `test_history`, `test_history_back`, `test_history_undo`, `test_history_holds`, `test_history_lock`, `test_history_plants`, `test_history_copies`, `test_session_copies`, `test_team_api`, `test_team_reports`, `test_api` pass but for what fails on the base; the screens' tests under `src/plugins/joybot/shell`, `chat`, `screens` and `history.test.ts` pass.
+- `ruff check joybot-engine`, `pnpm run typecheck` and eslint on the changed files give no error; `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
+- "Report", 30 lines at most: what was built, the two questions, what was run with counts, what was not done or not seen. Push your own branch; never `main`.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- a ruled fix turns out wrong, or something outside the scope must be touched
+- a secret or a permission is needed
+
+## Report
+
+## Verification
