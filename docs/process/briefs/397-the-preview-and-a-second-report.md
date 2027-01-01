@@ -145,7 +145,7 @@ Yes or no to: the fix of 3; the layout of 2, with "Send a picture" in the foot; 
 - **The standard:** owners: the box's submit hook; `ToolPanel.tsx`. Rules 4, 20, 29 (broken in order, see Tests), 32. No debt rose. Today's problem: two of three solved. Next change: easier, both roads into the box obey one setting.
 - **Branch and commits:** `room/397-the-preview-and-a-second-report-i6tm`, `2b265e24440` and `3202f5f62b4`
 - **Not done:** the cause of fault 1; "2 files changed" (left out, agreed)
-- **Surprising:** below about 640 px the whole window is empty: no side, no bar, no panel (`397-row-400.png`). The smallest window allowed is 400. Older than this brief or not: not checked. Also, "NEXT" is still drawn over a waiting report's first word (known). `lefthook` is not in this worktree, so no commit hook ran.
+- **Surprising:** below about 640 px the whole window is empty: no side, no bar, no panel (`397-row-400.png`). The smallest window allowed is 400. Older than this brief or not: not checked. Also, "NEXT" is still drawn over a waiting report's first word (known). No commit hook ran on the two code commits (`lefthook` was not found then; it is now).
 - **Next change:** the probe for a white page is kept: `node cdp.mjs eval:397sum.js` in `D:\jf-r5\kit`, to run the moment one is seen, before closing the preview.
 
 ## Verification
