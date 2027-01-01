@@ -10,7 +10,7 @@ from __future__ import annotations
 import ntpath
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
@@ -29,6 +29,15 @@ LINK_OUT = "It holds a link that leads outside the folder, so nothing was change
 IN_THE_WAY = "Something in the folder is in the way, so nothing was changed: {}. Move or rename it, then try again."
 LOST = "The folder's history no longer holds all of it, so nothing was changed. Missing: {}."
 NO_ROOM = "There is not enough room on this disk: it needs {} MB. Nothing was changed."
+
+SAVE_FIRST = "Save or undo what changed first, then bring this back."
+NOT_SAVED = "This file holds a change that is not saved, so nothing was changed: {}. Save or undo it, then bring this back."
+NEWER_SAVE = "A newer save was made since you were asked, so nothing was changed. Look again, then bring this back."
+OPEN = "A file is open in another program, so nothing was changed: {}. Close it, then try again."
+SAVED_AGAIN = "{} of them {} saved again since, so nothing was changed. Look again, then bring this back."
+PART_WAY = ("It stopped part-way. Nothing is lost: what came back is under Not saved yet. "
+            "Use Undo all, then bring this back again.")
+NOT_NOW = "This was not brought back: something in the folder changed just now. Look under Not saved yet, then try again."
 
 
 @dataclass(frozen=True)
@@ -205,3 +214,56 @@ def held_open(folder: str, changing: Iterable[Change]) -> str | None:
 def named(path: str) -> str:
     """A file's name in a sentence, with every letter a person could not see written out."""
     return shown.visible(path.encode("utf-8", "replace").decode("utf-8"))
+
+
+# ── after the write ──────────────────────────────────────────────────────────
+
+
+def left_behind(folder: str, changing: Iterable[Change]) -> bool:
+    """Whether a file that was to be taken away is there all the same: git only warns when it cannot remove one."""
+    given = list(changing)
+    written = {os.path.normcase(one.path) for one in given if one.stays}
+    above = {"/".join(parts[:depth]) for parts in (path.split("/") for path in written) for depth in range(1, len(parts))}
+    return any(not one.stays and os.path.normcase(one.path) not in written | above
+               and os.path.lexists(os.path.join(folder, *one.path.split("/"))) for one in given)
+
+
+def any_came_back(folder: str, changing: Iterable[Change], same: Callable[[str, str, str], bool]) -> bool:
+    """Whether the folder now holds any of what the changes were to bring. `same`: whether a file holds what a save
+    holds (`history.same_as_saved`)."""
+    for one in changing:
+        path = os.path.join(folder, *one.path.split("/"))
+        try:
+            if same(path, one.to_mode, one.to) if one.stays else not os.path.lexists(path):
+                return True
+        except OSError:
+            continue  # not readable now: another file answers, or nothing is said to have come back
+    return False
+
+
+# ── what Undo all keeps ──────────────────────────────────────────────────────
+
+UNDONE_FIELDS = "%(objectname) %(refname) %(creatordate:iso-strict) %(parent)"
+"""What `all_undone` reads of each hidden save, as git's `for-each-ref` is asked for it."""
+
+
+@dataclass(frozen=True)
+class Undone:
+    """What one Undo all took away: its hidden save, the save it went back to (its one parent), when, and its refs."""
+
+    kept: str
+    base: str
+    at: str
+    refs: tuple[str, ...]
+
+
+def all_undone(listed: str) -> dict[str, Undone]:
+    """The hidden saves of Undo all, in the order given (newest first), by id. Anything with no parent, or with more
+    than one, was not made by it and is passed over."""
+    found: dict[str, Undone] = {}
+    for line in listed.splitlines():
+        kept, ref, at, *parents = line.split(" ")
+        if len(parents) == 1 and parents[0]:
+            before = found.get(kept)
+            found[kept] = Undone(kept, parents[0], before.at if before else at, (*(before.refs if before else ()), ref))
+    return found

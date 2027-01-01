@@ -141,7 +141,62 @@ export const shell = {
         undoTitle: 'Undo all',
         undoYes: 'Undo all',
         undoNo: 'Keep them',
-        bringBack: 'Bring them back',
+        /** The part "Taken away by Undo all" (brief 385): one row for each Undo all. */
+        undone: {
+          title: 'Taken away by Undo all',
+          newest: 'Newest first',
+          note: 'Kept until you bring them back or let them go.',
+          files: (count: number) => (count === 1 ? '1 file' : `${count} files`),
+          when: (when: string) => `Undone ${when}`,
+          today: (time: string) => `at ${time}`,
+          earlier: (day: string) => `on ${day}`,
+          all: (count: number) => `Show all ${count}`,
+          bringBack: 'Bring them back',
+          letGo: 'Let them go',
+          notThere: 'These are not kept any more.',
+          notRead: 'What Undo all took away could not be read. Joyfillia tries again.',
+          again: {
+            title: (count: number) => (count === 1 ? 'Bring this file back?' : `Bring these ${count} files back?`),
+            what: (again: number, files: number) =>
+              files === 1
+                ? 'It was saved again since; its older words come back as a change not saved yet.'
+                : `${again} of them ${again === 1 ? 'was' : 'were'} saved again since; the older words come back as changes not saved yet.`,
+            stay: 'Every newer save stays in the list.',
+            no: (count: number) => (count === 1 ? 'Leave it' : 'Leave them'),
+            yes: (count: number) => (count === 1 ? 'Yes, bring it back' : 'Yes, bring them back')
+          },
+          ask: {
+            title: (count: number) => (count === 1 ? 'Let this file go?' : `Let these ${count} files go?`),
+            what: (count: number, when: string) =>
+              count === 1
+                ? `Undo all took it away ${when}. Joyfillia stops keeping it, and it cannot be brought back. The folder stays as it is.`
+                : `Undo all took them away ${when}. Joyfillia stops keeping them, and they cannot be brought back. The folder stays as it is.`,
+            no: (count: number) => (count === 1 ? 'Keep it' : 'Keep them'),
+            yes: (count: number) => (count === 1 ? 'Yes, let it go' : 'Yes, let them go')
+          }
+        },
+        /** "Bring it back" on an older save, and its question. */
+        bringSave: {
+          button: 'Bring it back',
+          of: (line: string) => `Bring it back: ${line}`,
+          title: (line: string) => `Bring back “${line}”?`,
+          what: (count: number) =>
+            count === 1
+              ? '1 file in the folder changes to what it was at this save. Every newer save stays in the list.'
+              : `${count} files in the folder change to what they were at this save. Every newer save stays in the list.`,
+          then: (count: number) =>
+            count === 1
+              ? 'It comes back as a change not saved yet: save it to keep it, or undo it.'
+              : 'They come back as changes not saved yet: save them to keep them, or undo them.',
+          own: (names: readonly string[]) =>
+            names.length === 1
+              ? `${names[0]} has a history of its own, so it stays as it is.`
+              : `These have a history of their own, so they stay as they are: ${names.join(', ')}.`,
+          no: 'Leave it',
+          yes: 'Yes, bring it back'
+        },
+        older: 'Older saves are kept, but not listed here.',
+        notKnown: 'No answer came, so Joyfillia cannot say whether it was done. The lists show what is there now.',
         about: 'What this save is about',
         aboutHint: 'Say in a few words what changed',
         save: 'Save',

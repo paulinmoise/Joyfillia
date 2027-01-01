@@ -715,14 +715,6 @@ def undo_all(folder: object) -> dict:
 
 # ── going back: to an older save, or to what one Undo all took away (brief 385) ──
 
-_SAVE_FIRST = "Save or undo what changed first, then bring this back."
-_NOT_SAVED = "This file holds a change that is not saved, so nothing was changed: {}. Save or undo it, then bring this back."
-_NEWER_SAVE = "A newer save was made since you were asked, so nothing was changed. Look again, then bring this back."
-_OPEN = "A file is open in another program, so nothing was changed: {}. Close it, then try again."
-_SAVED_AGAIN = "{} of them {} saved again since, so nothing was changed. Look again, then bring this back."
-_PART_WAY = ("It stopped part-way. Nothing is lost: what came back is under Not saved yet. "
-             "Use Undo all, then bring this back again.")
-_NOT_NOW = "This was not brought back: something in the folder changed just now. Look under Not saved yet, then try again."
 _MOST_COUNTED = 5000
 _counted: dict[tuple[str, str], tuple[int, int]] = {}
 """How many files one Undo all took away, and how many were saved again since, by its hidden save and the last save:
@@ -732,30 +724,12 @@ _WHOLE_FOLDER = ("-c", "core.sparseCheckout=false", "-c", "core.safecrlf=false")
 and line ends that would not come back the same stop nothing (the bytes are compared, not written)."""
 
 
-@dataclass(frozen=True)
-class _Undone:
-    """What one Undo all took away: its hidden save, the save it went back to (its one parent), when, and its refs."""
-
-    kept: str
-    base: str
-    at: str
-    refs: tuple[str, ...]
-
-
-def _all_undone(whole: str) -> dict[str, _Undone]:
+def _all_undone(whole: str) -> dict[str, _back.Undone]:
     """What each Undo all took away and nobody brought back or let go yet, newest first, by the id of its hidden save."""
-    listed = _text(_run(whole, "for-each-ref", "--sort=-refname",
-                        "--format=%(objectname) %(refname) %(creatordate:iso-strict) %(parent)", _UNDONE))
-    found: dict[str, _Undone] = {}
-    for line in listed.splitlines():
-        kept, ref, at, *parents = line.split(" ")
-        if len(parents) == 1 and _AN_ID.fullmatch(parents[0]):
-            before = found.get(kept)
-            found[kept] = _Undone(kept, parents[0], before.at if before else at, (*(before.refs if before else ()), ref))
-    return found
+    return _back.all_undone(_text(_run(whole, "for-each-ref", "--sort=-refname", f"--format={_back.UNDONE_FIELDS}", _UNDONE)))
 
 
-def _one_undone(whole: str, kept: object) -> _Undone:
+def _one_undone(whole: str, kept: object) -> _back.Undone:
     one = _all_undone(whole).get(kept) if isinstance(kept, str) and _AN_ID.fullmatch(kept) else None
     if one is None:
         raise LookupError("That is not something Undo all kept.")
@@ -776,7 +750,7 @@ def _differences(whole: str, pairs: Iterable[tuple[str, str]]) -> dict[str, list
 def _as_asked(last: str, seen: object) -> None:
     """Refused when the last save is not the one the person's question was drawn from (`seen`)."""
     if seen != last:
-        raise ValueError(_NEWER_SAVE)
+        raise ValueError(_back.NEWER_SAVE)
 
 
 @one_call()
@@ -792,9 +766,9 @@ def bring_back(folder: object, kept: object, seen: object = None) -> dict:
     found = _differences(whole, [(one.kept, one.base), (one.base, last)])
     changing, again = _back.on_top(found.get(one.kept, []), found.get(one.base, []))
     if again and seen is None:
-        raise ValueError(_SAVED_AGAIN.format(again, "was" if again == 1 else "were"))
+        raise ValueError(_back.SAVED_AGAIN.format(again, "was" if again == 1 else "were"))
     if _changes(whole):
-        raise ValueError(_SAVE_FIRST)
+        raise ValueError(_back.SAVE_FIRST)
     _go_to(whole, last, _back.without_own(changing)[0])
     for ref in one.refs:  # last, when every file is in the folder
         _run(whole, "update-ref", "-d", ref, one.kept)
@@ -845,7 +819,7 @@ def _to_a_save(whole: str, save: object) -> tuple[str, list[_back.Change], list[
             or _run(whole, "merge-base", "--is-ancestor", asked, "HEAD", check=False).returncode != 0):
         raise LookupError("That is not a save of this folder.")
     if _changes(whole):
-        raise ValueError(_SAVE_FIRST)
+        raise ValueError(_back.SAVE_FIRST)
     last = _last_save(whole)
     return last, *_back.without_own(_differences(whole, [(asked, last)]).get(asked, []))
 
@@ -904,9 +878,8 @@ def _go_to(whole: str, last: str, changing: list[_back.Change], *, staged: bool 
         if done and staged:  # each file's time in the folder's own list stays, so no unchanged file is read again
             done = _run(whole, "read-tree", "-i", "-m", last, target, check=False).returncode == 0
             _run(whole, "update-index", "-q", "--refresh", check=False, slow=True)
-    if done and not any(_still_there(whole, one, changing) for one in changing):
-        return
-    raise ValueError(_PART_WAY if any(_came_back(whole, one) for one in changing) else _NOT_NOW)
+    if not done or _back.left_behind(whole, changing):
+        raise ValueError(_back.PART_WAY if _back.any_came_back(whole, changing, same_as_saved) else _back.NOT_NOW)
 
 
 def _may_go_to(whole: str, last: str, changing: list[_back.Change], index: str) -> None:
@@ -927,61 +900,44 @@ def _may_go_to(whole: str, last: str, changing: list[_back.Change], index: str) 
     _back.refuse_links(changing, {held: _run(whole, "cat-file", "blob", held).stdout for held in _back.links(changing)})
     opened = _back.held_open(whole, changing)
     if opened:
-        raise ValueError(_OPEN.format(_back.named(opened)))
+        raise ValueError(_back.OPEN.format(_back.named(opened)))
     _run(whole, *_WHOLE_FOLDER, "read-tree", last, index=index)
     there = [one.path for one in changing if one.is_there]
     _run(whole, *_WHOLE_FOLDER, "update-index", "--remove", "-z", "--stdin", index=index, feed=_nul(there), slow=True)
     unsaved = _names(_run(whole, "diff-index", "--cached", "--name-only", "-z", last, index=index))
     if unsaved:
-        raise ValueError(_NOT_SAVED.format(_back.named(unsaved[0])))
-
-
-def _still_there(whole: str, one: _back.Change, changing: list[_back.Change]) -> bool:
-    """Whether a file that was to be taken away is there all the same: git only warns when it cannot remove one."""
-    if one.stays or not os.path.lexists(os.path.join(whole, *one.path.split("/"))):
-        return False
-    return not any(other.stays and (_same(other.path) == _same(one.path) or other.path.startswith(one.path + "/"))
-                   for other in changing)
-
-
-def _came_back(whole: str, one: _back.Change) -> bool:
-    """Whether the folder now holds what this change was to bring."""
-    path = os.path.join(whole, *one.path.split("/"))
-    try:
-        return same_as_saved(path, one.to_mode, one.to) if one.stays else not os.path.lexists(path)
-    except OSError:
-        return False
+        raise ValueError(_back.NOT_SAVED.format(_back.named(unsaved[0])))
 
 
 def _saves(folder: str, most: int) -> dict:
     online = bool(_text(_run(folder, "remote")).strip())
     if not _has_a_save(folder):
-        return {"history": True, "online": online, "saves": []}
-    listed = _text(_run(folder, "log", f"--max-count={most}", "-z", f"--format=%H{_FIELD}%an{_FIELD}%cI{_FIELD}%s", "HEAD"))
+        return {"history": True, "online": online, "saves": [], "older": False}
+    listed = _text(_run(folder, "log", f"--max-count={most + 1}", "-z", f"--format=%H{_FIELD}%an{_FIELD}%cI{_FIELD}%s", "HEAD"))
     only_here: set[str] | None = None
     if online:
         only_here = set(_text(_run(folder, "rev-list", f"--max-count={most}", "HEAD", "--not", "--remotes")).split())
     found = []
-    for record in listed.split("\0"):
-        if not record.strip():
-            continue
+    records = [record for record in listed.split("\0") if record.strip()]
+    for record in records[:most]:
         identity, by, at, line = record.split(_FIELD, 3)
         found.append({
             "id": identity, "line": line, "by": by, "at": at,
             "shared": only_here is not None and identity not in only_here,
         })
-    return {"history": True, "online": online, "saves": found}
+    return {"history": True, "online": online, "saves": found, "older": len(records) > most}
 
 
 @one_call()
 def saves(folder: object, most: object = 50) -> dict:
     """The saves, newest first: each with its line, who made it, when, and whether it is only on this
-    computer or also on the folder's online copy. `online` says whether there is an online copy."""
+    computer or also on the folder's online copy. `online` says whether there is an online copy, `older` whether there
+    are saves older than the `most` asked for."""
     if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= MOST_SAVES:
         raise ValueError(f"Ask for between 1 and {MOST_SAVES} saves.")
     whole = _folder(folder)
     if not _kept(whole):
-        return {"history": False, "online": False, "saves": []}
+        return {"history": False, "online": False, "saves": [], "older": False}
     return _saves(whole, most)
 
 

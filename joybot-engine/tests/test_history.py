@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import types
 from datetime import UTC, datetime
 
 import pytest
@@ -685,6 +686,22 @@ def test_a_file_that_cannot_be_taken_away_is_said_to_stop_part_way(kept):
     assert (kept / "shut" / "new.md").read_text(encoding="utf-8") == "new"
 
 
+def test_a_full_disk_and_lost_content_stop_it_before_a_byte_is_written(two, monkeypatch):
+    folder, _, newer = two
+    older = save_ids(folder)[1]
+    with monkeypatch.context() as full:
+        full.setattr(history.shutil, "disk_usage", lambda _: types.SimpleNamespace(free=1024))
+        with pytest.raises(ValueError, match="not enough room"):
+            bring_save(folder, older)
+    blob = git(folder, "rev-parse", f"{older}:photo.bin").strip()
+    lost = folder / ".git" / "objects" / blob[:2] / blob[2:]
+    lost.chmod(0o644)
+    lost.unlink()
+    with pytest.raises(ValueError, match="no longer holds all of it.*photo.bin"):
+        bring_save(folder, older)
+    assert everything(folder) == newer
+
+
 def test_a_copys_folder_is_not_the_folder(kept):
     copy = part("history_copies").make_copy(str(kept), "one")["path"]
     for act in (lambda: history.look_back(copy, head(kept)), lambda: history.back_to(copy, head(kept), head(kept)),
@@ -785,6 +802,12 @@ def test_the_list_of_saves_is_cut_at_most(kept):
     for wrong in [0, 201, "5", True]:
         with pytest.raises(ValueError):
             history.saves(str(kept), most=wrong)
+
+
+def test_the_list_says_when_there_are_older_saves_it_leaves_out(kept):
+    write(kept, {"notes.md": "July"})
+    history.save(str(kept), "July")
+    assert [history.saves(str(kept), most=most)["older"] for most in (1, 2, 3)] == [True, False, False]
 
 
 # ── the threat note ──────────────────────────────────────────────────────────
