@@ -1307,6 +1307,7 @@ Nothing here loses work in everyday use; where it could, it says so.
 ## Found by review 399 in the mends after 396 (2 January 2027; open, owner: the orchestrator)
 
 - **On `main` since `VERSION` 191: when the removal of a copy stops half-way, git can reset the Workspace.** The removal now takes the copy's `.git` file among the first; the "bring back what was deleted" that follows then finds the Workspace's own history, and edits made in the Workspace since the merge began would be lost. It needs a file that cannot be deleted after the whole folder could be moved, which is rare. The orchestrator's own mend caused it. The fix and its test are written on the branch `mend-half-removed-copy`; they run first when the computer is free, and are read by 399's reviewer.
+- **Left, as on `main`:** when a stopped removal also cannot move the copy back, or the computer stops in the middle, a hidden folder `.worktrees/.<name>.removing` stays: it is not listed, cannot be thrown away from the screen, and its name stays taken. The Workspace is safe. Wants a look at each start that finishes or undoes it.
 - **Small:** "Undo all", then "Bring them back", answers as a plain success when it kept the hidden save because git's rules changed meanwhile: nobody is told that bytes may differ.
 
 ## Found by 357's builder by reading (2 January 2027; open, owner: brief 357)
