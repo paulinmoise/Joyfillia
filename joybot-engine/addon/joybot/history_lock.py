@@ -30,6 +30,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from . import paths, system
 from .folder import _network as elsewhere  # whether a path is on another computer, as Windows spells and maps it
 
 FREED, GONE, RECENT, HELD = "freed", "gone", "recent", "held"
@@ -40,7 +41,8 @@ _TOGETHER = 2
 _GIT = re.compile(r"git(-(?!bash|cmd|gui|credential).*)?(\.exe)?", re.IGNORECASE)
 _ONLY_READ = {"cat-file", "fsmonitor--daemon", "credential-cache--daemon"}
 """The commands of git that other programs keep running in a folder for hours, and that never take this lock."""
-_WITH_A_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
+_NAMES_A_PLACE = {"-C", "--git-dir", "--work-tree"}
+_WITH_A_VALUE = {*_NAMES_A_PLACE, "-c", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
 _NAMES_A_HISTORY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
 
 
@@ -80,7 +82,7 @@ def _take(lock: Path, seen: os.stat_result) -> str:
     if _same(os.lstat(aside), seen):
         os.unlink(aside)
         return FREED
-    if os.name == "nt":
+    if system.is_windows():
         os.rename(aside, lock)  # Windows refuses when a new one stands there already
     else:
         os.link(aside, lock)
@@ -118,23 +120,18 @@ def _at_work_in(home: str, program: Any) -> bool:
         return False
     standing, settings = program.cwd(), program.environ()
     places += [settings[name] for name in _NAMES_A_HISTORY if settings.get(name)]
-    return any(_inside(os.path.join(standing, place), home) for place in ["", *places])
+    return any(paths.where(place, home, base=standing).reaches() for place in [standing, *places])  # untold: it reaches
 
 
 def _words(words: list[str]) -> tuple[list[str], str]:
-    """The values git was given before the name of its command, which may be folders, and that name."""
-    values, at = [], 1
+    """The places git was given before the name of its command, and that name."""
+    found, at = [], 1
     while at < len(words) and words[at].startswith("-"):
         option, given, value = words[at].partition("=")
-        if given:
-            values.append(value)
-        elif option in _WITH_A_VALUE and at + 1 < len(words):
+        if not given and option in _WITH_A_VALUE and at + 1 < len(words):
             at += 1
-            values.append(words[at])
+            value = words[at]
+        if option in _NAMES_A_PLACE and value:
+            found.append(value)
         at += 1
-    return values, words[at] if at < len(words) else ""
-
-
-def _inside(path: str, home: str) -> bool:
-    place, folder = (os.path.normcase(os.path.realpath(one)) for one in (path, home))
-    return place == folder or place.startswith(folder.rstrip(os.sep) + os.sep)
+    return found, words[at] if at < len(words) else ""

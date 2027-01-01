@@ -45,7 +45,7 @@ class Held:
             (self.own, f"{_and(self.own)} {'has' if one else 'have'} a history of {'its' if one else 'their'} own, and "
                        f"what is in {'it' if one else 'them'} is not in the folder"),
             (self.ignored, f"it holds files its history leaves out, which would be lost: {_listed(self.ignored)}"),
-            (self.marked, "it holds changed files that git was told not to look at: " + _listed(self.marked)),
+            (self.marked, "it holds changed files its history was told not to look at: " + _listed(self.marked)),
             (self.saves, f"{self.saves} of its saves {'is' if self.saves == 1 else 'are'} not in the folder"),
             (self.unread, f"these folders could not be looked into: {_listed(self.unread)}"),
             (self.untold, "Joyfillia could not tell all that it holds"),

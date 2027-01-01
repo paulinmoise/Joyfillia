@@ -48,6 +48,7 @@ from typing import Any
 
 from . import history_holds as _held
 from . import history_lock as _lock
+from . import system
 from .folder import is_junction  # the same answer on every Python the project allows (brief 173)
 
 FIRST_LINE = "Joyfillia started keeping this folder's history"
@@ -866,7 +867,7 @@ def _everything_now(whole: str, index: str, rules: str) -> str:
     git("add", "-u", "--", ".", slow=True)
     new = others()
     left = [name for name in new if name.endswith("/")] + others("--ignored")
-    fold = str.casefold if os.name == "nt" else str
+    fold = str.casefold if system.is_windows() else str
     stands = _held.in_the_way(set(saved.paths).difference(saved.pointers), left, fold)
     if stands:
         raise ValueError(f"{stands.rstrip('/')} stands where your last save has something else of that name, and no save keeps "
@@ -894,7 +895,7 @@ def _keep_new(whole: str, index: str, names: list[str]) -> None:
     are written into one pack: `_PACKED`)."""
     if not names:
         return
-    packed = ["-c", "core.bigFileThreshold=1", "-c", "core.autocrlf=false"] if len(names) > _PACKED and os.name == "nt" else []
+    packed = ["-c", "core.bigFileThreshold=1", "-c", "core.autocrlf=false"] if len(names) > _PACKED and system.is_windows() else []
     try:
         _run(whole, *packed, "-c", "core.safecrlf=false", "update-index", "--add", "-z", "--stdin", index=index,
              feed=_nul(names), slow=True)
