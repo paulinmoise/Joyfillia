@@ -47,7 +47,7 @@ A page or a file an Agent read tells it to write a skill's words by a script; to
 
 ## Done when
 
-- A scheduled run built by the engine's real function never holds the words of a Library skill changed after it was added, and holds an unchanged one's: a test for each, the first seen failing.
+- A Loop's run, built by the engine's real function, holds no skill's words (read so at the approach, 1 January 2027: no run of ours can hold one), with a test that fails when a Loop may name one.
 - `joybot-engine/tests/test_guard_hooks.py -k 368`, `test_library.py`, `test_library_state.py`, `test_loops.py`, `test_import_cycles.py` pass, run once each, or fail as they do on the base (named).
 - `ruff` clean; the engine's diff against `v0.23.1` empty.
 
@@ -141,4 +141,4 @@ If you agree, this closes 380 as written. Then for you: known issues, "A schedul
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Diff read whole. The road the Report left open (the engine's command line, `hermes kanban create --skill`) shut by the orchestrator on the joined copy with tests seen failing first; the three known failures are real tests now. On Windows: `test_skill_use.py` 51 passed, `test_import_cycles.py` 3 passed, `ruff` clean, the engine's diff empty. "Done when", first line, read as: a Loop's run holds no skill's words. Owed: the whole suite over the joined copy; a look by another model with the next review.

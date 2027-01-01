@@ -68,4 +68,4 @@ The add-on, the engine's folders, existing tests' assertions, what the engine ke
 
 ## Verification
 
-(The orchestrator writes this.)
+1 January 2027. Diff read, its picture seen: the lines are gone, the rest of the answer stands, an answer of only such lines says one sentence. Joined. Owed: our screens' tests, types and lint on Windows; the real app with a live Agent. Voice reads the kept text aloud: known issues.
