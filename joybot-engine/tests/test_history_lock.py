@@ -7,6 +7,7 @@ real ones are never read or changed. The clock is handed in: a lock is made old 
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import subprocess
@@ -36,6 +37,7 @@ def own_git_settings(tmp_path, monkeypatch):
     settings.write_text("", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))  # the log line asks the store whose folder it is
 
 
 @pytest.fixture
@@ -135,6 +137,42 @@ def test_a_look_never_removes_it(kept, later):
     history.saves(str(kept))
     copies.copies(str(kept))
     assert place.exists()
+
+
+# ── once in a call, and a line in the log ─────────────────────────────────────
+
+
+def test_a_second_lock_met_in_the_same_call_is_told_and_stays_for_the_next(kept, later):
+    later(31)
+    with history.one_call():
+        left(kept)
+        history._run(str(kept), "add", "-A", "--", ".")  # private: the two steps of one call
+        place = left(kept)
+        with pytest.raises(ValueError) as refused:
+            history._run(str(kept), "add", "-A", "--", ".")
+        assert str(refused.value) == MOMENT and place.exists()
+    assert history.save(str(kept), "Dearer")["line"] == "Dearer" and beside(place) == []
+
+
+def test_the_log_says_in_which_workspace_and_how_old_and_no_path(kept, tmp_path, later, caplog):
+    store = part("store").BrainStore(tmp_path / "home" / part("attach").ADDON_NAME)
+    store.create_workspace("Elsewhere")
+    workspace = store.create_workspace("Cakes", folder=str(kept))
+    store.close()
+    caplog.set_level(logging.INFO)
+    left(kept)
+    later(100)
+    history.save(str(kept), "Dearer")
+    [line] = [one for one in caplog.records if one.name == "joyfillia.history_lock"]
+    assert line.getMessage() in {f"a lock nobody held was removed: Workspace {workspace.id}, {age} seconds old" for age in range(99, 110)}
+
+
+def test_a_folder_no_workspace_is_known_for_still_leaves_a_line_and_makes_no_store(kept, tmp_path, later, caplog):
+    left(kept)
+    later(100)
+    history.save(str(kept), "Dearer")
+    assert "a lock nobody held was removed: Workspace not known, " in caplog.text
+    assert not (tmp_path / "home").exists()
 
 
 # ── somebody holds it ─────────────────────────────────────────────────────────
@@ -266,6 +304,24 @@ def test_who_holds_it_is_told_from_the_programs_running(kept, old):
             Program(cwd=here, started=time.time() + 60), Program(words=("git", "-c", "a=b", "fsmonitor--daemon", "run"), cwd=here),
             Program(None, (), here)]
     assert decided(old, *free) == lock.FREED and beside(old) == []
+
+
+def test_only_three_settings_of_a_program_named_git_are_read_and_none_is_said(kept, old, caplog):
+    caplog.set_level(logging.DEBUG)
+    asked: list[str] = []
+
+    class Settings(dict):
+        def get(self, name, default=None):
+            asked.append(name)
+            return super().get(name, default)
+
+        __getitem__ = get
+
+    every = ("cmdline", "cwd", "create_time", "environ")
+    other = Program("code.exe", hidden=every)  # asking it anything would count as held
+    mine = Program(cwd=str(kept.parent / "Other"), settings=Settings(A_KEY="a-private-value", GIT_COMMON_DIR=str(kept / ".git")))
+    assert decided(old, other, mine) == lock.FREED
+    assert set(asked) == {"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"} and "a-private-value" not in caplog.text
 
 
 def test_a_lock_that_is_written_again_or_replaced_while_it_is_looked_at_stays(kept, old):

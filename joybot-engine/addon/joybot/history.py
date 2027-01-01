@@ -290,7 +290,7 @@ def _run(
     (`--pathspec-from-file=-`). `patterns`: the names given are Joyfillia's own patterns (`SECRETS`), never a
     file's name. `dated`: the time a commit is given (`@seconds +0000`). `reaching`: the call reaches the online
     copy, with this way of starting ssh (`history_online`): `_NO_WINDOW` is added, and it may take `_SLOW`
-    seconds. A lock in the way that nobody holds any more is removed, and the call made once again (`history_lock`).
+    seconds. A lock in the way that nobody holds any more is removed, once in a call, and the git made once again (`history_lock`).
     Every call has the settings of `_careful` and the options of `_OPTIONS`.
 
     A folder no check of this call judged (`one_call`) is judged first, by `UNSAFE_SETTINGS`, or by the hidden
@@ -323,7 +323,7 @@ def _run(
     try:
         done = _start_and_wait(command, environment, limit, **more)
         if done.returncode != 0 and b"index.lock" in done.stderr and index is None and timeout is None:
-            left = _lock.free(_index_lock(folder))  # git refused before it changed anything
+            left = _free_once(folder)  # git refused before it changed anything
             if left in (_lock.FREED, _lock.GONE):
                 done = _start_and_wait(command, environment, limit, **more)
     except FileNotFoundError:
@@ -337,6 +337,18 @@ def _run(
             raise ValueError(_LOCK_HELD if left == _lock.HELD else _LOCKED)
         raise ValueError(_TRY_AGAIN)
     return done
+
+
+def _free_once(folder: str) -> str | None:
+    """`history_lock.free` for the lock in this folder's way, unless this call removed one already: a second one means
+    that a program is at work, and the person is told (None)."""
+    unlocked = _UNLOCKED.get()
+    if unlocked:
+        return None
+    left = _lock.free(_index_lock(folder))
+    if left == _lock.FREED and unlocked is not None:
+        unlocked.append(folder)
+    return left
 
 
 def _index_lock(folder: str) -> Path:
@@ -465,6 +477,8 @@ def _refuse_unsafe_settings(folder: str, timeout: float | None = None, *, hidden
 
 _JUDGED: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("joyfillia_history_judged", default=None)
 """The folders whose settings a check of the call now running judged (`one_call`); None outside any call."""
+_UNLOCKED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("joyfillia_history_unlocked", default=None)
+"""The folder a lock nobody held was removed from in the call now running: once in a call, and no more (brief 384)."""
 
 
 @contextlib.contextmanager
@@ -476,11 +490,12 @@ def one_call() -> Iterator[None]:
     if _JUDGED.get() is not None:
         yield
         return
-    entered = _JUDGED.set(set())
+    entered, unlocked = _JUDGED.set(set()), _UNLOCKED.set([])
     try:
         yield
     finally:
         _JUDGED.reset(entered)
+        _UNLOCKED.reset(unlocked)
 
 
 def _judged_as(folder: str) -> str:
