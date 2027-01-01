@@ -229,6 +229,13 @@ def with_undo(world: World) -> None:
     world.kept = history.undo_all(str(world.w))["kept"]
 
 
+def with_older(world: World) -> None:
+    """The first save, to go back to; a file in it changed since, so one is written over and one taken away."""
+    world.kept = world.git("rev-parse", "HEAD~1").stdout.decode().strip()
+    change(world)
+    world.git("commit", "-q", "-a", "-m", "third")
+
+
 def with_unsaved(world: World) -> None:
     change(world)
     world.place = world.tmp / "place"
@@ -275,8 +282,14 @@ CALLS = [
     Call("changes", "history.py:440", lambda w: (base(w), change(w)), lambda w: history.changes(_w(w))),
     Call("save", "history.py:449", lambda w: (base(w), change(w)), lambda w: history.save(_w(w), "a line")),
     Call("undo_all", "history.py:465", lambda w: (base(w), change(w)), lambda w: history.undo_all(_w(w))),
-    Call("bring_back", "history.py:486", lambda w: (base(w), with_undo(w)),
+    Call("bring_back", "history.py:783", lambda w: (base(w), with_undo(w)),
          lambda w: history.bring_back(_w(w), w.kept)),
+    # Brief 385: an older save, and the list of what Undo all took away.
+    Call("undone", "history.py:805", lambda w: (base(w), with_undo(w)), lambda w: history.undone(_w(w))),
+    Call("let_go", "history.py:827", lambda w: (base(w), with_undo(w)), lambda w: history.let_go(_w(w), w.kept, True)),
+    Call("look_back", "history.py:854", lambda w: (base(w), with_older(w)), lambda w: history.look_back(_w(w), w.kept)),
+    Call("back_to", "history.py:868", lambda w: (base(w), with_older(w)),
+         lambda w: history.back_to(_w(w), w.kept, (w.w / ".git" / "refs" / "heads" / "main").read_text("utf-8").strip())),
     Call("saves", "history.py:523", base, lambda w: history.saves(_w(w))),
     Call("keep_unsaved", "history.py:765", lambda w: (base(w), change(w)),
          lambda w: history.keep_unsaved(_w(w), w.tmp / "place-now")),
@@ -752,7 +765,7 @@ _ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environ
                 "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
 _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
                 "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files", "changed_files",
-                "keep_folders_version", "bring_back_copy")
+                "keep_folders_version", "bring_back_copy", "let_go", "look_back", "back_to")
 
 RAN: dict[tuple[str, str], str] = {
     (plant, call): finding
@@ -1036,7 +1049,7 @@ def test_the_two_lists_agree():
 
 GIT_CALLS: dict[str, int] = {
     "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 1, "changes": 3, "save": 12, "undo_all": 14,
-    "bring_back": 15, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
+    "bring_back": 15, "undone": 6, "let_go": 4, "look_back": 11, "back_to": 17, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 17,
     "merge_copy": 39, "changed_files": 10, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12, "bring_back_copy": 33,
@@ -1236,7 +1249,8 @@ def test_every_public_call_of_the_history_enters_one_call():
     # 25 before brief 365, which adds six: `history_copies.bring_back_copy`, and of `copies_archive`: `listed` (the
     # archived copies with work), `find` (the one asked for), `check` (refused before a file is written), `unpack` (its
     # files) and `brought_back` (not offered again).
-    assert len(public) == 31, public
+    # Four more since brief 385: `look_back`, `back_to`, `undone` and `let_go`.
+    assert len(public) == 35, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 

@@ -816,11 +816,43 @@ def undo_all_in_a_folder(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/bring-back")
 def bring_back_what_was_undone(payload: dict = Body(...)) -> dict:
-    """Bring back what one Undo all took away."""
+    """Bring back the files one Undo all took away. `seen`: the last save when the person was asked."""
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         with _part("history_copies").one_at_a_time(folder):
-            return _part("history").bring_back(folder, payload.get("kept"))
+            return _part("history").bring_back(folder, payload.get("kept"), payload.get("seen"))
+
+
+@router.post("/folders/history/undone")
+def what_was_undone_in_a_folder(payload: dict = Body(...)) -> dict:
+    """What each Undo all took away in a Workspace's folder and nobody brought back or let go, newest first."""
+    with _store() as store, _refusals():
+        return _part("history").undone(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/let-go")
+def let_go_of_what_was_undone(payload: dict = Body(...)) -> dict:
+    """Stop keeping what one Undo all took away. Refused unless `yes` is true itself, the Owner's own answer."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").let_go(folder, payload.get("kept"), payload.get("yes"))
+
+
+@router.post("/folders/history/look-back")
+def what_an_older_save_would_change(payload: dict = Body(...)) -> dict:
+    """What bringing back an older save would do to a Workspace's folder, for the question. Nothing is changed."""
+    with _store() as store, _refusals():
+        return _part("history").look_back(_folder_of(store, payload.get("workspace_id")), payload.get("save"))
+
+
+@router.post("/folders/history/back-to")
+def bring_an_older_save_back(payload: dict = Body(...)) -> dict:
+    """Make a Workspace's folder as it was at an older save, as changes not saved yet. Every save stays."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").back_to(folder, payload.get("save"), payload.get("seen"))
 
 
 @router.post("/folders/history/saves")
