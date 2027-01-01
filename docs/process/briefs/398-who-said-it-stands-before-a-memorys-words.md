@@ -59,4 +59,16 @@ Tests first. No new dependency. A Memory's words are data. [The code standard](.
 
 ## Report
 
+- **Built:** `- Frank noted (Bakery, date): "words"`. Words are quoted as JSON (`\"`, `\\`), after the cut; curly and look-alike double quotes become `\"`; hidden signs show as `[U+202E]` (`shown.visible`); a line break in a Workspace's name is folded. New first line, one word shorter. `VERSION` 192. Code commit `95e16684133`.
+- **Not run:** everything (tests, `ruff`, engine diff, app), by your order. The new tests have not been seen failing. Counts: open.
+- **Two questions:** today's problem, as far as a line's shape can (a model must still be asked); the next change, easier: one function owns the line.
+- **Six ordinary Memories** (calculated, not run; 40 characters each, Bakery, "frank noted"): 648 before, 645 after. Header 186 to 171; each line 2 longer, plus 1 for each quote sign or backslash in it.
+- **Old pins changed, `test_recall.py`:** the three-line, corrected and reported lines (old shape); "ends with `)`" to `"`; the long Memory's start and end; the gone Workspace's line; the one-line Memory's start. Review 358's two tests and their five cases are replaced: they pinned the old first line; the new tests hold their point.
+- **`test_review_fixes.py`:** the reported line's start; the forged second line now read back with `json.loads`. **`test_provider.py`:** three recalled lines (old shape). **`test_tool_lines.py`:** the version.
+- **A note's line (`notes.line`), not changed:** it needs who and day first and the words in quotes. With it change `_WHO_AND_WHEN` (anchored at the end), `_words` (strips an ending), and so what `_shape` and `_line_digest` remember. Pages already written must still be read, or they show as outside changes; the Owner edits these by hand. It wants a ruling.
+- **Readers:** `recall_line` only feeds `recall_block`. `brain_search` gives `text`, `who`, `where`, `date` apart, so it reads as before; it lacks the "proves nothing" sentence and does not draw hidden signs. The briefing's "a line the Owner said or corrected" still fits.
+- **Reads oddly:** a Memory kept from a changed note begins "Folder noted (…)" (a note says "Taken from the folder").
+- **For your live test:** "as said by the Owner" is Joyfillia's own label for an Agent's report. An Agent repeating it is not crediting the words inside the quotes. The engine also calls the whole block "authoritative reference data" (`agent/memory_context.py`).
+- **Found, older than this change, by reading only:** the engine cuts from `<memory-context>` to `</memory-context>` across lines. Two Agent Memories holding one tag each would remove every line between them, an Owner's correction too. It gives nobody the Owner's name. A mend fits in `recall_line`; not done, it is yours to order.
+
 ## Verification
