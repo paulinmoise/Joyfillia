@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from . import history_holds as _held
+from . import history_lock as _lock
 from .folder import is_junction  # the same answer on every Python the project allows (brief 173)
 
 FIRST_LINE = "Joyfillia started keeping this folder's history"
@@ -113,6 +114,10 @@ _LEADS_ELSEWHERE = ("This folder's `.git` leads to a history kept in another fol
 `history_copies._admin`, and is the one kind let through."""
 
 _TRY_AGAIN = "The folder's history could not be read or changed. Try again in a moment."
+_LOCKED = "Something else is changing this folder's history right now. Try again in a moment."
+_LOCK_HELD = ("Another program has not finished changing this folder's history. Close it, or restart this computer, then "
+              "try again.")
+"""For a lock somebody holds, or that may be held (`history_lock`): "in a moment" would not be true of it."""
 _TOO_SLOW = "The folder's history took too long to answer. Nothing more was done; try again."
 _TOO_SLOW_ONLINE = "The online copy took too long to answer. Nothing more was done; try again."
 _no_hooks: str | None = None
@@ -284,7 +289,8 @@ def _run(
     (`--pathspec-from-file=-`). `patterns`: the names given are Joyfillia's own patterns (`SECRETS`), never a
     file's name. `dated`: the time a commit is given (`@seconds +0000`). `reaching`: the call reaches the online
     copy, with this way of starting ssh (`history_online`): `_NO_WINDOW` is added, and it may take `_SLOW`
-    seconds. Every call has the settings of `_careful` and the options of `_OPTIONS`.
+    seconds. A lock in the way that nobody holds any more is removed, and the call made once again (`history_lock`).
+    Every call has the settings of `_careful` and the options of `_OPTIONS`.
 
     A folder no check of this call judged (`one_call`) is judged first, by `UNSAFE_SETTINGS`, or by the hidden
     save's rule when the caller says so (`hidden`): a caller that forgets fails closed. `checking`: not judged first,
@@ -309,13 +315,16 @@ def _run(
         environment["GIT_INDEX_FILE"] = index
     if dated is not None:
         environment["GIT_AUTHOR_DATE"] = environment["GIT_COMMITTER_DATE"] = dated
+    command = [_PROGRAM, *([] if patterns else ["--literal-pathspecs"]), "-C", folder, *_careful(), *_with_options(args)]
+    limit = timeout or (_SLOW if slow or reaching is not None else _QUICK)
+    more = {**({} if ending is None else {"ending": ending}), **({} if feed is None else {"feed": feed})}
+    left = None
     try:
-        done = _start_and_wait(
-            [_PROGRAM, *([] if patterns else ["--literal-pathspecs"]), "-C", folder, *_careful(),
-             *_with_options(args)], environment,
-            timeout or (_SLOW if slow or reaching is not None else _QUICK), **({} if ending is None else {"ending": ending}),
-            **({} if feed is None else {"feed": feed}),
-        )
+        done = _start_and_wait(command, environment, limit, **more)
+        if done.returncode != 0 and b"index.lock" in done.stderr and index is None and timeout is None:
+            left = _lock.free(_index_lock(folder))  # git refused before it changed anything
+            if left in (_lock.FREED, _lock.GONE):
+                done = _start_and_wait(command, environment, limit, **more)
     except FileNotFoundError:
         raise ValueError(
             "The program that keeps a folder's history (git) is not on this computer. Install it, then try again."
@@ -324,9 +333,14 @@ def _run(
         raise ValueError(_TOO_SLOW_ONLINE if reaching is not None else _TOO_SLOW) from None
     if check and done.returncode != 0:
         if b"index.lock" in done.stderr:
-            raise ValueError("Something else is changing this folder's history right now. Try again in a moment.")
+            raise ValueError(_LOCK_HELD if left == _lock.HELD else _LOCKED)
         raise ValueError(_TRY_AGAIN)
     return done
+
+
+def _index_lock(folder: str) -> Path:
+    """Where git keeps the lock a change of this folder takes: a copy has one of its own."""
+    return Path(_text(_run(folder, "rev-parse", "--path-format=absolute", "--git-path", "index.lock", checking=True)).strip())
 
 
 def _text(done) -> str:

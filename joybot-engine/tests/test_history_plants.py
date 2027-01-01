@@ -875,7 +875,8 @@ def test_control(world: World, plant_name: str) -> None:
 # ── one door ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 _ONE_DOOR = {"history.py": {"_run", "_end_all"}, "history_online.py": {"_owners_setting"}, "history_copies.py": set(),
-             "merge_writes.py": set(), "history_holds.py": set(), "copies_found.py": set()}
+             "merge_writes.py": set(), "history_holds.py": set(), "copies_found.py": set(),
+             "history_lock.py": set()}
 """Where each history module may start a program itself. `history._run` is the door every git on a folder passes
 (brief 279). `history._end_all` starts Windows' `taskkill` to end a call that took too long, never git.
 `history_online._owners_setting` reads only the Owner's own settings for the whole computer (`--global`,
