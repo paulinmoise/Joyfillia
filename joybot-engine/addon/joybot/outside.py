@@ -139,6 +139,11 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
             if value is None:
                 index += 1
                 value = words[index] if index < len(words) else ""
+            if name in row.settings:
+                request.sent.append(value)  # as written too, whatever it sets
+                name, value = program_words.setting(value, taking)
+                if name in row.method and value.upper() not in roads.SENDING:
+                    name = ""  # it takes no send back that a switch beside it makes
             if name in row.method:
                 request.method = value
             elif name in row.data:
@@ -185,13 +190,16 @@ def _powershell_request(words: list[str]) -> _Request:
 def _httpie(words: list[str]) -> _Request:
     """httpie and xh: the method, the address, then items, each sent (`Header:v`, `a=b`, `a==b`, `f@file`)."""
     request = _switched(words, roads.HTTPIE)
-    loose, request.loose = request.loose, []
+    loose, request.loose, raw = request.loose, [], _option(words, "--raw")
     if loose and loose[0].upper() in roads.METHODS:
         request.method, loose = loose[0], loose[1:]
     if loose:
-        request.urls.append(loose[0])
         request.data.extend(item for item in loose[1:] if "=" in item or "@" in item)
         request.sent += loose[1:]
+        request.urls.append(next((word for word in loose if word != raw), loose[0]))
+        # The first word was the address until brief 357; it still counts as one where it made the line ask.
+        (request.urls if request.data or request.method.upper() in roads.SENDING else request.loose).append(loose[0])
+    request.data += [raw] if raw else []  # the body, as written
     return request
 
 

@@ -1,7 +1,7 @@
 """What a program's own words make it run (brief 343, review 342 point 4): sqlite3 given SQL (`sqlite_runs`), the
 recipes make reads (`makefiles`), and the command `git difftool` and `mergetool` run for each file (`git_tool_lines`).
 
-`option`, `plain`, `stuck` and `has_switch` read any command's words, for `outside`.
+`option`, `plain`, `stuck`, `has_switch` and `setting` read any command's words, for `outside`.
 
 Words only, after the shell's quotes are taken off: the command reader (`handed`) asks these where it meets the
 program, so this module imports none of the add-on's.
@@ -52,6 +52,14 @@ def has_switch(words: list[str], names: Collection[str], takes: Collection[str])
     """Whether one of `names` (small letters) stands among the words, in any case, alone or with its value stuck to
     it. `takes`: the program's other switches with a value, which may hold any letter (`-oindex.iso` is no `-i`)."""
     return any(stuck(word, {*names, *takes})[0].lower() in names for word in words)
+
+
+def setting(given: str, taking: Collection[str]) -> tuple[str, str]:
+    """`name=value` handed to a switch of settings, as the switch of `taking` of that name and its value: wget takes
+    `http_proxy`, `HTTP-Proxy` and `httpproxy` for one."""
+    name, _, value = given.partition("=")
+    bare = re.sub(r"[-_\s]", "", name).lower()
+    return next((one for one in taking if one.replace("-", "") == bare), f"--{bare}"), value.strip()
 
 
 def sqlite_runs(given: list[str]) -> bool:

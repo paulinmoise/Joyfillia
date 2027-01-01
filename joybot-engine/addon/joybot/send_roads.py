@@ -81,6 +81,7 @@ class Switches(NamedTuple):
     through: tuple[str, ...] = ()    # a proxy, or another address than the URL names: a local address is no proof
     unread: tuple[str, ...] = ()     # a file holding what is sent or asked for
     unread_at: tuple[str, ...] = ()  # the same when its value starts with `@` (`-H @file`)
+    settings: tuple[str, ...] = ()   # its value `name=value` is read as the switch `--name=value` (brief 357)
 
 
 CURL = Switches(
@@ -94,7 +95,7 @@ CURL = Switches(
     saved=("-o", "--output", "-D", "--dump-header", "-c", "--cookie-jar", "--output-dir", "--trace", "--trace-ascii",
            "--stderr", "--etag-save", "--libcurl", "-w", "--write-out"),
     through=("-x", "--proxy", "--resolve", "--connect-to", "--preproxy", "--socks4", "--socks4a", "--socks5",
-             "--socks5-hostname"),
+             "--socks5-hostname", "--config", "-K"),  # a file may name any address, also beside a local one
     unread=("--config", "-K"), unread_at=("--header", "-H"),
 )
 WGET = Switches(
@@ -106,7 +107,9 @@ WGET = Switches(
     method=("--method",), data=("--post-data", "--post-file", "--body-data", "--body-file"),
     saved=("-O", "--output-document", "-o", "--output-file", "-a", "--append-output", "-P", "--directory-prefix",
            "--save-cookies", "--warc-file", "--rejected-log"),
-    unread=("-i", "--input-file"),
+    through=("--http-proxy", "--https-proxy", "--ftp-proxy", "-i", "--input-file", "--input"),
+    unread=("-i", "--input-file", "--input"),
+    settings=("-e", "--execute"),  # the proxies and `--input` are names of settings (`-e http_proxy=…`, `-e input=…`)
 )
 HTTPIE = Switches(  # also xh, which reads the same
     values=("--auth", "-a", "--auth-type", "-A", "--session", "--session-read-only", "--cert", "--cert-key",
