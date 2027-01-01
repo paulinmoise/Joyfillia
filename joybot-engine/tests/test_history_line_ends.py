@@ -161,6 +161,54 @@ def test_nothing_is_brought_back_while_the_historys_own_rules_would_change_its_b
     assert everything(folder) == before
 
 
+def test_rules_far_down_a_long_file_are_rules_too(tmp_path, settings):
+    folder = begun(tmp_path, settings)
+    write(folder, WORK)
+    kept = history.undo_all(str(folder))["kept"]
+    rules = folder / ".git" / "info" / "attributes"
+    rules.parent.mkdir(exist_ok=True)
+    rules.write_bytes(b"# nothing to see\n" * 70_000 + b"* text eol=crlf\n")
+
+    with pytest.raises(ValueError, match="brings nothing back until they are removed"):
+        history.bring_back(str(folder), kept)
+
+
+def test_what_was_kept_stays_kept_when_rules_came_while_it_was_written(tmp_path, settings, monkeypatch):
+    folder = begun(tmp_path, settings)
+    write(folder, WORK)
+    kept = history.undo_all(str(folder))["kept"]
+    rules, last_look = folder / ".git" / "info" / "attributes", history._back.refuse_in_the_way
+    rules.parent.mkdir(exist_ok=True)
+
+    looks = []
+
+    def and_then_rules(*args):
+        last_look(*args)
+        looks.append(args)
+        if len(looks) == 2:  # the last thing before the first byte
+            rules.write_bytes(b"* text eol=crlf\n")
+
+    monkeypatch.setattr(history._back, "refuse_in_the_way", and_then_rules)
+    history.bring_back(str(folder), kept)
+
+    assert len(looks) == 2
+    assert [one["kept"] for one in history.undone(str(folder))["undone"]] == [kept]
+
+
+def test_what_an_older_joyfillia_kept_comes_back_by_the_folders_settings_with_rules_or_without(tmp_path, settings, monkeypatch):
+    folder = begun(tmp_path, settings)
+    write(folder, {"new plain.md": b"n\nm\n"})
+    monkeypatch.setattr(history, "_UNDONE_LINE", "Kept by Joyfillia before Undo all")
+    kept = history.undo_all(str(folder))["kept"]
+    rules = folder / ".git" / "info" / "attributes"
+    rules.parent.mkdir(exist_ok=True)
+    rules.write_bytes(b"*.png binary\n")
+
+    history.bring_back(str(folder), kept)
+
+    assert as_saved((folder / "new plain.md").read_bytes()) == b"n\nm\n"
+
+
 def test_only_line_ends_changed_is_no_work_and_ends_clean(tmp_path, settings):
     folder = begun(tmp_path, settings)
     write(folder, {"ends only.md": WORK["ends only.md"]})

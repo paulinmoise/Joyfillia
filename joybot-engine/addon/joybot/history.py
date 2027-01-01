@@ -442,18 +442,21 @@ def _kept_in(git_dir: str, place: str | Path, *, real: bool) -> bool:
         return False
 
 
+_RULES_MOST = 1 << 20
+
+
 def _sets_attributes(path: str) -> bool:
     """Whether the file of attributes git reads from a history's own folder (`info/attributes`) sets any. It outranks
     every other source and no setting turns it off, so it could change the bytes a hidden save holds or name a filter
-    of the computer's settings (review 144). True when it cannot be read: it may still be read by git."""
+    of the computer's settings (review 144). True when it cannot be read, or is too long to read whole: git still reads it."""
     try:
         with open(path, "rb") as opened:
-            text = opened.read(1 << 20)
+            text = opened.read(_RULES_MOST + 1)
     except FileNotFoundError:
         return False
     except OSError:
         return True
-    return any(line.strip() and not line.strip().startswith(b"#") for line in text.splitlines())
+    return len(text) > _RULES_MOST or any(line.strip() and not line.strip().startswith(b"#") for line in text.splitlines())
 
 
 _SCOPES = ("system", "global", "local", "worktree", "command")
@@ -1231,7 +1234,8 @@ def bring_back(folder: object, kept: object, seen: object = None) -> dict:
     one = _one_undone(whole, kept)
     # git reads this file whatever `_EXACT` says, and the bytes would not be the ones kept. Asked first: by its rules the
     # folder may look changed too, and to save or undo that would not help.
-    if one.exact and _sets_attributes(os.path.join(whole, ".git", "info", "attributes")):
+    rules = os.path.join(whole, ".git", "info", "attributes")
+    if one.exact and _sets_attributes(rules):
         raise ValueError(_back.OWN_RULES)
     last = _last_save(whole)
     if seen is not None:
@@ -1245,6 +1249,8 @@ def bring_back(folder: object, kept: object, seen: object = None) -> dict:
     for name in _back.without_own(changing, standing)[1]:  # left out, it would be let go below and never come back
         raise ValueError(_back.IN_THE_WAY.format(_back.named(name)))
     _go_to(whole, last, changing, exact=one.exact)
+    if one.exact and _sets_attributes(rules):  # they came meanwhile: what was written may not be what was kept
+        return {"brought_back": one.kept}
     for ref in one.refs:  # last, when every file is in the folder; one that cannot go now stays listed, and nothing is lost
         with contextlib.suppress(ValueError):
             _run(whole, "update-ref", "-d", ref, one.kept, check=False)
