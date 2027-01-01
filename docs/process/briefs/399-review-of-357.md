@@ -100,4 +100,10 @@ Mend: **7 and the `.git` write of 8 are closed.** Small, left: a stop between th
 14. **Rules that see only one of the two** (as on `main`): what follows a `cd` is judged from the old folder, as the freed `cd` is a line of its own (`cd<n ../.. && rm -rf x`); `bash_reaches.py:213` reads words only; at depth 3 the freed line is not reached, and the guard then says too deep (asks).
 9 to 12: closed (9: a comment handed on still counts its words; 12: but for the case the brief names). Newly asking in everyday use: only through 13 that I found.
 
+**Part 1d, reading only:** `0d1a00e9674..5debea6ed18`. **13 is closed. So far: 357 merge, once `VERSION` is raised** (still 191; `handed.py` is 21 lines longer than at the merge base, rule 4).
+`rewritten`: no word found that comes back as another. One mark does: a sign right after a backtick comes back sure, which only the added line sees. Quoted `*`, `{print}`, `~` come back bare; a reader of bash's grammar may take them as pattern or home (to try).
+`TEXT`: nothing is judged less than on `main`; it only takes away what this branch adds. `bash<<EOF` still asks, from its first line. Against `0d1a`, only a contrived `let x=1<<n` with a later line `n`.
+15. Small: `cat<< EOF`, `cat<<\EOF`, or any `((` in the whole command leaves the text unmarked, so `<p>We move /a /b</p>` newly asks.
+16. Small: who misses `>o rm f`: `folder._read_commands` (the hold on a folder, git's included) and `actions._commands_of` and `_read_line` (kinds, `hides_changes`, deletes). They read as on `main`: a delete or an install still asks as a program not known; `>o cp a ../x` and `>o git update-index --assume-unchanged f` are to try. For known issues.
+
 ## Verification
