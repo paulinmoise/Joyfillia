@@ -8,7 +8,6 @@ import { useDraftSession } from '../draft'
 import { AgentFace } from '../face'
 import {
   closedConversations,
-  closeSession,
   openSession,
   renameSessionTo,
   reopenSession,
@@ -17,6 +16,7 @@ import {
   useLiveStatuses
 } from '../hermes'
 import { t } from '../i18n'
+import { closeFromList } from '../landing'
 import { openGetPro } from '../licence/proDialog'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { type Team, workerState } from '../team/api'
@@ -64,6 +64,7 @@ export function Sessions({
   const [renaming, setRenaming] = useState<null | { id: string; name: string }>(null)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [actionFailed, setActionFailed] = useState<null | string>(null)
+  const [notClosed, setNotClosed] = useState<null | string>(null)
   // Free's sentence when the Owner pressed "+" and this Workspace has all the open Sessions Free allows.
   const [full, setFull] = useState<null | string>(null)
 
@@ -228,15 +229,21 @@ export function Sessions({
     })
   }
 
-  const close = (session: Session) => {
+  const close = async (session: Session) => {
+    const onScreen = openId === session.id && !starting
+
     setMenuFor(null)
     setActionFailed(null)
+    setNotClosed(null)
     setClosed(now => new Set(now).add(session.id))
-    closeSession(session.id).catch(() => {
-      // It did not close: it comes back, and says so.
+
+    const done = await closeFromList({ conversationId: session.id, agentId: session.agentId, folder: workspace.folder ?? '', onScreen })
+
+    // It did not close: it comes back, and says so.
+    if (!done) {
       setClosed(now => new Set([...now].filter(id => id !== session.id)))
-      setActionFailed(session.id)
-    })
+      setNotClosed(session.id)
+    }
   }
 
   return (
@@ -434,14 +441,14 @@ export function Sessions({
                     >
                       {text.down}
                     </button>
-                    <button className="h-8 flex-1 rounded-row text-small font-bold hover:bg-ink/6" onClick={() => close(session)} role="menuitem" type="button">
+                    <button className="h-8 flex-1 rounded-row text-small font-bold hover:bg-ink/6" onClick={() => void close(session)} role="menuitem" type="button">
                       {text.close}
                     </button>
                   </div>
                 )}
-                {actionFailed === session.id && (
+                {(actionFailed === session.id || notClosed === session.id) && (
                   <p className="px-2 pb-1 text-small font-semibold text-stop-ink" role="alert">
-                    {text.failed}
+                    {notClosed === session.id ? text.notClosed : text.failed}
                   </p>
                 )}
               </li>

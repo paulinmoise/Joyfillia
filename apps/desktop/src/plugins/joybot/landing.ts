@@ -1,6 +1,7 @@
 // Where a person lands when Joyfillia closes the Session they are in: a new Session with the same Agent in the
 // same folder, with one line that says what happened. Home when a new Session may not start. Nothing new when
-// the close failed. Called by the strip of a Session on a copy (chat/OnACopy.tsx).
+// the close failed. Closing a Session that is not on screen moves nobody. Called by the strip of a Session on
+// a copy (chat/OnACopy.tsx), a finished team (team/CloseAllKeeper.tsx) and the list of Sessions (shell/Sessions.tsx).
 
 import { host } from '@hermes/plugin-sdk'
 
@@ -25,6 +26,28 @@ export async function closeAndLand({ conversationId, agentId, folder, line }: La
     return
   }
 
+  await land(agentId, folder, line)
+}
+
+/**
+ * The Owner's "Close" in the list of Sessions: the open one lands as above, another moves nobody, and each says
+ * "Closed". False when it did not close: nothing is said here, the row says it.
+ */
+export async function closeFromList({ onScreen, ...session }: Omit<Landing, 'line'> & { onScreen: boolean }): Promise<boolean> {
+  if (!(await closed(session.conversationId))) {
+    return false
+  }
+
+  if (onScreen) {
+    await land(session.agentId, session.folder, t.shell.landing.closed)
+  } else {
+    host.notify({ kind: 'success', message: t.shell.landing.closed })
+  }
+
+  return true
+}
+
+async function land(agentId: string, folder: string, line: string): Promise<void> {
   // It gives back a sentence, which it has told the person itself, when Free has no room.
   if (await startSession(agentId, folder)) {
     goHome()

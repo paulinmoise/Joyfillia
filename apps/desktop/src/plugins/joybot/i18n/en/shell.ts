@@ -309,6 +309,7 @@ export const shell = {
     newName: 'Name of the Session',
     saveName: 'Save the name',
     failed: "That didn't work. Try again.",
+    notClosed: 'This Session could not be closed. Try again.',
     /** The new Session's page, before its first message. */
     question: 'What should we make?',
     lead: (agent: string) => `Say it in your own words. ${agent} works inside this Workspace’s folder and shows you every step.`,
@@ -418,7 +419,8 @@ export const shell = {
   },
   /** A Session that Joyfillia closes for the person (landing.ts). `line` says what had just happened. */
   landing: {
-    notClosed: (line: string) => `${line} This Session could not be closed. Close it from the list.`
+    notClosed: (line: string) => `${line} This Session could not be closed. Close it from the list.`,
+    closed: 'Closed. You find it under Closed in the list.'
   },
   /** What the empty message box says. */
   box: {
