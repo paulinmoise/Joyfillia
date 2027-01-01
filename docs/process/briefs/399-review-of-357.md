@@ -3,7 +3,7 @@
 You are a worker. Your rules are `.claude/agents/reviewer.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
 
 - **Tier:** 3, read only
-- **Way of working:** turn-based, one turn
+- **Way of working:** turn-based, two parts: reading first; the run and the probes when the orchestrator says the computer is free
 - **Runs on:** Sonnet 5.6 (`claude-sonnet-5-6`), high effort, local, own worktree (the guard reads Windows paths and Git's bash; no cloud credits). It wrote none of this: Opus 5.6 did, the builder of 357 and the orchestrator
 - **Base:** the branch and commit named in the orchestrator's message at the end
 - **Approach first:** no

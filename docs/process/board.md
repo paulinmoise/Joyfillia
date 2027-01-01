@@ -412,8 +412,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 396 | [Review of the mends after 395](briefs/396-review-of-the-mends-of-395.md) | Sonnet 5.6, high | cloud (why: it only reads; the computer is held by the walk of 190 and then the whole suite) | thr_y7636uwexk | reported 1 January: **merge**, five notes; two mended by the orchestrator, the rest to known issues; thread archived |
 | 397 | [The preview stays white, its buttons run off the edge, a second report raises a false error](briefs/397-the-preview-and-a-second-report.md) | Opus 5.6, medium | local, own worktree (the real app) | thr_gtp9mni6tm | approach approved 2 January (two causes found, the white page is looked at on the real app first); the first two are written and read, not run |
 | 398 | [Who said it stands before a Memory's words](briefs/398-who-said-it-stands-before-a-memorys-words.md) | Sonnet 5.6, high | local, own worktree | thr_epfq7dig5y | written and read 2 January; its tests wait for the computer |
-| 399 | [Review of 357 and of the small mends after 396](briefs/399-review-of-357.md) | Sonnet 5.6, high | local, own worktree (Windows paths, Git's bash) | | briefed 2 January; starts when 357 has run its tests |
-| 400 | [A Library skill works where it is added](briefs/400-a-librarys-skill-works-where-it-is-added.md) | Opus 5.6, high | local, own worktree (the real app, Windows paths) | thr_senrnnfh8t | approach approved 2 January with four conditions; writes its code, runs nothing yet |
+| 399 | [Review of 357 and of the small mends after 396](briefs/399-review-of-357.md) | Sonnet 5.6, high | local, own worktree (Windows paths, Git's bash) | (spawned 2 January) | its reading part runs now, on 357 at `c7f18dc4a99`; probes when the computer is free and 357 has run its tests |
+| 400 | [A Library skill works where it is added](briefs/400-a-librarys-skill-works-where-it-is-added.md) | Opus 5.6, high | local, own worktree (the real app, Windows paths) | thr_senrnnfh8t | its six slices are written and read 2 January (`a7198cc5175`), not run; its tests wait for the whole suite |
+| 401 | [Review of 400](briefs/401-review-of-400.md) | Sonnet 5.6, high | local, own worktree (Windows paths, real copies) | (spawned 2 January) | its reading part runs now; probes when 400 has run its tests |
 
 ## Scheduled jobs
 
