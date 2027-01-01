@@ -421,16 +421,20 @@ def _leads(where: str) -> bytes | None:
     return None
 
 
-def _stand_again(folder: str, one: dict, leads: bytes | None, *, files: bool) -> None:
-    """A copy whose removal stopped half-way, moved back to its place, is a copy again. `leads`: what its `.git` file said
-    (`_leads`), written back first when it is gone: without it git, started there, finds the Workspace's own history and
-    would write over the Workspace's files. `files`: what was deleted comes back too, as its last save has it."""
+def _stand_again(folder: str, one: dict, aside: str, leads: bytes | None, *, with_its_work: bool) -> None:
+    """A copy whose removal stopped half-way is moved back from `aside` and is a copy again. `leads`: what its `.git` file
+    said (`_leads`), written back first when it is gone: without it git, started there, finds the Workspace's own history
+    and would write over the Workspace's files. What was deleted comes back as its last save has it: a file left missing
+    would be a deletion, which a later merge takes into the Workspace. `with_its_work`: what still stands stays as it is."""
     if leads is not None:
-        with suppress(OSError), open(Path(one["path"], ".git"), "xb") as opened:
+        with suppress(OSError), open(Path(aside, ".git"), "xb") as opened:
             opened.write(leads)
+    if not _writes._move(aside, one["path"]):
+        return
     admin = _admin(folder, one["path"])
-    if files and admin is not None and _same(admin, one["admin"]):
-        _run(one["path"], "read-tree", "--reset", "-u", "HEAD", slow=True, check=False)
+    if admin is not None and _same(admin, one["admin"]):
+        back = ("checkout-index", "--all", "--quiet") if with_its_work else ("read-tree", "--reset", "-u", "HEAD")
+        _run(one["path"], *back, slow=True, check=False)
 
 
 def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> Held | None:
@@ -449,8 +453,7 @@ def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> Held | No
     try:
         system.remove_tree(aside)  # git keeps its saves read-only, which Windows deletes only when told to
     except OSError:
-        if _writes._move(aside, where):
-            _stand_again(folder, one, leads, files=not with_its_work)
+        _stand_again(folder, one, aside, leads, with_its_work=with_its_work)
         return Held(in_use=True)
     admin = Path(one["admin"])
     if _same(admin.parent, Path(folder) / ".git" / "worktrees"):

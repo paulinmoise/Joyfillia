@@ -620,12 +620,16 @@ def test_a_merged_copy_whose_removal_stops_half_way_is_whole_and_the_folder_keep
     assert copies.merge_copy(str(kept), "pricing")["removed"] and not made.exists()
 
 
-def test_a_copy_half_thrown_away_can_be_thrown_away_again(kept, half_removed):
+def test_a_copy_half_thrown_away_misses_no_file_and_can_be_thrown_away_again(kept, half_removed):
+    """A file left missing would be a deletion, which a merge of the copy takes into the Workspace (review 399)."""
     made = Path(copies.make_copy(str(kept), "pricing")["path"])
+    (made / "site" / "index.html").write_text("<h1>Not saved</h1>\n", encoding="utf-8")
     (kept / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
     with pytest.raises(ValueError, match="using its files"):
         copies.throw_away(str(kept), "pricing", True)
-    assert made.is_dir() and (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+    assert (made / "prices.md").read_text(encoding="utf-8") == "Sponge 10\nCarrot 12\nLemon 14\n"
+    assert (made / "site" / "index.html").read_text(encoding="utf-8") == "<h1>Not saved</h1>\n"
+    assert (kept / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
     copies.throw_away(str(kept), "pricing", True)
     assert not made.exists() and names(kept) == []
 
