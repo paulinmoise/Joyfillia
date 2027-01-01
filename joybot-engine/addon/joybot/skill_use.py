@@ -71,7 +71,13 @@ COULD_NOT_CHECK = (
     "JoyBot: Joyfillia could not check this skill just now, so it is not used. Try once more; if it happens again, go on "
     "without it and tell the Owner."
 )
-"""What the Agent alone is told when the engine cannot say which file it would read, or is not to be asked."""
+"""What the Agent alone is told when the engine cannot say which file it would read."""
+
+NOT_BY_THIS_NAME = (
+    "JoyBot: a skill is not read by this name. Ask for it by its plain name, and for a file of it by the file's own path "
+    "in the skill."
+)
+"""What the Agent alone is told when the engine is not to be asked (`_not_to_be_asked`): trying again never helps."""
 
 _MOST_NAME = 60
 """The most letters of a skill's name that are shown: what nobody recorded may be called anything."""
@@ -98,7 +104,7 @@ def check(call: Call) -> Refuse | None:
     if call.tool != "skill_view":
         return None
     if _not_to_be_asked(call.args.get("name"), call.args.get("file_path")):
-        return Refuse(COULD_NOT_CHECK)
+        return Refuse(NOT_BY_THIS_NAME)
     if call.books is None or _held(call) is None:
         return None
     time.sleep(_REPLACED_WAIT_S)
@@ -184,8 +190,9 @@ def _asked_for(name: Any) -> tuple[list[str], list[str]]:
 
 def _in_the_plugins(name: str) -> tuple[list[str] | None, str | None]:
     """What the engine's list of the plugins' skills says of a name with a colon: the file, as spelled and where it
-    really is, for a plugin may stand in a Workspace's folder; an empty list when it answers that there is none to use.
-    Or None, and the second name it goes on to look for in the folders."""
+    really is, for a plugin may stand in a Workspace's folder. Also when the engine answers that it cannot be used, while
+    the list holds it: what cannot be read now may be read a moment later (review 401, F8). An empty list when the list
+    holds none. Or None, and the second name the engine goes on to look for in the folders."""
     from hermes_cli.plugins import get_plugin_manager
     from tools import skills_tool
 
@@ -194,10 +201,24 @@ def _in_the_plugins(name: str) -> tuple[list[str] | None, str | None]:
         if served is None:
             return None, second
         answer = json.loads(served)
-        if answer.get("success"):
-            found = get_plugin_manager().find_plugin_skill(answer["name"])
+        used = answer.get("success")
+        found = get_plugin_manager().find_plugin_skill(answer["name"] if used else _listed_as(name))
+        if used or found is not None:
             return [os.path.abspath(found), os.path.realpath(found)], None
     return [], None
+
+
+def _listed_as(name: str) -> str:
+    """The name the engine looks for in the plugins' list: an answer that fails does not say it. The engine's own steps
+    (`skills_tool._resolve_plugin_skill`): the heading "plugin" is dropped, a name from before is the plugin's of now."""
+    from agent.skill_utils import parse_qualified_name
+    from hermes_cli.plugins import get_plugin_manager
+    from tools import skills_tool
+
+    heading, rest = parse_qualified_name(name)
+    if heading == "plugin" and ":" in rest:
+        name = rest
+    return skills_tool._legacy_portable_skill_name(get_plugin_manager(), *parse_qualified_name(name)) or name
 
 
 def _same_place(one: str, other: str) -> bool:

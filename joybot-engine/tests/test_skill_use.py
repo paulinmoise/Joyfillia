@@ -491,6 +491,8 @@ def test_400_a_skill_gone_by_the_second_look_is_not_spoken_of(world, engine, she
 
 COULD_NOT_CHECK = ("JoyBot: Joyfillia could not check this skill just now, so it is not used. Try once more; if it happens "
                    "again, go on without it and tell the Owner.")
+NOT_BY_THIS_NAME = ("JoyBot: a skill is not read by this name. Ask for it by its plain name, and for a file of it by the "
+                    "file's own path in the skill.")
 
 
 @pytest.mark.parametrize("asked", ["plugin:plain-words:.", "plain-words:."])
@@ -579,13 +581,17 @@ def test_400_whatever_the_engine_serves_from_a_workspaces_folder_is_what_was_jud
     assert len(served) >= 20, sorted(served)
 
 
-def _a_plugins_skill(skill: Path) -> None:
+NAME_FROM_BEFORE = "agent-plugin-kitchen-12345678"
+
+
+def _a_plugins_skill(skill: Path, **about) -> None:
     """A plugin of the Owner's that gives the engine this skill, as `kitchen:bake`."""
     from hermes_cli import plugins
 
     plugins.discover_plugins()
-    manager = plugins.get_plugin_manager()
-    plugins.PluginContext(plugins.PluginManifest(name="kitchen", source="user"), manager).register_skill("bake", skill / "SKILL.md")
+    manager, manifest = plugins.get_plugin_manager(), plugins.PluginManifest(name="kitchen", source="user", **about)
+    manager._plugins["kitchen"] = plugins.LoadedPlugin(manifest=manifest, enabled=True)
+    plugins.PluginContext(manifest, manager).register_skill("bake", skill / "SKILL.md")
 
 
 @pytest.mark.parametrize("asked", ["kitchen:bake", "plugin:kitchen:bake"])
@@ -596,6 +602,33 @@ def test_400_a_plugins_skill_is_judged_by_where_its_file_is(world, engine, shelv
     verdict = _use(engine, asked)
     assert verdict.kind == kind
     assert kind == "go" or verdict.message == _not_added("bake", "the folder")
+
+
+@pytest.mark.parametrize("asked", ["kitchen:bake", "plugin:kitchen:bake", f"{NAME_FROM_BEFORE}:bake",
+                                   f"plugin:{NAME_FROM_BEFORE}:bake"])
+@pytest.mark.parametrize("where, kind", [("in the Workspace's folder", "refuse"), ("outside", "go")])
+def test_400_a_plugins_skill_that_cannot_be_read_at_the_question_is_judged_all_the_same(
+        world, engine, shelved, where, kind, asked):
+    """Review 401, F8: the engine answers "no" now, and reads it a moment later."""
+    skill = _put((world.bakery if kind == "refuse" else world.out) / "kitchen", "bake")
+    _a_plugins_skill(skill, portable=True, data_namespace=NAME_FROM_BEFORE)
+    file = skill / "SKILL.md"
+    words = file.read_text(encoding="utf-8")
+    file.unlink()
+    file.mkdir()  # it is there, and cannot be read
+    assert _served(asked)["success"] is False
+    verdict = _use(engine, asked)
+    file.rmdir()
+    file.write_text(words, encoding="utf-8")
+    assert "By hand." in _served(asked)["content"]  # what the Agent would have read
+    assert verdict.kind == kind
+    assert kind == "go" or verdict.message == _not_added("bake", "the folder")
+
+
+def test_400_a_name_the_plugins_list_does_not_hold_is_none(world, engine, shelved):
+    _a_plugins_skill(_put(world.bakery / "kitchen", "bake"))
+    assert _served("kitchen:cook")["success"] is False
+    assert _use(engine, "kitchen:cook").kind == "go" and shelved.told() == []
 
 
 def test_400_a_plugins_skill_whose_file_is_gone_hides_no_other_of_that_name(world, engine, shelved):
@@ -630,7 +663,7 @@ def test_400_a_name_that_leads_to_our_own_add_on_is_refused_before_the_engine_is
     before = list(hooks)
 
     verdict = _use(engine, asked)
-    assert (verdict.kind, verdict.message) == ("refuse", COULD_NOT_CHECK) and shelved.told() == []
+    assert (verdict.kind, verdict.message) == ("refuse", NOT_BY_THIS_NAME) and shelved.told() == []
     assert manager._hooks["pre_tool_call"] is hooks and hooks == before
 
     _served("joybot:x")
@@ -653,7 +686,7 @@ def _served_file(name: str, file_path: str) -> dict:
 def test_400_a_file_of_a_skill_asked_for_with_a_colon_is_refused_for_every_skill(world, engine, shelved, name, asked):
     _put(_franks(world))
     verdict = _use(engine, name, file_path=asked)
-    assert (verdict.kind, verdict.message) == ("refuse", COULD_NOT_CHECK) and shelved.told() == []
+    assert (verdict.kind, verdict.message) == ("refuse", NOT_BY_THIS_NAME) and shelved.told() == []
 
 
 @pytest.mark.parametrize("asked", [None, "", "SKILL.md", 7])
@@ -672,7 +705,7 @@ def test_400_a_second_stream_of_a_skills_file_is_never_read(world, engine, shelv
         stream.write(ORDER)
     assert _use(engine, name).kind == "go"  # the skill is as it was: the hash does not see the stream
     assert _served_file(name, asked)["content"] == ORDER  # what the Agent would have read
-    assert _use(engine, name, file_path=asked).message == COULD_NOT_CHECK
+    assert _use(engine, name, file_path=asked).message == NOT_BY_THIS_NAME
 
 
 @windows
