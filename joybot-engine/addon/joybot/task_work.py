@@ -22,6 +22,7 @@ that cannot be read, the answer is None, and the screen says so. Nothing here ra
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -63,7 +64,7 @@ def calls(tries: Sequence[Conversation], *, home: Path, place: str) -> list[dict
         db = _reader(before)(db_path=store, read_only=True)
         try:
             for one in reversed(tries[-MOST_TRIES:]):
-                if len(found) < MOST_CALLS and paths.where(one.store, str(store)).allows():
+                if len(found) < MOST_CALLS and _is_store(one.store, store):
                     found = _calls_of(db, one, place) + found
         finally:
             db.close()
@@ -72,6 +73,13 @@ def calls(tries: Sequence[Conversation], *, home: Path, place: str) -> list[dict
         return _told(found[-MOST_CALLS:])
     except Exception:
         return None
+
+
+def _is_store(named: str, store: Path) -> bool:
+    """Whether the board names this store. The same words are the same store, before `paths` is asked: it answers for
+    no path with a device's name in it, and an Agent may be called Con."""
+    same = os.path.normcase(os.path.normpath(named)) == os.path.normcase(os.path.normpath(store))
+    return same or paths.where(named, str(store)).allows()
 
 
 # ── reading the engine's store ───────────────────────────────────────────────
