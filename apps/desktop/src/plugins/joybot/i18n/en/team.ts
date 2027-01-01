@@ -23,7 +23,8 @@ export const team = {
     unsaved: 'Your folder has changes that are not saved. Starting saves them first, so every worker starts from them.',
     unsavedLine: 'Saved before the workers started',
     noHistory: 'This folder has no history yet.',
-    noHistoryNote: 'Start keeping its history in Save and share, in the Files tool. Then the workers can start.',
+    noHistoryNote:
+      'Starting the workers keeps one from now on, and first saves everything in it, files with keys or passwords too. The history stays on this computer unless you share it.',
     noWorkers: 'Add a worker to start.',
     budget: 'Budget for this Mission',
     reportsTo: (boss: string) => `Each one reports to ${boss} when it is done`,
@@ -33,7 +34,8 @@ export const team = {
     cancel: 'Cancel',
     start: (count: number) => (count === 1 ? 'Start 1 worker' : `Start ${count} workers`),
     starting: 'Starting…',
-    failed: 'The workers did not start. Try again.'
+    failed: 'The workers did not start. Try again.',
+    noAnswer: 'No answer came. The workers may still be starting: look at Missions before you press again.'
   },
   reports: {
     boss: 'Boss',

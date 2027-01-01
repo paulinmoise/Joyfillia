@@ -2,7 +2,7 @@
 // what changed since the last save, save, undo all and bring it back, the list of saves.
 // A door that refuses throws, with the add-on's own words as the Error's message. Any other failure
 // (the bridge gave up, the engine is not there) throws NoAnswer, which carries no raw text to show.
-import { call, refusal } from './brain/api'
+import { call, LONG_WAIT_MS, refusal } from './brain/api'
 
 /** The most saves the add-on lists at once. A list this long may have been cut. */
 export const MOST_SAVES = 200
@@ -48,14 +48,26 @@ export interface FolderSave {
   shared: boolean
 }
 
-/**
- * The time a door that may take long is given: one that reaches the online copy, and Undo all, which keeps what it
- * takes away first. The add-on gives git 120 s, then up to 10 s to end it and 10 s more to wait for it
- * (`history._SLOW`, `history_online._ENDING`). The bridge's own 30 s would give up first and leave the Owner not
- * knowing whether his saves went, or his files; this outlasts the add-on, so its own "took too long" sentence is what
- * he sees.
- */
-const LONG_WAIT_MS = 180_000
+/** What one Undo all took away, and nobody brought back or let go yet. `again`: how many of its files were saved again since. */
+export interface UndoneFiles {
+  kept: string
+  at: string
+  files: number
+  again: number
+}
+
+/** `seen` is the last save this was true for: a yes is given with it, and refused when a newer save was made since. */
+export interface UndoneList {
+  undone: UndoneFiles[]
+  seen: string
+}
+
+/** What bringing back an older save would do. `own`: folders with a history of their own, which stay as they are. */
+export interface LookBack {
+  files: number
+  own: string[]
+  seen: string
+}
 
 /** No answer came from a door: the bridge gave up or broke. Its message is never shown; the screen says it in its own words. */
 export class NoAnswer extends Error {
@@ -89,6 +101,14 @@ function wordsOf<K extends string>(value: unknown, key: K): null | (Record<K, st
     : null
 }
 
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
+
+function undoneOf(value: unknown): null | UndoneFiles {
+  const { again, at, files, kept } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+
+  return typeof kept === 'string' && kept && typeof at === 'string' && isCount(files) && isCount(again) ? { kept, at, files, again } : null
+}
+
 export const historyApi = {
   /** What changed since the last save. `history` is false when the folder has none yet; none is started. */
   async changes(workspaceId: number): Promise<FolderChanges> {
@@ -113,8 +133,8 @@ export const historyApi = {
     }
   },
 
-  /** The saves, newest first. */
-  saves(workspaceId: number): Promise<{ history: boolean; online: boolean; saves: FolderSave[] }> {
+  /** The saves, newest first. `older`: there are more, which are kept and not listed. */
+  saves(workspaceId: number): Promise<{ history: boolean; older?: boolean; online: boolean; saves: FolderSave[] }> {
     return post('saves', { workspace_id: workspaceId, most: MOST_SAVES })
   },
 
@@ -128,9 +148,38 @@ export const historyApi = {
     return (await post<{ kept: null | string }>('undo-all', { workspace_id: workspaceId }, LONG_WAIT_MS)).kept
   },
 
-  /** Bring back what one Undo all took away. */
-  async bringBack(workspaceId: number, kept: string): Promise<void> {
-    await post('bring-back', { workspace_id: workspaceId, kept })
+  /** What each Undo all took away, newest first. What is not of the shape known is left out. */
+  async undone(workspaceId: number): Promise<UndoneList> {
+    const answer = await post<Partial<Record<keyof UndoneList, unknown>>>('undone', { workspace_id: workspaceId })
+    const rows = Array.isArray(answer.undone) ? answer.undone : []
+
+    return { seen: typeof answer.seen === 'string' ? answer.seen : '', undone: rows.map(undoneOf).filter(one => one !== null) }
+  },
+
+  /** Bring back the files one Undo all took away. `seen`: of the list the person's yes was given to. */
+  async bringBack(workspaceId: number, kept: string, seen?: string): Promise<void> {
+    await post('bring-back', { workspace_id: workspaceId, kept, seen }, seen === undefined ? undefined : LONG_WAIT_MS)
+  },
+
+  /** Stop keeping what one Undo all took away, on the person's own yes. It cannot be brought back after this. */
+  async letGo(workspaceId: number, kept: string): Promise<void> {
+    await post('let-go', { workspace_id: workspaceId, kept, yes: true })
+  },
+
+  /** What bringing back an older save would do, for the question. Nothing is changed. */
+  async lookBack(workspaceId: number, save: string): Promise<LookBack> {
+    const { files, own, seen } = await post<Partial<Record<keyof LookBack, unknown>>>('look-back', { workspace_id: workspaceId, save }, LONG_WAIT_MS)
+
+    if (!isCount(files) || typeof seen !== 'string' || !seen) {
+      throw new NoAnswer('The answer was not of the shape known.')
+    }
+
+    return { files, own: Array.isArray(own) ? own.filter(name => typeof name === 'string') : [], seen }
+  },
+
+  /** Make the folder as it was at an older save, as changes not saved yet. `seen`: of the look the yes was given to. */
+  async backTo(workspaceId: number, save: string, seen: string): Promise<void> {
+    await post('back-to', { workspace_id: workspaceId, save, seen }, LONG_WAIT_MS)
   },
 
   /** Start keeping the folder's history, with a first save of what is there. */

@@ -1,6 +1,6 @@
 // Calls to a team in JoyBot's web API (the `/teams` doors in joybot-engine/addon/joybot/dashboard/plugin_api.py),
 // and the one place their snake_case shapes become the shapes the screens use (brief 016).
-import { call } from '../brain/api'
+import { call, LONG_WAIT_MS } from '../brain/api'
 import type { Failure, TaskStatus } from '../missions/api'
 import { type AgentCommand, agentCommands } from '../work'
 
@@ -298,7 +298,7 @@ async function started(path: string, body?: Record<string, unknown>): Promise<st
 
 export const teamApi = {
   /** Starts the team the Owner pressed "Start N workers" for. With `line`, the folder's unsaved
-   *  changes are saved first. A team the engine refuses rejects with its own sentence (`saidWhy`). */
+   *  changes are saved first; with `firstSave`, a folder with no history is given one, with a first save. A team the engine refuses rejects with its own sentence (`saidWhy`). */
   async start(asked: {
     workspaceId: number
     sessionId: string
@@ -306,6 +306,8 @@ export const teamApi = {
     sentence: string
     workers: StartWorker[]
     line?: string
+    /** Only when the dialog said so before the press (brief 386). */
+    firstSave?: boolean
     /** The team's own Budget, in dollars. Left out when it is the engine's own $2.00. */
     budget?: number
     /** "<Boss> acts on reports by itself" (brief 039). Left out when it is the dialog's own default, on. */
@@ -320,9 +322,11 @@ export const teamApi = {
         sentence: asked.sentence,
         workers: asked.workers,
         ...(asked.line ? { line: asked.line } : {}),
+        ...(asked.firstSave ? { first_save: true } : {}),
         ...(asked.budget !== undefined && asked.budget !== DEFAULT_MISSION_BUDGET ? { budget: asked.budget } : {}),
         ...(asked.actsByItself !== undefined ? { acts_by_itself: asked.actsByItself } : {})
-      }
+      },
+      timeoutMs: LONG_WAIT_MS
     })
 
     return { missionId: wire.mission.id, team: toTeam(wire.team) }

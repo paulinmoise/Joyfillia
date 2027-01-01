@@ -128,6 +128,8 @@ Every way past that `docs/process/known-issues.md` lists, one line each, with th
 
 ### The guard outside a Workspace: what step 2 closes (review 202)
 
+**Since `VERSION` 190 (1 January 2027, brief 367):** rows 34 to 38 and 40 are held, as far as known issues' "what is still open" says; 39 and 42 stay a net by nature; 43 and 44 stay by the Owner's list of ordinary work.
+
 Each is road 1 (and road 11 for a home written `~name`), a net, owner the orchestrator ("step 2", the one reader). Low: no for each: what they reach is a Workspace's note, and every Workspace carries the Low label.
 
 34. A wrapper's own folder option (eight wrappers, named in known issues), and a file search that runs a command on what it finds.

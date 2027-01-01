@@ -29,14 +29,17 @@ EFFORTS = {"quickly": "low", "through": "medium", "hard": "high"}
 hard"), and as the engine's board takes it for one Task."""
 
 NO_HISTORY = (
-    "This folder has no history yet. Start keeping its history in Save and share, in the Files tool, "
-    "then start the workers."
+    "This folder has no history yet. Start the workers from the dialog, which says first that Joyfillia starts "
+    "one and saves what is in the folder."
 )
+HISTORY_STAYS = "The folder's history was started, with a first save, and stays."
+"""Said with a refusal that came after the first save: that save is whole, and a save is never thrown away."""
 UNSAVED = (
     "This folder has unsaved changes. Start the workers from the dialog, which saves them first, so every "
     "worker starts from them."
 )
-NO_BOARD = "The task board cannot be reached, so no worker was started. Nothing was left behind."
+NO_TASKS = "The task board cannot be reached, so no worker was started."
+NO_BOARD = f"{NO_TASKS} Nothing was left behind."
 NO_BUDGET = "A Mission's Budget is an amount in dollars from $0.01 to $10,000."
 
 
@@ -125,7 +128,10 @@ def whose(store: Any, workspace_id: int, names: Collection[str]) -> dict[str, di
 
 
 class NoBoard(Exception):
-    """The board made no Tasks for the team. Everything made for it was taken back."""
+    """The board made no Tasks for the team. Everything made for it was taken back. Its words are for the person."""
+
+    def __init__(self, words: str = NO_BOARD) -> None:
+        super().__init__(words)
 
 
 @dataclass(frozen=True)
@@ -204,7 +210,9 @@ def start(
 ) -> tuple[Any, list[Any]]:
     """Start the team the Owner pressed "Start N workers" for. Returns the Mission and its workers.
 
-    Everything is checked before anything is made. Then the history check looks once, so whatever
+    Everything is checked before anything is made. A folder with no history is then given one, with a first save
+    of what is there (`history.ensure_history`), only when `first_save` says that the dialog told the person so
+    before the press (ledger, 1 January 2027). Then the history check looks once, so whatever
     appeared in the folder's history before the start is held; the Mission is opened, one copy is made
     per worker (the folder's unsaved changes saved first, with the Owner's `line`), the history check
     takes in only what those copies made, and one Task per worker is put on the board, each in its copy.
@@ -229,10 +237,16 @@ def start(
     if budget is None:
         raise ValueError(NO_BUDGET)
     now = history.changes(folder)
-    if not now["history"]:
+    first = not now["history"]
+    if first and asked.get("first_save") is not True:
         raise ValueError(NO_HISTORY)
     if now["changes"] and not line:
         raise ValueError(UNSAVED)
+    if first:
+        if board is None:
+            raise NoBoard
+        with copies.one_at_a_time(folder):
+            history.ensure_history(folder)
 
     look()
     mission = books.open_team(sentence, workspace.id, lead, session, budget=budget)
@@ -267,6 +281,10 @@ def start(
                 f"The workers did not start. {', '.join(kept)} already held work, so Joyfillia kept it: "
                 "it is in Save and share, under Copies, where you can throw it away."
             ) from failed
+        if first and isinstance(failed, (NoBoard, ValueError)):
+            if isinstance(failed, NoBoard):
+                raise NoBoard(f"{NO_TASKS} {HISTORY_STAYS}") from failed
+            raise ValueError(f"{failed} {HISTORY_STAYS}") from failed
         raise
     return books.get(mission.id), books.tasks(mission.id)
 

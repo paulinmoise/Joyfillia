@@ -34,22 +34,25 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from . import history_back as _back
 from . import history_holds as _held
 from . import history_lock as _lock
 from . import system
-from .folder import is_junction  # the same answer on every Python the project allows (brief 173)
+from .folder import is_junction, kept_out_of_history  # `is_junction`: the same on every Python (brief 173)
 
 FIRST_LINE = "Joyfillia started keeping this folder's history"
 """The line of the first save, made when Joyfillia gives a folder its history."""
@@ -762,11 +765,53 @@ def _holds_a_history(entry: str) -> bool:
         return False
 
 
+_TOO_LARGE = "This folder is too large for Joyfillia to keep its history: the first save took too long, so none was started."
+_NOT_SAVED = ("Something in this folder could not be saved, so no history was started. A folder inside it may hold the start "
+              "of a history of its own, or a file may be in use.")
+_LEFT = ("The start of a history that Joyfillia made in this folder could not be removed. Close what is using the folder, "
+         "then try again.")
+_UNFINISHED = "joyfillia-unfinished-history-"
+"""How the name begins that a half-made history is given before it is removed, with the mark of the call that made it."""
+
+
+def _take_back(whole: str, mark: str) -> str:
+    """Remove the history this very call started in `whole`, and say what is left of it ('' when nothing). It is this
+    call's while it holds the call's own `mark`, and it is only removed while its own files say that it surely has no
+    save. It is moved aside first: a move that fails removes nothing."""
+    made, aside = os.path.join(whole, ".git"), os.path.join(whole, f"{_UNFINISHED}{mark}")
+    if system.is_link(made) or not os.path.isfile(os.path.join(made, mark)) or not _without_a_save(whole):
+        return _LEFT
+    try:
+        os.rename(made, aside)
+    except OSError:
+        return _LEFT
+    try:
+        system.remove_tree(aside)
+    except OSError:
+        with contextlib.suppress(OSError):  # should it stay, no later save takes it in
+            Path(aside, ".gitignore").write_text("*\n", encoding="utf-8")
+        return f"What is left of it is in {os.path.basename(aside)}, in this folder. You can delete it."
+    return ""
+
+
+def _first_save(whole: str) -> bool:
+    """The first save of a folder whose history has none, its notes left out: for every caller, decided here. False
+    when it has a save already: nothing is done."""
+    if _has_a_save(whole):
+        return False
+    for name in kept_out_of_history(whole):
+        keep_out(whole, name)
+    _refuse_links_outside(whole)
+    _run(whole, "add", "-A", "--", ".", slow=True)
+    _run(whole, *_identity(whole), "commit", "-q", "--no-verify", "--allow-empty", "-m", FIRST_LINE, slow=True)
+    return True
+
+
 @one_call()
-def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -> bool:
+def ensure_history(folder: object) -> bool:
     """Give the folder a history if it has none: start one, then a first save of what is there.
-    Returns whether the first save was made now. A folder whose history is already kept is left alone.
-    The folders named in `kept_out` are kept out of the history before anything is saved."""
+    Returns whether the first save was made now. A folder whose history is already kept is left alone. When the
+    first save fails, a history started here is taken back (`_take_back`), and the refusal says why."""
     whole = _folder(folder)
     if not _kept(whole):
         entry = _git_entry(whole)
@@ -774,14 +819,21 @@ def ensure_history(folder: object, kept_out: tuple[str, ...] | list[str] = ()) -
             raise ValueError(_UNREADABLE if _holds_a_history(entry) else _NOT_OURS)
         # Unchecked, and judged by the next git: a history `init` made in a folder with no `.git` holds only git's own.
         _run(whole, "init", "-q", checking=True)
-    for name in kept_out:
-        keep_out(whole, name)
-    if _has_a_save(whole):
-        return False
-    _refuse_links_outside(whole)
-    _run(whole, "add", "-A", "--", ".", slow=True)
-    _run(whole, *_identity(whole), "commit", "-q", "--no-verify", "--allow-empty", "-m", FIRST_LINE, slow=True)
-    return True
+        mark = uuid.uuid4().hex
+        try:
+            Path(whole, ".git", mark).touch(exist_ok=False)
+            made = _first_save(whole)
+        except BaseException as failed:
+            left = _take_back(whole, mark)
+            if not isinstance(failed, (ValueError, OSError)):
+                raise
+            said = str(failed) if isinstance(failed, ValueError) else _TRY_AGAIN
+            why = {_TOO_SLOW: _TOO_LARGE, _TRY_AGAIN: _NOT_SAVED}.get(said, said)
+            raise ValueError(f"{why} {left}".strip()) from None
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(whole, ".git", mark))
+        return made
+    return _first_save(whole)
 
 
 @one_call()
@@ -934,53 +986,231 @@ def _size_of(path: str) -> int:
         return 4096
 
 
+# ── going back: to an older save, or to what one Undo all took away (brief 385) ──
+
+_MOST_COUNTED = 5000
+_counted: dict[tuple[str, str], tuple[int, int]] = {}
+"""How many files one Undo all took away, and how many were saved again since, by its hidden save and the last save:
+neither ever changes, so each is counted once (200 rows of 10 000 files take 3 seconds). Emptied at `_MOST_COUNTED`."""
+_WHOLE_FOLDER = ("-c", "core.sparseCheckout=false", "-c", "core.safecrlf=false")
+"""For the private lists of files `_go_to` makes: every file counts, whatever the folder's settings leave out of sight,
+and line ends that would not come back the same stop nothing (the bytes are compared, not written)."""
+
+
+def _all_undone(whole: str) -> dict[str, _back.Undone]:
+    """What each Undo all took away and nobody brought back or let go yet, newest first, by the id of its hidden save."""
+    return _back.all_undone(_text(_run(whole, "for-each-ref", "--sort=-refname", f"--format={_back.UNDONE_FIELDS}", _UNDONE)))
+
+
+def _one_undone(whole: str, kept: object) -> _back.Undone:
+    one = _all_undone(whole).get(kept) if isinstance(kept, str) and _AN_ID.fullmatch(kept) else None
+    if one is None:
+        raise LookupError("That is not something Undo all kept.")
+    return one
+
+
+def _last_save(whole: str) -> str:
+    return _text(_run(whole, "rev-parse", "--verify", "-q", "HEAD^{commit}")).strip()
+
+
+def _differences(whole: str, pairs: Iterable[tuple[str, str]]) -> dict[str, list[_back.Change]]:
+    """The changes from one save to another, for each pair (to, from), by the id of the save they lead to."""
+    feed = "".join(f"{to} {start}\n" for to, start in dict.fromkeys(pairs) if to != start).encode()
+    return _back.differences(_run(whole, "diff-tree", "--stdin", "-r", "-z", "--no-renames", "--raw", feed=feed,
+                                  slow=True).stdout) if feed else {}
+
+
+def _as_asked(last: str, seen: object) -> None:
+    """Refused when the last save is not the one the person's question was drawn from (`seen`)."""
+    if seen != last:
+        raise ValueError(_back.NEWER_SAVE)
+
+
 @one_call()
-def bring_back(folder: object, kept: object) -> dict:
-    """Bring back what one Undo all took away. Refused while the folder has changes, so nothing is mixed."""
+def bring_back(folder: object, kept: object, seen: object = None) -> dict:
+    """Bring back the files one Undo all took away, each as it was then, as changes not saved yet; every other file
+    stays as a newer save has it. Refused while the folder has changes, so nothing is mixed. `seen`: the last save
+    when the person was asked. Without it, refused when one of the files was saved again since: nobody was told."""
     whole = _with_history(folder)
-    if not isinstance(kept, str) or not _AN_ID.fullmatch(kept):
-        raise LookupError("That is not something Undo all kept.")
-    listed = _text(_run(whole, "for-each-ref", "--format=%(objectname) %(refname)", _UNDONE))
-    named = [line.split(" ", 1)[1] for line in listed.splitlines() if line.split(" ", 1)[0] == kept]
-    if not named:
-        raise LookupError("That is not something Undo all kept.")
+    one = _one_undone(whole, kept)
+    last = _last_save(whole)
+    if seen is not None:
+        _as_asked(last, seen)
+    found = _differences(whole, [(one.kept, one.base), (one.base, last)])
+    changing, again = _back.on_top(found.get(one.kept, []), found.get(one.base, []))
+    if again and seen is None:
+        raise ValueError(_back.SAVED_AGAIN.format(again, "was" if again == 1 else "were"))
     if _changes(whole):
-        raise ValueError("Save or undo what changed first, then bring this back.")
-    _run(whole, "restore", f"--source={kept}", "--worktree", "--", ".", slow=True)
-    for ref in named:
-        _run(whole, "update-ref", "-d", ref)
-    return {"brought_back": kept}
+        raise ValueError(_back.SAVE_FIRST)
+    _go_to(whole, last, _back.without_own(changing)[0])
+    for ref in one.refs:  # last, when every file is in the folder
+        _run(whole, "update-ref", "-d", ref, one.kept)
+    return {"brought_back": one.kept}
+
+
+@one_call()
+def undone(folder: object) -> dict:
+    """What each Undo all took away and nobody brought back or let go, the newest `MOST_SAVES`, newest first: when, how
+    many files, and how many of them were saved again since (`again`). None goes by time. `seen`, the last save this is
+    true for, is given back to `bring_back`."""
+    whole = _folder(folder)
+    if not _kept(whole) or not _has_a_save(whole):
+        return {"seen": None, "undone": []}
+    last, found = _last_save(whole), list(_all_undone(whole).values())[:MOST_SAVES]
+    new = [one for one in found if (one.kept, last) not in _counted]
+    if len(_counted) + len(new) > _MOST_COUNTED:
+        _counted.clear()
+        new = found
+    differ = _differences(whole, [*((one.kept, one.base) for one in new), *((one.base, last) for one in new)])
+    for one in new:
+        took = _back.without_own(differ.get(one.kept, []))[0]
+        _counted[one.kept, last] = len(took), _back.on_top(took, differ.get(one.base, []))[1]
+    return {"seen": last, "undone": [
+        {"kept": one.kept, "at": one.at, "files": _counted[one.kept, last][0], "again": _counted[one.kept, last][1]}
+        for one in found]}
+
+
+@one_call()
+def let_go(folder: object, kept: object, yes: object) -> dict:
+    """Stop keeping what one Undo all took away: it cannot be brought back after this. Only on the person's own yes
+    (`yes` is true itself), and only this one."""
+    whole = _with_history(folder)
+    one = _one_undone(whole, kept)
+    if yes is not True:
+        raise ValueError("Nothing was let go: that needs your own yes.")
+    for ref in one.refs:
+        _run(whole, "update-ref", "-d", ref, one.kept)
+    return {"let_go": one.kept}
+
+
+def _to_a_save(whole: str, save: object) -> tuple[str, list[_back.Change], list[str]]:
+    """The last save, what going back to `save` changes in the folder, and the folders with a history of their own it
+    leaves as they are. `save` must be the whole id of a save in this folder's own past: not a hidden save's, nor one
+    of the online copy that was never brought in. Refused while the folder has changes."""
+    asked = save if isinstance(save, str) and _AN_ID.fullmatch(save) else None
+    if (asked is None or _text(_run(whole, "cat-file", "-t", asked, check=False)).strip() != "commit"
+            or _run(whole, "merge-base", "--is-ancestor", asked, "HEAD", check=False).returncode != 0):
+        raise LookupError("That is not a save of this folder.")
+    if _changes(whole):
+        raise ValueError(_back.SAVE_FIRST)
+    last = _last_save(whole)
+    return last, *_back.without_own(_differences(whole, [(asked, last)]).get(asked, []))
+
+
+@one_call()
+def look_back(folder: object, save: object) -> dict:
+    """What bringing back an older save would do, for the question asked first: how many files change, and by name the
+    folders with a history of their own, which stay as they are. Refused for every reason `back_to` would be. Nothing
+    is changed. `seen`, the last save this is true for, is given back to `back_to`."""
+    whole = _with_history(folder)
+    last, changing, own = _to_a_save(whole, save)
+    if not changing:
+        raise ValueError("The folder is already as it was at this save.")
+    with tempfile.TemporaryDirectory(prefix="joyfillia-look-") as scratch:
+        _may_go_to(whole, last, changing, os.path.join(scratch, "index"))
+    return {"files": len(changing), "own": own, "seen": last}
+
+
+@one_call()
+def back_to(folder: object, save: object, seen: object) -> dict:
+    """Make the folder's files as they were at an older save, as changes not saved yet, on top of every save: none is
+    removed or rewritten, and the next Save keeps what came back. Files the history leaves out are not touched. `seen`:
+    the last save when the person was asked (`look_back`)."""
+    whole = _with_history(folder)
+    last, changing, _ = _to_a_save(whole, save)
+    _as_asked(last, seen)
+    _go_to(whole, last, changing, staged=True)
+    return {"back_to": save}
+
+
+def _go_to(whole: str, last: str, changing: list[_back.Change], *, staged: bool = False) -> None:
+    """Write these changes to what the last save `last` holds into the folder, as changes not saved yet.
+
+    Only after `_may_go_to`: every file written over or taken away is then in the last save, so a stop half-way loses
+    nothing. git's two-save write does it, with a private list of files: each file whose time changed since it was
+    compared stops it before the first byte, none is written through a link, and the folder's own list is not locked
+    meanwhile, so a git that is ended leaves nothing behind.
+
+    `staged`: the folder's own list then says so too, so the next Save keeps even a file that is left out by now. Not
+    for what Undo all took away: a file left out by now stays out of the next Save."""
+    if not changing:
+        return
+    with tempfile.TemporaryDirectory(prefix="joyfillia-back-") as scratch:
+        index, wanted = os.path.join(scratch, "index"), os.path.join(scratch, "wanted")
+        _may_go_to(whole, last, changing, index)
+        _run(whole, *_WHOLE_FOLDER, "read-tree", last, index=wanted)
+        orders = [f"{one.to_mode if one.stays else '0'} {one.to}\t{one.path}" for one in
+                  sorted(changing, key=lambda one: one.stays)]  # taken away first: a file may become a folder
+        _run(whole, *_WHOLE_FOLDER, "update-index", "--add", "-z", "--index-info", index=wanted, feed=_nul(orders))
+        target = _text(_run(whole, "write-tree", index=wanted)).strip()
+        try:
+            done = _run(whole, *_WHOLE_FOLDER, "read-tree", "-m", "-u", last, target, index=index, slow=True,
+                        check=False).returncode == 0
+        except ValueError:  # it took too long and was ended: said below, by what is in the folder
+            done = False
+        if done and staged:  # each file's time in the folder's own list stays, so no unchanged file is read again
+            done = _run(whole, "read-tree", "-i", "-m", last, target, check=False).returncode == 0
+            _run(whole, "update-index", "-q", "--refresh", check=False, slow=True)
+    if not done or _back.left_behind(whole, changing):
+        raise ValueError(_back.PART_WAY if _back.any_came_back(whole, changing, same_as_saved) else _back.NOT_NOW)
+
+
+def _may_go_to(whole: str, last: str, changing: list[_back.Change], index: str) -> None:
+    """Every reason to refuse, before a byte is written, each naming the file. `index` is made here: a private list of
+    the last save's files, in which each file that will be written over or taken away was compared by its bytes, so a
+    change git was told not to look at is found."""
+    _back.refuse_names(changing, windows=os.name == "nt")
+    going = {one.path for one in changing if one.is_there}
+    for above in dict.fromkeys(one.path.rpartition("/")[0] for one in changing):
+        out = leads_outside(whole, above) if above else None
+        if out and out not in going:  # a link that is itself taken away is gone before anything is written
+            raise ValueError(_back.LINK_OUT.format(_back.named(out)))
+    _back.refuse_in_the_way(whole, changing)
+    asked = b"".join(f"{one.to}\n".encode() for one in changing if one.stays)
+    answers = _text(_run(whole, "cat-file", "--batch-check", feed=asked, slow=True)).splitlines() if asked else []
+    sizes = {said[0]: int(said[2]) for said in map(str.split, answers) if len(said) == 3 and said[1] == "blob"}
+    _back.refuse_contents(changing, sizes, free=shutil.disk_usage(whole).free)
+    _back.refuse_links(changing, {held: _run(whole, "cat-file", "blob", held).stdout for held in _back.links(changing)})
+    opened = _back.held_open(whole, changing)
+    if opened:
+        raise ValueError(_back.OPEN.format(_back.named(opened)))
+    _run(whole, *_WHOLE_FOLDER, "read-tree", last, index=index)
+    there = [one.path for one in changing if one.is_there]
+    _run(whole, *_WHOLE_FOLDER, "update-index", "--remove", "-z", "--stdin", index=index, feed=_nul(there), slow=True)
+    unsaved = _names(_run(whole, "diff-index", "--cached", "--name-only", "-z", last, index=index))
+    if unsaved:
+        raise ValueError(_back.NOT_SAVED.format(_back.named(unsaved[0])))
 
 
 def _saves(folder: str, most: int) -> dict:
     online = bool(_text(_run(folder, "remote")).strip())
     if not _has_a_save(folder):
-        return {"history": True, "online": online, "saves": []}
-    listed = _text(_run(folder, "log", f"--max-count={most}", "-z", f"--format=%H{_FIELD}%an{_FIELD}%cI{_FIELD}%s", "HEAD"))
+        return {"history": True, "online": online, "saves": [], "older": False}
+    listed = _text(_run(folder, "log", f"--max-count={most + 1}", "-z", f"--format=%H{_FIELD}%an{_FIELD}%cI{_FIELD}%s", "HEAD"))
     only_here: set[str] | None = None
     if online:
         only_here = set(_text(_run(folder, "rev-list", f"--max-count={most}", "HEAD", "--not", "--remotes")).split())
     found = []
-    for record in listed.split("\0"):
-        if not record.strip():
-            continue
+    records = [record for record in listed.split("\0") if record.strip()]
+    for record in records[:most]:
         identity, by, at, line = record.split(_FIELD, 3)
         found.append({
             "id": identity, "line": line, "by": by, "at": at,
             "shared": only_here is not None and identity not in only_here,
         })
-    return {"history": True, "online": online, "saves": found}
+    return {"history": True, "online": online, "saves": found, "older": len(records) > most}
 
 
 @one_call()
 def saves(folder: object, most: object = 50) -> dict:
     """The saves, newest first: each with its line, who made it, when, and whether it is only on this
-    computer or also on the folder's online copy. `online` says whether there is an online copy."""
+    computer or also on the folder's online copy. `online` says whether there is an online copy, `older` whether there
+    are saves older than the `most` asked for."""
     if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= MOST_SAVES:
         raise ValueError(f"Ask for between 1 and {MOST_SAVES} saves.")
     whole = _folder(folder)
     if not _kept(whole):
-        return {"history": False, "online": False, "saves": []}
+        return {"history": False, "online": False, "saves": [], "older": False}
     return _saves(whole, most)
 
 

@@ -1,21 +1,25 @@
 import { useQuery } from '@hermes/plugin-sdk'
-import { createContext, type FormEvent, useContext, useEffect, useState } from 'react'
+import { createContext, type FormEvent, useContext, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { Workspace } from '../brain/api'
-import { historyApi, NoAnswer, onlyHere, whenLabel } from '../history'
+import { historyApi, NoAnswer, onlyHere } from '../history'
 import { t } from '../i18n'
-import { cn } from '../ui/cn'
-import { SectionLabel, Tag } from '../ui/components/Badge'
+import { SectionLabel } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
 
 import { ChangeRow } from './ChangeRow'
 import { Copies } from './Copies'
+import { type Press, TextButton } from './press'
+import { Saved } from './Saved'
 import { useSaveLine } from './saveLine'
+import { Undone } from './Undone'
 
 const text = t.shell.panel.files.saves
 const REFRESH_MS = 4_000
+/** Slower: what Undo all took away changes only by a press, which reads it again. */
+const UNDONE_REFRESH_MS = 30_000
 
 /**
  * Places the tool panel gives this view outside its white card: one in the panel's heading row (for
@@ -33,7 +37,7 @@ type Doing = 'getLatest' | 'other' | 'save' | 'share'
 
 /**
  * The second view of the Files tool (JF-11): what changed in the Workspace's folder since the last
- * save, a save with a line, Undo all (which can be brought back), and the saves, newest first.
+ * save, a save with a line, Undo all, what it took away (`Undone`), the copies, and the saves (`Saved`).
  * Each change is a `ChangeRow`; the line of the save is an Agent's proposal until the Owner types (`useSaveLine`).
  * When the folder has an online copy, "Get the latest" and "Share them" (only the Owner's own press
  * shares; an Agent's share waits on the Approvals screen).
@@ -67,26 +71,26 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     refetchInterval: REFRESH_MS
   })
 
+  // From the add-on, never kept only here: it is still listed when this view was closed or something was saved.
+  const undone = useQuery({
+    queryKey: ['joybot', 'history', 'undone', workspace.id],
+    queryFn: async () => historyApi.undone(workspace.id),
+    enabled: changes.data?.history === true,
+    refetchInterval: UNDONE_REFRESH_MS
+  })
+
   const places = useContext(PanelPlaces)
+  const top = useRef<HTMLDivElement>(null)
   const { by, line, saved, type } = useSaveLine(changes.data?.proposed)
   const [doing, setDoing] = useState<Doing | null>(null)
   const [failed, setFailed] = useState<null | string>(null)
   const [asking, setAsking] = useState(false)
-  // What the last Undo all kept, to bring back, until something changes again or is saved.
-  const [kept, setKept] = useState<null | string>(null)
 
   const changed = changes.data?.changes ?? []
   const listed = saves.data?.saves ?? []
   const foot = onlyHere(listed)
-  const now = new Date()
 
-  useEffect(() => {
-    if (kept && changed.length > 0) {
-      setKept(null)
-    }
-  }, [kept, changed.length])
-
-  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), online.refetch(), review.refetch()])
+  const readAgain = () => Promise.all([changes.refetch(), saves.refetch(), undone.refetch(), online.refetch(), review.refetch()])
 
   const busy = doing !== null
 
@@ -109,7 +113,6 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
     void act(async () => {
       await historyApi.save(workspace.id, line.trim())
       saved()
-      setKept(null)
       await readAgain()
     }, 'save')
   }
@@ -117,24 +120,27 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
   const undoAll = () => {
     setAsking(false)
     void act(async () => {
-      const keptNow = await historyApi.undoAll(workspace.id)
-
-      // Read first, so the changes just taken away do not count as a new change.
+      await historyApi.undoAll(workspace.id)
       await readAgain()
-      setKept(keptNow)
     })
   }
 
-  const bringBack = () => {
-    if (!kept) {
-      return
-    }
+  const press: Press = async work => {
+    setDoing('other')
+    setFailed(null)
 
-    void act(async () => {
-      await historyApi.bringBack(workspace.id, kept)
-      setKept(null)
+    try {
+      if ((await work()) === 'came back') {
+        top.current?.scrollIntoView?.({ block: 'start' })
+      }
+
+      return null
+    } catch (error) {
+      return error instanceof NoAnswer ? text.notKnown : said(error)
+    } finally {
       await readAgain()
-    })
+      setDoing(null)
+    }
   }
 
   const start = () =>
@@ -208,6 +214,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div ref={top} />
         {(failed || unread) && (
           <p className="px-5 pt-3 text-small font-semibold text-stop-ink" role="alert">
             {failed ?? said(changes.error, text.unreachable)}
@@ -231,16 +238,10 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
             <div className="flex shrink-0 items-center gap-3 border-b border-ink/8 py-3.5 pr-5 pl-5">
               <h3 className="shrink-0 text-strong font-bold">{text.notSaved}</h3>
               <p className="min-w-0 flex-1 truncate text-small text-ink-quiet">{changed.length > 0 ? text.since(changed.length) : ''}</p>
-              {kept ? (
-                <button className="shrink-0 text-small font-bold underline underline-offset-2" disabled={busy} onClick={bringBack} type="button">
-                  {text.bringBack}
-                </button>
-              ) : (
-                changed.length > 0 && (
-                  <button className="shrink-0 text-small font-bold underline underline-offset-2" disabled={busy} onClick={() => setAsking(true)} type="button">
-                    {text.undoAll}
-                  </button>
-                )
+              {changed.length > 0 && (
+                <TextButton disabled={busy} onClick={() => setAsking(true)}>
+                  {text.undoAll}
+                </TextButton>
               )}
             </div>
 
@@ -276,26 +277,25 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
               <NotInSaves names={changes.data.notLookedAt} words={text.notLookedAt} />
             </form>
 
+            <Undone
+              busy={busy}
+              key={`undone:${workspace.id}`}
+              list={undone.data}
+              press={press}
+              unread={undone.isError && !undone.data}
+              workspaceId={workspace.id}
+            />
+
             <Copies key={workspace.id} workspaceId={workspace.id} />
 
-            <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
-              <h3 className="text-strong font-bold">{text.saved}</h3>
-              <span className="text-small text-ink-quiet">{text.newest}</span>
-            </div>
-            {listed.length === 0 ? (
-              <p className="px-5 py-3 text-body text-ink-soft">{text.noSaves}</p>
-            ) : (
-              <ul aria-label={text.saved} className="flex shrink-0 flex-col pb-2">
-                {listed.map(one => (
-                  <li className="flex items-center gap-3 px-5 py-2.5" key={one.id}>
-                    <span aria-hidden className={cn('size-3 shrink-0 rounded-full border-[2.5px] border-ink', one.shared && 'bg-ink')} />
-                    <span className="min-w-0 flex-1 truncate text-body font-semibold">{one.line}</span>
-                    <span className="hidden w-[150px] shrink-0 truncate text-small text-ink-soft sm:block">{text.byWhen(one.by, whenLabel(one.at, now))}</span>
-                    <Tag tone={one.shared ? 'ok' : 'quiet'}>{one.shared ? text.sharedTag : text.onlyHereTag}</Tag>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <Saved
+              busy={busy}
+              key={`saved:${workspace.id}`}
+              older={saves.data?.older === true}
+              press={press}
+              saves={listed}
+              workspaceId={workspace.id}
+            />
           </>
         )}
       </div>

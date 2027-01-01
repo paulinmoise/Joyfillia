@@ -84,6 +84,40 @@ describe("a folder's history, in plain words", () => {
   })
 })
 
+describe('going back', () => {
+  const undone = { kept: 'k1', at: '2026-12-29T10:00:00Z', files: 4, again: 1 }
+
+  it('reads what Undo all took away, and leaves out what is not of the shape it knows', async () => {
+    call.mockResolvedValueOnce({ seen: 's1', undone: [undone, null, 'x', { ...undone, files: '4' }, { ...undone, again: -1 }, { ...undone, kept: '' }] })
+    expect(await historyApi.undone(4)).toEqual({ seen: 's1', undone: [undone] })
+    expect(call).toHaveBeenLastCalledWith('/folders/history/undone', { method: 'POST', body: { workspace_id: 4 } })
+
+    call.mockResolvedValueOnce({ seen: null })
+    expect(await historyApi.undone(4)).toEqual({ seen: '', undone: [] })
+  })
+
+  it('sends back what the yes was given to, and waits as long as the add-on may write', async () => {
+    call.mockResolvedValue({})
+    await historyApi.bringBack(4, 'k1', 's1')
+    expect(call).toHaveBeenLastCalledWith('/folders/history/bring-back', { method: 'POST', body: { workspace_id: 4, kept: 'k1', seen: 's1' }, timeoutMs: 180_000 })
+    await historyApi.backTo(4, 'a1', 's1')
+    expect(call).toHaveBeenLastCalledWith('/folders/history/back-to', { method: 'POST', body: { workspace_id: 4, save: 'a1', seen: 's1' }, timeoutMs: 180_000 })
+    await historyApi.letGo(4, 'k1')
+    expect(call).toHaveBeenLastCalledWith('/folders/history/let-go', { method: 'POST', body: { workspace_id: 4, kept: 'k1', yes: true } })
+    call.mockReset()
+  })
+
+  it('never asks a question from an answer it cannot read', async () => {
+    call.mockResolvedValueOnce({ files: 3, own: ['app', 7], seen: 's1' })
+    expect(await historyApi.lookBack(4, 'a1')).toEqual({ files: 3, own: ['app'], seen: 's1' })
+
+    for (const odd of [{}, { files: 3 }, { files: '3', seen: 's1' }, { files: 3, seen: '' }]) {
+      call.mockResolvedValueOnce(odd)
+      await expect(historyApi.lookBack(4, 'a1')).rejects.toBeInstanceOf(NoAnswer)
+    }
+  })
+})
+
 describe("a folder's online copy", () => {
   it('asks the online doors for one Workspace, and only by POST', async () => {
     call.mockResolvedValueOnce({ online: true })

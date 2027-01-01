@@ -229,6 +229,13 @@ def with_undo(world: World) -> None:
     world.kept = history.undo_all(str(world.w))["kept"]
 
 
+def with_older(world: World) -> None:
+    """The first save, to go back to; a file in it changed since, so one is written over and one taken away."""
+    world.kept = world.git("rev-parse", "HEAD~1").stdout.decode().strip()
+    change(world)
+    world.git("commit", "-q", "-a", "-m", "third")
+
+
 def with_unsaved(world: World) -> None:
     change(world)
     world.place = world.tmp / "place"
@@ -275,8 +282,14 @@ CALLS = [
     Call("changes", "history.py:440", lambda w: (base(w), change(w)), lambda w: history.changes(_w(w))),
     Call("save", "history.py:449", lambda w: (base(w), change(w)), lambda w: history.save(_w(w), "a line")),
     Call("undo_all", "history.py:465", lambda w: (base(w), change(w)), lambda w: history.undo_all(_w(w))),
-    Call("bring_back", "history.py:486", lambda w: (base(w), with_undo(w)),
+    Call("bring_back", "history.py:757", lambda w: (base(w), with_undo(w)),
          lambda w: history.bring_back(_w(w), w.kept)),
+    # Brief 385: an older save, and the list of what Undo all took away.
+    Call("undone", "history.py:779", lambda w: (base(w), with_undo(w)), lambda w: history.undone(_w(w))),
+    Call("let_go", "history.py:801", lambda w: (base(w), with_undo(w)), lambda w: history.let_go(_w(w), w.kept, True)),
+    Call("look_back", "history.py:828", lambda w: (base(w), with_older(w)), lambda w: history.look_back(_w(w), w.kept)),
+    Call("back_to", "history.py:842", lambda w: (base(w), with_older(w)),
+         lambda w: history.back_to(_w(w), w.kept, (w.w / ".git" / "refs" / "heads" / "main").read_text("utf-8").strip())),
     Call("saves", "history.py:523", base, lambda w: history.saves(_w(w))),
     Call("keep_unsaved", "history.py:765", lambda w: (base(w), change(w)),
          lambda w: history.keep_unsaved(_w(w), w.tmp / "place-now")),
@@ -752,7 +765,7 @@ _ENVIRONMENT = ("Finding 6 (brief 279), kept on purpose: the Owner's own environ
                 "GIT_CONFIG_GLOBAL, GIT_EXEC_PATH, GIT_TEMPLATE_DIR")
 _EVERY_WRITE = ("ensure_history", "ensure_history_fresh", "changes", "save", "undo_all", "bring_back", "keep_unsaved",
                 "bring_back_unsaved", "copies", "make_copy", "merge_copy", "throw_away", "kept_files", "changed_files",
-                "keep_folders_version", "bring_back_copy")
+                "keep_folders_version", "bring_back_copy", "let_go", "look_back", "back_to")
 
 RAN: dict[tuple[str, str], str] = {
     (plant, call): finding
@@ -1037,7 +1050,7 @@ def test_the_two_lists_agree():
 
 GIT_CALLS: dict[str, int] = {
     "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 21,
-    "bring_back": 6, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
+    "bring_back": 15, "undone": 6, "let_go": 4, "look_back": 11, "back_to": 17, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
     "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 18,
     "merge_copy": 43, "changed_files": 10, "throw_away": 8, "kept_files": 11, "keep_folders_version": 33, "online_status": 5, "share": 16,
     "get_latest": 11, "review_address": 12, "bring_back_copy": 34,
@@ -1048,10 +1061,12 @@ more since brief 326: it brings git's list of files up to date before it writes.
 reads the settings `init` left, once (finding 8, send-back 1). `copies` has two more since brief 365: a `status` for
 the files a copy's history leaves out, and `for-each-ref` for the copies the engine archived (`copies_archive.listed`).
 `bring_back_copy` is new with that brief: most of its calls
-read the archive's lists of names, one level at a time, before a file is written. Since brief 384 each `add` asks once more, for the
-new folders with a history of their own it leaves out, and each look at what changed or what a copy holds reads git's list of files once
-(`history.look`), for the pointers and the files git was told not to look at; `copies` asks one `status` where it asked two.
-`undo_all` was 14: it reads the last save's own rules, what they hide and what they show, and tries git's move before it makes it."""
+read the archive's lists of names, one level at a time, before a file is written. `bring_back` was 6 until brief 385:
+it wrote over what it had not looked at. Nine more compare each file with the last save and write only those Undo all took.
+Since brief 384 each `add` asks once more, for the new folders with a history of their own it leaves out, and each look at what
+changed or what a copy holds reads git's list of files once (`history.look`), for the pointers and the files git was told not to
+look at; `copies` asks one `status` where it asked two. `undo_all` was 14: it reads the last save's own rules, what they hide and
+what they show, and tries git's move before it makes it."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 
@@ -1238,10 +1253,11 @@ def test_every_public_call_of_the_history_enters_one_call():
     public = sorted(key for key in reach if not key.split(".")[1].startswith("_"))
     # 25 before brief 365, which adds six: `history_copies.bring_back_copy`, and of `copies_archive`: `listed` (the
     # archived copies with work), `find` (the one asked for), `check` (refused before a file is written), `unpack` (its
-    # files) and `brought_back` (not offered again). Brief 384 adds six, what no save keeps: `history.look`,
-    # `history.look_at_all` and `history.at_stake`, `history_copies.held`, which asks it of a copy, and of `copies_found`:
-    # `not_in_folder` and `begun_anew`.
-    assert len(public) == 37, public
+    # files) and `brought_back` (not offered again).
+    # Four more since brief 385: `look_back`, `back_to`, `undone` and `let_go`. Brief 384 adds six, what no save keeps:
+    # `history.look`, `history.look_at_all` and `history.at_stake`, `history_copies.held`, which asks it of a copy, and of
+    # `copies_found`: `not_in_folder` and `begun_anew`.
+    assert len(public) == 41, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 

@@ -46,11 +46,16 @@ describe('teamApi.start', () => {
     expect(answer).toEqual({ missionId: 4, team: TEAM })
     expect(rest).toHaveBeenCalledWith('/teams?profile=default', {
       method: 'POST',
-      body: { workspace_id: 1, session_id: 'boss-1', lead: 'teta', sentence: 'Launch week', workers }
+      body: { workspace_id: 1, session_id: 'boss-1', lead: 'teta', sentence: 'Launch week', workers },
+      timeoutMs: 180_000
     })
 
     await teamApi.start({ workspaceId: 1, sessionId: 'boss-1', lead: 'teta', sentence: 'Launch week', workers, line: 'Saved before the workers started' })
     expect(rest.mock.calls[1][1].body.line).toBe('Saved before the workers started')
+    expect(rest.mock.calls[1][1].body).not.toHaveProperty('first_save')
+
+    await teamApi.start({ workspaceId: 1, sessionId: 'boss-1', lead: 'teta', sentence: 'Launch week', workers, firstSave: true })
+    expect(rest.mock.calls[2][1].body.first_save).toBe(true)
   })
 })
 

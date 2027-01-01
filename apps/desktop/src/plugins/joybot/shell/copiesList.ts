@@ -1,16 +1,13 @@
 // The copies of a Workspace's folder, for the part "Copies" of Save and share (brief 365): the doors under
 // `/folders/history/copies/`, and the Sessions the copies belong to. What is known of a copy is the add-on's
 // (`history_copies.py`); an answer that leaves something out is read as "not known", never as "nothing".
-import { call } from '../brain/api'
+import { call, LONG_WAIT_MS } from '../brain/api'
 import { copiesApi } from '../chat/copies'
 import { closedConversations, storedConversation } from '../hermes'
 import { namesOf, NoAnswer } from '../history'
 import { saidWhy } from '../missions/api'
 import type { ConversationRow } from '../sessions'
 import { teamApi } from '../team/api'
-
-/** Unpacking a large copy takes a while; the bridge's own 30 s would give up while the add-on still writes. */
-const BRING_BACK_WAIT_MS = 180_000
 
 /** Whose a copy is. Null: nobody's. */
 export type Whose =
@@ -205,7 +202,7 @@ export const copiesList = {
 
   /** Make a copy that was put away again, at its own place. */
   async bringBack(workspaceId: number, id: string): Promise<void> {
-    await answered(() => post('bring-back', { workspace_id: workspaceId, id }, BRING_BACK_WAIT_MS))
+    await answered(() => post('bring-back', { workspace_id: workspaceId, id }, LONG_WAIT_MS))
   },
 
   /** The Sessions that are not on the list of open ones: closed, known only to the engine's records, or gone. */

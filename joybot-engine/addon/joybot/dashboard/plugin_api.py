@@ -779,7 +779,7 @@ def start_a_folders_history(payload: dict = Body(...)) -> dict:
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         fresh = not os.path.lexists(os.path.join(folder, ".git"))
-        made = _part("history").ensure_history(folder, kept_out=_part("notes").kept_out(folder))
+        made = _part("history").ensure_history(folder)
         if fresh:
             # Joyfillia made this history itself: the watch takes in what is in it, and holds none of it.
             _part("history_watch").taken_in(_part("books").Books(store), payload.get("workspace_id"))
@@ -816,11 +816,43 @@ def undo_all_in_a_folder(payload: dict = Body(...)) -> dict:
 
 @router.post("/folders/history/bring-back")
 def bring_back_what_was_undone(payload: dict = Body(...)) -> dict:
-    """Bring back what one Undo all took away."""
+    """Bring back the files one Undo all took away. `seen`: the last save when the person was asked."""
     with _store() as store, _refusals():
         folder = _folder_of(store, payload.get("workspace_id"))
         with _part("history_copies").one_at_a_time(folder):
-            return _part("history").bring_back(folder, payload.get("kept"))
+            return _part("history").bring_back(folder, payload.get("kept"), payload.get("seen"))
+
+
+@router.post("/folders/history/undone")
+def what_was_undone_in_a_folder(payload: dict = Body(...)) -> dict:
+    """What each Undo all took away in a Workspace's folder and nobody brought back or let go, newest first."""
+    with _store() as store, _refusals():
+        return _part("history").undone(_folder_of(store, payload.get("workspace_id")))
+
+
+@router.post("/folders/history/let-go")
+def let_go_of_what_was_undone(payload: dict = Body(...)) -> dict:
+    """Stop keeping what one Undo all took away. Refused unless `yes` is true itself, the Owner's own answer."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").let_go(folder, payload.get("kept"), payload.get("yes"))
+
+
+@router.post("/folders/history/look-back")
+def what_an_older_save_would_change(payload: dict = Body(...)) -> dict:
+    """What bringing back an older save would do to a Workspace's folder, for the question. Nothing is changed."""
+    with _store() as store, _refusals():
+        return _part("history").look_back(_folder_of(store, payload.get("workspace_id")), payload.get("save"))
+
+
+@router.post("/folders/history/back-to")
+def bring_an_older_save_back(payload: dict = Body(...)) -> dict:
+    """Make a Workspace's folder as it was at an older save, as changes not saved yet. Every save stays."""
+    with _store() as store, _refusals():
+        folder = _folder_of(store, payload.get("workspace_id"))
+        with _part("history_copies").one_at_a_time(folder):
+            return _part("history").back_to(folder, payload.get("save"), payload.get("seen"))
 
 
 @router.post("/folders/history/saves")
@@ -980,13 +1012,42 @@ def the_copy_a_session_is_held_to(payload: dict = Body(...)) -> dict:
         return {"copy": _part("session_copies").bound_copy(_part("books").Books(store), asked, spaces)}
 
 
+def _session_merge_key(workspace_id: object, name: object) -> str:
+    """The long act (`long_acts`) of one Session copy's Merge into the folder, in this data folder."""
+    return f"session merge:{_folder()}:{workspace_id}:{name}"
+
+
+def _session_merge_now(workspace_id: object, name: object, line: object) -> dict:
+    """Merge into the folder, on its own thread, with a store of its own."""
+    with _store() as store:
+        return _part("session_copies").merge(_folder_of(store, workspace_id), name, line, books=_part("books").Books(store))
+
+
 @router.post("/sessions/copies/merge")
 def merge_a_sessions_copy(payload: dict = Body(...)) -> dict:
-    """"Merge into the folder": the Session's copy is merged as a team's copy is. A clash changes
-    nothing in the folder and comes back with both versions of each clashing file."""
+    """"Merge into the folder": the Session's copy is merged as a team's copy is. It may take longer than the window
+    waits for a call (brief 386), so it is started here and this answers at once; its end is read from
+    `/sessions/copies/merge/state`. A second press while it goes on is refused in words and starts nothing."""
     with _store() as store, _refusals():
-        folder = _folder_of(store, payload.get("workspace_id"))
-        return _part("session_copies").merge(folder, payload.get("name"), payload.get("line"), books=_part("books").Books(store))
+        sessions, workspace_id = _part("session_copies"), payload.get("workspace_id")
+        name = sessions.may_merge(_folder_of(store, workspace_id), payload.get("name"), books=_part("books").Books(store))
+        run = _part("long_acts").start(
+            _session_merge_key(workspace_id, name), lambda: _session_merge_now(workspace_id, name, payload.get("line")),
+            busy=sessions.MERGING, problem=lambda error: _merge_problem(error, "merge into the folder"),
+        )
+    return {"run": run, "going": True}
+
+
+@router.post("/sessions/copies/merge/state")
+def the_merge_of_a_sessions_copy(payload: dict = Body(...)) -> dict:
+    """How far the last Merge into the folder of a copy is (`long_acts.state`), None when this program knows of none:
+    only to the Session the copy is bound to, named as `/sessions/copies/bound` takes it. A clash comes back in it
+    with both versions of each clashing file."""
+    bound = the_copy_a_session_is_held_to(payload)["copy"]
+    with _refusals():
+        if bound is None or (bound["name"], bound["workspace_id"]) != (payload.get("name"), payload.get("workspace_id")):
+            raise LookupError(_part("session_copies").NOT_THIS_SESSIONS)
+    return {"merge": _part("long_acts").state(_session_merge_key(bound["workspace_id"], bound["name"]))}
 
 
 @router.post("/sessions/copies/keep-folders")
@@ -1977,7 +2038,8 @@ def send_mission_back(mission_id: int, plan_as_text: bool = False) -> dict:
 def start_a_team(asked: dict = Body(...)) -> dict:
     """The Owner pressed "Start N workers" in a Session: its Agent becomes the Boss, and each worker
     starts on its job in its own copy of the Workspace's folder. Nothing else starts a team. With a
-    `line`, the folder's unsaved changes are saved first; without one, they refuse the team."""
+    `line`, the folder's unsaved changes are saved first; without one, they refuse the team. With `first_save`, a
+    folder with no history is given one first; without it, that refuses the team."""
     teams = _part("teams")
     workspace_id = asked.get("workspace_id")
     if not isinstance(workspace_id, int) or isinstance(workspace_id, bool):
@@ -1996,20 +2058,26 @@ def start_a_team(asked: dict = Body(...)) -> dict:
         workspace = next(found for found in store.workspaces() if found.id == workspace_id)
         names = _names(store)  # the workers are told the Boss by its id when no name can be read
         books = _mission_books(store)
+        fresh = not os.path.lexists(os.path.join(folder, ".git"))
+
+        def look() -> None:
+            # What appeared in the history before the start is held; one Joyfillia made a moment ago is its own.
+            watch, kept = _part("history_watch"), _part("books").Books(store)
+            if fresh:
+                watch.taken_in(kept, workspace_id)
+            watch.before(kept, agent=asked.get("lead") or "", tool="team", unwatched=False, redact=lambda text: text,
+                         note=lambda *_: None)
+
         try:
             mission, _ = teams.start(
                 asked, folder=folder, workspace=workspace, agents=set(_part("attach").agent_homes(_root())),
                 names=names, books=books, board=_board(), copies=_part("history_copies"), history=_part("history"),
-                # The history check looks first, so what appeared before the start is held; then it takes
-                # in only what Joyfillia's own copies made.
-                look=lambda: _part("history_watch").before(
-                    _part("books").Books(store), agent=asked.get("lead") or "", tool="team", unwatched=False,
-                    redact=lambda text: text, note=lambda *_: None,
-                ),
+                # Looks first, then takes in only what Joyfillia's own copies made.
+                look=look,
                 taken_in=lambda made: _part("history_watch").taken_in(_part("books").Books(store), workspace_id, only=made),
             )
-        except teams.NoBoard:
-            raise HTTPException(status_code=503, detail=teams.NO_BOARD) from None
+        except teams.NoBoard as refused:
+            raise HTTPException(status_code=503, detail=str(refused)) from None
         if acts:
             # Written after the start: should it fail, the team is off, the side that spends nothing.
             _part("reports").set_acts(store, mission.id, True)
@@ -3356,11 +3424,12 @@ def _library_question(question: Any) -> JSONResponse:
 @router.get("/library")
 def library_shelf(workspace_id: int | None = None) -> dict:
     """Every item on the shelf, and, given a Workspace, the ids of what is added to it and the state of each: who
-    uses its skill, or why nobody does (`library_state`)."""
+    uses its skill, why nobody does, or that its saved prompt is gone (`library_state`)."""
     with _store() as store, _refusals():
         library = _library(store)
         states = library.states(workspace_id) if workspace_id is not None else {}
-        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": list(states), "states": states}
+        added = library.added(workspace_id) if workspace_id is not None else []
+        return {"items": [item.as_dict() for item in library.shelf.items.values()], "added": added, "states": states}
 
 
 @router.get("/library/{item_id}")

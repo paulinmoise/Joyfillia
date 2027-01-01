@@ -22,7 +22,10 @@ const ANSWERS: Record<string, { title: (p: TidyProposal) => string; answers: [An
 }
 
 /** The bridge reports a refused call as an Error whose message ends `409: {…}`. */
-const changedAgain = (error: unknown) => error instanceof Error && /(?:^|\s)409: /.test(error.message)
+const refusedWith = (error: unknown, status: 404 | 409) =>
+  error instanceof Error && new RegExp(`(?:^|\\s)${status}: `).test(error.message)
+
+const changedAgain = (error: unknown) => refusedWith(error, 409)
 
 /**
  * The right column's cards (JF-13): "Last night's tidy-up" and "A note was changed in the folder",
@@ -94,7 +97,8 @@ function TidyCard({
   const [failed, setFailed] = useState<null | string>(null)
   const { night, proposals } = waiting
 
-  if (proposals.length === 0 && (onlyQuestions || !(night && night.merged > 0))) {
+  // What was said stays when its question was the last one.
+  if (!failed && proposals.length === 0 && (onlyQuestions || !(night && night.merged > 0))) {
     return null
   }
 
@@ -111,6 +115,10 @@ function TidyCard({
         // A Memory changed since the card was drawn: nothing was done; the card is read again.
         if (changedAgain(failure)) {
           setFailed(text.tidy.again)
+          waiting.readTidyAgain()
+        } else if (refusedWith(failure, 404)) {
+          // The question is gone (`tidy.answer`): the card goes, and there is nothing to try again.
+          setFailed(text.tidy.gone)
           waiting.readTidyAgain()
         } else {
           setFailed(refusal(failure) ?? t.brain.states.failed)

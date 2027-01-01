@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as BrainApi from '../brain/api'
 import type * as History from '../history'
 
-const api = vi.hoisted(() => ({ changes: vi.fn(), saves: vi.fn(), save: vi.fn(), undoAll: vi.fn(), bringBack: vi.fn(), start: vi.fn() }))
+const api = vi.hoisted(() => ({ changes: vi.fn(), saves: vi.fn(), save: vi.fn(), undoAll: vi.fn(), bringBack: vi.fn(), start: vi.fn(), undone: vi.fn() }))
 
 // Each list is asked for when shown and again on refetch, as the app's data layer does.
 vi.mock('@hermes/plugin-sdk', async () => {
@@ -66,6 +66,7 @@ beforeEach(() => {
   api.undoAll.mockResolvedValue('kept1')
   api.bringBack.mockResolvedValue(undefined)
   api.start.mockResolvedValue(undefined)
+  api.undone.mockResolvedValue({ seen: 'b', undone: [] })
 })
 
 afterEach(() => {
@@ -206,39 +207,42 @@ describe('undo all', () => {
     expect(api.undoAll).not.toHaveBeenCalled()
   })
 
-  it('then offers "Bring them back" until the next change', async () => {
+  it('then lists what it took away, as the add-on keeps it, and brings it back', async () => {
     show()
     await changesList()
     fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
     api.changes.mockResolvedValue({ history: true, changes: [] })
+    api.undone.mockResolvedValue({ seen: 'b', undone: [{ kept: 'kept1', at: new Date().toISOString(), files: 4, again: 0 }] })
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Undo all' })).getByRole('button', { name: 'Undo all' }))
 
     await waitFor(() => expect(api.undoAll).toHaveBeenCalledWith(4))
     const back = await screen.findByRole('button', { name: 'Bring them back' })
 
-    api.changes.mockResolvedValue({ history: true, changes: FOUR })
+    api.bringBack.mockImplementation(async () => {
+      api.changes.mockResolvedValue({ history: true, changes: FOUR })
+      api.undone.mockResolvedValue({ seen: 'b', undone: [] })
+    })
     fireEvent.click(back)
 
-    await waitFor(() => expect(api.bringBack).toHaveBeenCalledWith(4, 'kept1'))
+    await waitFor(() => expect(api.bringBack).toHaveBeenCalledWith(4, 'kept1', 'b'))
     expect(await screen.findByText('4 changes since your last save')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull())
   })
 
-  it('stops offering "Bring them back" after a save', async () => {
+  it('still lists it after a new change, after a save, and when the view was closed and opened', async () => {
+    api.undone.mockResolvedValue({ seen: 'b', undone: [{ kept: 'kept1', at: '2026-12-29T10:00:00Z', files: 4, again: 1 }] })
     show()
     await changesList()
-    fireEvent.click(screen.getByRole('button', { name: 'Undo all' }))
-    api.changes.mockResolvedValue({ history: true, changes: [] })
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Undo all' })).getByRole('button', { name: 'Undo all' }))
-    await screen.findByRole('button', { name: 'Bring them back' })
+    expect(await screen.findByRole('button', { name: 'Bring them back' })).toBeTruthy()
 
-    // Something changes again: the offer goes, since what it would bring back would mix.
-    api.changes.mockResolvedValue({ history: true, changes: [FOUR[0]] })
     fireEvent.change(screen.getByRole('textbox', { name: 'What this save is about' }), { target: { value: 'One more' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.undone).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: 'Bring them back' })).toBeTruthy()
 
-    await waitFor(() => expect(api.save).toHaveBeenCalled())
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Bring them back' })).toBeNull())
+    cleanup()
+    show()
+    expect(await screen.findByRole('button', { name: 'Bring them back' })).toBeTruthy()
   })
 })
 
