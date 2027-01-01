@@ -32,7 +32,9 @@ import {
 } from '../ui/components/icons'
 
 import { setBarSlot } from './barSlot'
+import { usePlace } from './place'
 import type { Tool as PanelTool } from './ToolPanel'
+import { useAllWorkspaces } from './workspaces'
 
 const text = t.shell.bar
 const HOME = '/home'
@@ -73,6 +75,14 @@ export interface BarSession {
   note?: string
 }
 
+/** The Library's line names the Workspace it is in (JF-15); on Home it is in none. */
+function LibraryNote() {
+  const place = usePlace()
+  const workspaces = useAllWorkspaces()
+
+  return library.subtitle(workspaces.find(workspace => workspace.id === place)?.name ?? null)
+}
+
 /** What the bar says about the page that is open: a picture, its name, and a few words beside it. */
 function useTitle(
   path: string,
@@ -80,7 +90,7 @@ function useTitle(
   session: BarSession | undefined,
   note?: string,
   knows?: string
-): { icon: ReactNode; name: string; note?: string } {
+): { icon: ReactNode; name: string; note?: ReactNode } {
   const speaker = useSpeaker(conversationId)
 
   const tile = (icon: ReactNode) => (
@@ -118,7 +128,7 @@ function useTitle(
       return { icon: tile(<IconGrid size={17} />), name: roadmap.title, note: roadmap.subtitle }
 
     case LIBRARY:
-      return { icon: tile(<IconBook size={17} />), name: library.title, note: library.subtitle(null) }
+      return { icon: tile(<IconBook size={17} />), name: library.title, note: <LibraryNote /> }
 
     case ACCOUNT:
       return { icon: tile(<AccountIcon size={17} />), name: account.title }

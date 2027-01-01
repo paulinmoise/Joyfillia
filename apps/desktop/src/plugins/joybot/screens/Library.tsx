@@ -301,7 +301,7 @@ function Card({
       <button className="flex flex-col gap-1 pt-1 text-left" onClick={onChoose} type="button">
         <span className="text-strong font-bold">{item.name}</span>
         <span className="text-body text-ink-soft">{item.line}</span>
-        {added && !isUsed(state) && state?.why && (
+        {state?.why && (state.why === 'prompt-gone' || (added && !isUsed(state))) && (
           <span className="mt-1 border-t border-ink/10 pt-2 text-small font-semibold">{text.unused[state.why](workspace)}</span>
         )}
       </button>

@@ -4,11 +4,17 @@ const rest = vi.hoisted(() => ({ call: vi.fn() }))
 
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), call: rest.call }))
 
-import { AsksAgain, AsksToReplace, libraryApi, sentenceOf } from './api'
+import { AsksAgain, AsksToReplace, libraryApi, sentenceOf, toState } from './api'
 
 const wireItem = { id: 'shop', kind: 'starter-kit', name: 'A shop page', line: 'One page.', adds: ['site/index.html'], skills: ['plain'], prompts: [] }
 
 afterEach(() => vi.clearAllMocks())
+
+describe('the reasons the add-on gives', () => {
+  it.each(['inside-history', 'prompt-gone'])('has words for %s, and does not take it for another', why => {
+    expect(toState({ why })?.why).toBe(why)
+  })
+})
 
 describe("the Library's doors, as the engine gives them", () => {
   it('reads the shelf, with what a Workspace has added', async () => {

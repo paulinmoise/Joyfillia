@@ -144,6 +144,12 @@ describe('Brain', () => {
     expect(within(row('Reports are one page at most')).getByText('Company memory')).toBeTruthy()
   })
 
+  it('has no title of its own, for the bar names it (JF-13)', () => {
+    show()
+
+    expect(screen.queryByRole('heading', { name: 'Brain' })).toBeNull()
+  })
+
   it('searches as the Owner types, after a short pause', () => {
     vi.useFakeTimers()
     show()

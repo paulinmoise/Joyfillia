@@ -473,9 +473,22 @@ class Library:
         return found
 
     def added(self, workspace_id: int) -> list[str]:
-        """The ids of the items added to that Workspace, in order of id."""
+        """The ids of the items added to that Workspace, in order of id. A prompt item whose saved prompt the person
+        deleted since is not one of them: "Add" saves it again."""
+        marked = self._marked(workspace_id)
+        gone = self._gone_prompts(workspace_id, marked)
+        return [ident for ident in marked if ident not in gone]
+
+    def _marked(self, workspace_id: int) -> list[str]:
+        """The ids marked "Added" in the store."""
         rows = self._store.read("SELECT item_id FROM library_added WHERE workspace_id = ? ORDER BY item_id", (workspace_id,))
         return [row[0] for row in rows]
+
+    def _saved_words(self, workspace_id: int) -> set[str]:
+        return {prompt.words for prompt in Prompts(self._store).prompts(workspace_id)}
+
+    def _gone_prompts(self, workspace_id: int, marked: list[str]) -> set[str]:
+        return library_state.prompts_gone(marked, self.shelf.items, self._saved_words(workspace_id))
 
     def _skills(self, workspace_id: int) -> dict[str, tuple[str, str]]:
         """The skill folders the Library wrote there: name to (item, hash)."""
@@ -510,17 +523,21 @@ class Library:
                                   _checked_digest(workspace_id), places=(SKILLS, SECOND_SKILLS))
 
     def states(self, workspace_id: int) -> dict[str, dict]:
-        """For each item added to that Workspace, who uses its skill or why nobody does (`library_state`)."""
+        """For each item marked added to that Workspace, who uses its skill or why nobody does, and whether its saved
+        prompt is gone (`library_state`)."""
         recorded = self._skills(workspace_id)
         members = next((w.member_ids for w in self._store.workspaces() if w.id == workspace_id), ())
         try:
             base = self._folder(workspace_id)
         except (ValueError, LookupError):
             base = None
+        marked = self._marked(workspace_id)
+        history = base is not None and (base / ".git").exists()
         return library_state.states(
-            self.added(workspace_id), {name: owner for name, (owner, _) in recorded.items()},
+            marked, {name: owner for name, (owner, _) in recorded.items()},
             self._reading(workspace_id, base, recorded) if base is not None else None, self.shelf.items, tuple(members),
-            history=base is not None and (base / ".git").exists(), skills_at=SKILLS)
+            history=history, around=base is not None and library_state.inside_a_larger_history(base),
+            gone_prompts=self._gone_prompts(workspace_id, marked), skills_at=SKILLS)
 
     def changed_skills(self) -> list[ChangedSkill]:
         """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
@@ -624,7 +641,10 @@ class Library:
                         changed)
         now = Prompts(self._store).prompts(workspace_id)
         saved, kept = {(prompt.name, prompt.words) for prompt in now}, len(now)
-        prompts = [(name, words) for name, words in item.prompts if (name.strip(), words.strip()) not in saved]
+        # Added again because a prompt of it was deleted: one still there under another name is not saved twice.
+        there = self._saved_words(workspace_id) if item.id in self._marked(workspace_id) else set()
+        prompts = [(name, words) for name, words in item.prompts
+                   if (name.strip(), words.strip()) not in saved and words.strip() not in there]
         if kept + len(prompts) > MAX_PROMPTS:
             raise ValueError(
                 f"This Workspace already has {kept} saved prompts and keeps at most {MAX_PROMPTS}. "
@@ -765,7 +785,7 @@ class Library:
         files, a pack's files and saved prompts are the Owner's now and stay. A skill changed since the Library
         wrote it is asked about (`AskFirst`) until `seen` is its hash. The answer: the place of what is left of
         the folder when it could not be deleted whole (`library_state.take_away`)."""
-        if item_id not in self.added(workspace_id):
+        if item_id not in self._marked(workspace_id):
             raise LookupError("That is not added to this Workspace.")
         try:
             base = self._folder(workspace_id)

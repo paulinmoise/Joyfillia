@@ -150,13 +150,13 @@ describe('taking an item off a Workspace', () => {
   it('says a kit leaves everything it brought', () => {
     ask(SHOP, state())
     expect(question()).toContain(
-      'Nothing leaves the folder: its files stay, and so does the skill Write in plain words. Its saved prompts stay too. Only the mark “Added” goes.'
+      'Nothing leaves the folder: its files stay, and so does the skill Write in plain words. Its saved prompts stay too, except any you have deleted. Only the mark “Added” goes.'
     )
   })
 
   it('does not say of a kit that a skill stays which is not there', () => {
     ask(SHOP, state({ usedBy: [], why: 'not-added', names: ['Write in plain words'] }))
-    expect(question()).toContain('Nothing leaves the folder: its files stay. Its saved prompts stay too.')
+    expect(question()).toContain('Nothing leaves the folder: its files stay. Its saved prompts stay too, except any you have deleted.')
   })
 
   it("says a design pack's skill goes and its files stay, a prompt stays, and a folder already gone is gone", () => {

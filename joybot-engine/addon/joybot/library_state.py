@@ -3,7 +3,8 @@ skill is not used, and the taking away of what the Library wrote, which acts onl
 
 `library.py` alone calls it: `Library.trusted_folder` trusts the folder only while the reading is whole (`trusted`),
 and `Library.states` gives the screen, for each added item, who uses it or why nobody does. Both come from the one
-`read`, so the shelf never says of a skill what the trust does not say, and the screen decides nothing. Only
+`read`, so the shelf never says of a skill what the trust does not say, and the screen decides nothing. It also says
+when an added item's saved prompt was deleted since (`prompts_gone`). Only
 `take_away` and `unlink_inside` change the folder: for `Library.remove`, and a design pack that is replaced.
 """
 
@@ -24,7 +25,8 @@ from .skill_record import as_recorded
 SAME, CHANGED, GONE, UNREADABLE = "same", "changed", "gone", "unreadable"
 """What a recorded skill's folder is now."""
 
-WHYS = ("no-folder", "gone", "changed", "unreadable", "others", "neighbour", "not-added", "no-members", "no-history")
+WHYS = ("no-folder", "gone", "changed", "unreadable", "others", "neighbour", "not-added", "no-members", "no-history",
+        "inside-history", "prompt-gone")
 """Every reason `ItemState.why` gives; each has its sentence in the app's `i18n/en/library.ts`."""
 
 MOST_NAMES = 3
@@ -54,7 +56,7 @@ class ItemState:
     used_by: tuple[str, ...] = ()
     """The Agents that use its skill from their next conversation. Empty for an item with no skill."""
     why: str | None = None
-    """Why no Agent uses its skill (`WHYS`), or None."""
+    """Why no Agent uses its skill, or that its saved prompt is not there (`WHYS`), or None."""
     names: tuple[str, ...] = ()
     """What is in the way, at most MOST_NAMES, as it can be shown."""
     more: int = 0
@@ -106,14 +108,28 @@ def read(base: Path, recorded: dict[str, str], digest: Callable[[Path], str | No
         return broken
 
 
+def inside_a_larger_history(base: Path) -> bool:
+    """Whether a folder around `base` keeps a history. One of its own is then not started (`history.py`)."""
+    return any(os.path.exists(above / ".git") for above in base.parents)
+
+
+def prompts_gone(added: list[str], shelf: Mapping[str, Any], saved_words: set[str]) -> set[str]:
+    """The added prompt items of which a prompt is no longer saved. A prompt is known by its words, which nobody can
+    edit: one that was renamed is still there."""
+    return {ident for ident in added if ident in shelf and shelf[ident].kind == "prompt"
+            and any(words.strip() not in saved_words for _, words in shelf[ident].prompts)}
+
+
 def _named(why: str, names: list[str]) -> dict:
     return {"why": why, "names": tuple(visible(name) for name in names[:MOST_NAMES]), "more": max(0, len(names) - MOST_NAMES)}
 
 
-def why_not(reading: Reading, skill: str, *, members: bool, history: bool, called: Callable[[str], str]) -> dict:
+def why_not(reading: Reading, skill: str, *, members: bool, history: bool, around: bool,
+            called: Callable[[str], str]) -> dict:
     """Why no Agent uses the recorded `skill`: the fields of `ItemState` that say it, `why` None when they do. What
     is wrong with the skill itself comes first, for it is what taking it off mends. `history`: whether the folder
-    keeps one, for the engine looks for a folder's skills only there. `called`: a skill's name as the shelf has it."""
+    keeps one, for the engine looks for a folder's skills only there. `around`: whether a folder around it keeps one.
+    `called`: a skill's name as the shelf has it."""
     itself = reading.skills.get(skill, GONE)
     if itself != SAME:
         return {"why": itself}
@@ -126,11 +142,14 @@ def why_not(reading: Reading, skill: str, *, members: bool, history: bool, calle
         return _named("neighbour", [called(name) for name in apart])
     if not members:
         return {"why": "no-members"}
-    return {"why": None if history else "no-history"}
+    if history:
+        return {"why": None}
+    return {"why": "inside-history" if around else "no-history"}
 
 
 def states(added: list[str], owners: dict[str, str], reading: Reading | None, shelf: Mapping[str, Any],
-           members: tuple[str, ...], *, history: bool, skills_at: tuple[str, ...]) -> dict[str, dict]:
+           members: tuple[str, ...], *, history: bool, around: bool, gone_prompts: set[str],
+           skills_at: tuple[str, ...]) -> dict[str, dict]:
     """For each added item its `ItemState`, as a dict. `owners`: each recorded skill to the item it came with.
     `reading` is None when the Workspace's folder is not there. An item that brings another item's skill (a kit) is
     told that skill's state, and has no skill of its own."""
@@ -144,14 +163,16 @@ def states(added: list[str], owners: dict[str, str], reading: Reading | None, sh
             return _named("not-added", [called(skill)])
         if reading is None:
             return {"why": "no-folder"}
-        told = why_not(reading, skill, members=bool(members), history=history, called=called)
+        told = why_not(reading, skill, members=bool(members), history=history, around=around, called=called)
         return {**told, "used_by": () if told["why"] else members}
 
     own = {owner: skill for skill, owner in owners.items()}
     found: dict[str, dict] = {}
     for ident in added:
         told: dict = {}
-        if ident in own:
+        if ident in gone_prompts:
+            told = {"why": "prompt-gone"}
+        elif ident in own:
             skill = own[ident]
             told = {**of_skill(skill), "skill": "/".join([*skills_at, skill]),
                     "seen": reading.now.get(skill) if reading is not None else None}
