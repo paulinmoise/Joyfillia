@@ -1761,9 +1761,6 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
         return _code_runner(name, given, here, files)
     if name in ("sqlite3", "sqlite", "make", "gmake", "mingw32-make"):
         return _sql_or_make(name, given, here, files)
-    if name == "socat" and (runs := program_words.socat_runs(given)):  # brief 357
-        held = next((why for one in runs if (why := _held(one))), "")
-        return Read(words=[], lines=() if held else tuple(runs), untold=held)
     if name == "bun" and given[:1] and given[0] in _CODE_RUNNERS["bun"]:
         return Read(words=[], untold=ONE_LINER.format(program=name))
     if name in ("npm", "pnpm", "yarn", "bun"):
@@ -1774,6 +1771,9 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
         return _script(first, here, files, by_shell=False)
     if of_the_folder(first) and here is not None:  # where the work stands cannot be told: as before (review 339)
         return _program_file(first, here, files, name)  # a line that writes it before it runs it asks
+    if name == "socat" and (runs := program_words.socat_runs(given)):  # no file of the folder: read above
+        held = next((why for one in runs if (why := _held(one))), "")
+        return Read(words=[], lines=() if held else tuple(runs), untold=held)
     return None
 
 
