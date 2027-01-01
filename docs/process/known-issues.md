@@ -1303,3 +1303,8 @@ Nothing here loses work in everyday use; where it could, it says so.
 ## Found by review 401 beside its job (2 January 2027; open, owner: the orchestrator)
 
 - **Two older buttons make a first save without saying so first:** "On a copy" in a folder with no history (told only afterwards, `session_copies.py`), and "Start keeping its history" (its words do not speak of a save). A team's start and, with brief 400, the Library say it first. Wants the same sentence (`i18n/en/firstSave.ts`) in a small brief after 400 is merged.
+
+## Found by review 399 in the mends after 396 (2 January 2027; open, owner: the orchestrator)
+
+- **On `main` since `VERSION` 191: when the removal of a copy stops half-way, git can reset the Workspace.** The removal now takes the copy's `.git` file among the first; the "bring back what was deleted" that follows then finds the Workspace's own history, and edits made in the Workspace since the merge began would be lost. It needs a file that cannot be deleted after the whole folder could be moved, which is rare. The orchestrator's own mend caused it. The fix and its test are written on the branch `mend-half-removed-copy`; they run first when the computer is free, and are read by 399's reviewer.
+- **Small:** "Undo all", then "Bring them back", answers as a plain success when it kept the hidden save because git's rules changed meanwhile: nobody is told that bytes may differ.
