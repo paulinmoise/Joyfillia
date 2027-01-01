@@ -214,11 +214,12 @@ def _read_saves(git: Git, seen: _Seen, last: str, online: list[str], branch: str
     _refuse_hidden(git, seen, online)
     for some in _together((save, len(text)) for save, text in seen.texts.items()):
         seen.lines.update(_kinds([(save, seen.texts[save]) for save in some], ends))
-    seen.changes = list(_changes(git("diff-tree", "--stdin", "--root", "-r", "-c", "--no-renames", "--no-abbrev", "-z",
-                                     feed=_ids(seen.saves))))
-    paths = dict.fromkeys(change.path for change in seen.changes)
+    changes = list(_changes(git("diff-tree", "--stdin", "--root", "-r", "-c", "--no-renames", "--no-abbrev", "-z",
+                                feed=_ids(seen.saves))))
+    paths = dict.fromkeys(change.path for change in changes)
     seen.names = _names(list(dict.fromkeys(
         ["/".join(parts[:end]) for path in paths for parts in [path.split("/")] for end in range(1, len(parts) + 1)])), ends)
+    seen.changes = changes  # only now: a name not looked at yet is never shown
     for entry in git("ls-tree", "-r", "-z", "--full-tree", last).split(b"\0"):
         about, tab, path = entry.partition(b"\t")
         if tab:

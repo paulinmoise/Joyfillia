@@ -286,8 +286,8 @@ def test_a_key_in_a_new_branchs_name_is_said_and_never_repeated(kept, bare):
 
 
 def test_a_name_already_online_is_not_asked_about_again(kept, bare):
-    """A name such as `task-2027-01-01-the-june-prices` has a key's shape by chance: said once, not at every share."""
-    name = "desk-2027-01-01-the-june-prices"
+    """A name such as "desk", a date and a few words has a key's shape by chance: said once, not at every share."""
+    name = "desk" + "-2027-01-01-the-june-prices"
     git(kept, "checkout", "-q", "-b", name)
     saved(kept, {f"{name}.md": "a\n"}, "A")
     git(kept, "push", "-q", "-u", "origin", name)
@@ -425,6 +425,15 @@ def test_out_of_time_before_the_names_and_lines_never_says_the_rest_was_read(kep
     assert ask["rest"] is False and ask["found"] == [] and ask["unseen"] == []
 
 
+def test_a_name_not_looked_at_yet_is_not_shown(kept, bare, monkeypatch):
+    key = a_key()
+    saved(kept, {f"{key}/.env": "A=1\n"}, "Set up")
+    real = look.scan.check_files
+    monkeypatch.setattr(look.scan, "check_files", lambda files, seconds: real(files, seconds=-1 if files[0][0] == "names" else seconds))
+    ask = asked(kept)
+    assert ask["rest"] is False and key not in json.dumps(ask)
+
+
 # ── the yes ───────────────────────────────────────────────────────────────────
 
 
@@ -547,3 +556,34 @@ def test_the_latest_first_is_said_before_any_question(kept, bare, tmp_path):
     saved(kept, {".env": "A=1\n"}, "Set up")
     with pytest.raises(ValueError, match="Get the latest first"):
         online.share(str(kept))
+
+
+# ── the door ──────────────────────────────────────────────────────────────────
+
+
+def test_the_door_gives_the_question_and_takes_its_yes(kept, bare, root, monkeypatch):
+    import importlib.util
+    import sys
+
+    from conftest import ADDON_DIR
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    spec = importlib.util.spec_from_file_location("share_api_under_test", ADDON_DIR / "dashboard" / "plugin_api.py")
+    api = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = api
+    spec.loader.exec_module(api)
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    app = FastAPI()
+    app.include_router(api.router)
+    last = saved(kept, {".env": "A=1\n"}, "Set up")
+    with TestClient(app) as client:
+        made = client.post("/workspaces", json={"name": "Kigali Cakes", "folder": str(kept)}).json()["workspace"]
+
+        def share(**more) -> dict:
+            return client.post("/folders/history/online/share", json={"workspace_id": made["id"], **more}).json()
+
+        ask = share()["ask"]
+        assert said(ask) == [(".env", "key-name")] and on_line(bare, branch(kept)) != last
+        assert share(yes=True)["ask"]["id"] != ask["id"]
+        assert share(yes=ask["id"]) == {"shared": 1} and on_line(bare, branch(kept)) == last
