@@ -1324,3 +1324,10 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **On `main` since brief 368: a changed Library skill is read when it is asked for by an odd name** (`plugin:plain-words:.`): the check takes the name apart otherwise than the engine does, finds nothing, and lets the call go (`skill_use.py`, `_named_by`). By reading, not tried yet. Being closed in brief 400: the engine's own functions say which file a name leads to.
 - **Skills reach a prompt by roads the check at use does not see** (the engine's own, as brief 380 says): a person's own `/name`, bundles and preloaded skills.
 - **`skills_list` and the list of skills in an Agent's prompt show the name and description of every skill in a trusted folder,** also of one put there or changed after the start. Its words are refused, its description is read. Wants a brief: the list given to an Agent leaves out what the check would refuse.
+
+## Found on the test app with 398 and 397 in it (2 January 2027; open, owner: the orchestrator)
+
+- **Closing the Session you are reading lands on the engine's empty page** ("Drop a file path, a traceback…"), and the message says "Archived" where Joyfillia says "Closed". Seen at 07:46. Being closed in brief 402.
+- **The test app starts only from PowerShell.** From Git Bash it refuses to start its engine, rightly (see "Joyfillia does not start when it is launched from a program that holds"). `D:\jf-r5\kit\again.ps1`, from the PowerShell tool.
+- **Under load only:** two tests of `use-composer-submit.send-then-close` went over their 30 seconds in a run of eleven files together (2 January, 05:40 to 07:00); alone 7 of 7 pass, on the old and the new code. Run it alone before judging.
+- **Limit of brief 398's mend:** a Memory that says "the Owner" in another language, in look-alike letters of another alphabet, or by the Owner's first name does not get the sentence "the Owner did not write or correct this". It still stands in quotes after who noted it. Revisit: when Joyfillia speaks a second language.
