@@ -1270,3 +1270,26 @@ None is new in `VERSION` 190. Owner of all: the orchestrator; briefs 397 and 398
 - **Right after `/compress` is typed, the engine's inner summary stands in the chat as the Agent's words,** until the Session is opened again. Whether a shortening the engine does by itself shows it too was not seen.
 - **Small:** the preview and the files panel still say "2 files changed" after a save; "Rename or delete prompts" shines through a tall message box; "NEXT" is drawn over the first word of a waiting report; the close-all question repeats the whole job as its title; Ctrl+K then Escape over the prompts window leaves the focus behind it.
 - **A Session keeps the model it was made with.** For a test on a free model use new Sessions only: an old Session of the Boss went on with the paid one (8 calls, $0.0048, on the Owner's key, the orchestrator's slip).
+
+## Named by 384 to 396 and their reviews, and left (2 January 2027, `VERSION` 191; open, owner: the orchestrator)
+
+Nothing here loses work in everyday use; where it could, it says so.
+
+- **A copy's work that its list does not show.** Saves made in a copy on no branch, and then left, go with the copy when it is thrown away. A stash or a second branch made in a copy is kept, but no screen shows it (384, review 390 N4).
+- **The list of copies does not walk.** A broken `.git` inside a copy reads "Nothing new" there, while a merge keeps the copy (390 N2). The panel's count of keys can also be too low (388). A team's panel says "perhaps because something is using its files" for a copy that is kept for another reason the merge did say (395 N2).
+- **Between the last look and the act** lie a few milliseconds for a send, and about a quarter of a second while git itself writes 5,000 files. A file made in that time by another program can be written over (391; the same in every merge).
+- **Locks not looked at:** one held by a git inside Windows' own Linux, one on a shared drive (always counts as held), and `HEAD.lock` and the others beside the branches (384).
+- **A merge tells a stranger's saves by two signs only.** A save the person made on another branch of theirs after the copy was made, and not online, counts as the copy's own (393). With the copy's record emptied twice on purpose, an unfinished branch can be merged in silence (396 N4, contrived). A copy brought back from the archive whose record ran out after 90 days may be refused though its saves are its own; back on its own branch it merges (396 N5).
+- **Saves that somebody else merged in with "Get the latest"** are not offered for bringing back (391, the ruling's own words).
+- **Line ends:** hidden saves made before 191 come back by the folder's own settings, as before. "Bring them back" refuses while `.git/info/attributes` holds any rule, and says it "changes files" also for a rule that does not (396 N3). Links come back as plain files where git's `core.symlinks` is off, as Git for Windows sets it.
+- **Keys:** an Agent's own push card does not say that a save holds keys; values of the Vault and keys written in a PDF's own font codes are not matched (388). When the online main line is not on this computer, a new branch is looked at from its first save, so keys already online are asked about again (392, point 5).
+- **Sharing needs git 2.31 or later** (an older one should fail, not send elsewhere; not run). "Get the latest" in a folder that holds only part of its history stops part-way, before 191 too (394).
+- **A folder with saves that stands on an empty new branch** (`git switch --orphan`) says "This folder has no history yet." Untrue, nothing lost (395 N1).
+- **No test fails without them:** the names drawn in `merge_writes._named`, the refusal "in the way" (`merge_writes.py`), the `changes` door calling `as_shown`, the clash names (`SaveAndShare.tsx`), `history_back.let_in` putting key files first, a file at a pointer's place counted as left out (`history_copies.py`), `one.exact and` in `history.py`.
+- **Small mends made after review 396** (a rules file longer than 1 MiB counts as set; a hidden save is kept when rules came while it was written back; a copy that holds read-only files can be thrown away on Windows) are read by another model with 357's review.
+
+## Found by the run of 191 on Windows (1 and 2 January 2027; closed)
+
+- **A copy that held a folder with a history of its own could not be thrown away on Windows,** and the reason given was false ("something on this computer is using its files"): git keeps its saves read-only, and our removal did not expect that. Mended. Linux's tests could not see it.
+- Eight tests held only on other systems or by the clock. Of note: **on this computer `git.exe` is a small starter; ending it leaves the real git at work.** The app ends the whole tree of programs; a test that ends git must too.
+- **Seen on the walk, small:** the throw-away question on a Session's strip does not name a folder with its own history (the sentence after a merge does); the strip says "Nothing changed yet" while a new file stands in the copy, until it is looked at again; words typed while a copy is being made are lost; the engine's own line above the message box keeps old counts after a share.

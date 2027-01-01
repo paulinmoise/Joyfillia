@@ -89,3 +89,5 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 ## Verification
 
 Read 1 January 2027. N1 and N2 mended by the orchestrator on `joint-191`, tests seen failing first; a test now holds that older saves are not asked for rules. N3 to N5: known issues with 191.
+
+Merged as `e1572d6a719`, `VERSION` 191, 2 January 2027. What is left of the notes stands in known issues, 2 January.
