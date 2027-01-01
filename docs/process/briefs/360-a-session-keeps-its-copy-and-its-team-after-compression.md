@@ -178,4 +178,4 @@ Built to the orchestrator's smaller job, which replaces the Approach above. Work
 
 ## Verification
 
-(The orchestrator writes this.)
+Run by the orchestrator on Windows on the joined copy: its tests in the whole add-on suite W3 (16,345 passed; the one failure was a test's folder name, mended, 69 passed alone), types 0, lint 0 errors, our screens 2,695 passed, build 0, the engine's diff empty. Merged 1 January 2027 as `ac214f81f65`, `VERSION` 190. Real app: `in_place: true` in every Agent's settings; a Session shortened by hand kept its id, title and place in the list, 18 rows to 13, and every old turn was there on opening it again. **Not run:** a Session on its own copy and a Boss's team through a shortening.

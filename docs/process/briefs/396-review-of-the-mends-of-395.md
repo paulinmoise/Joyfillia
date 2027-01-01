@@ -62,4 +62,30 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
+1 January 2027, Sonnet 5.6, high, Linux. **Verdict: merge.** No block, no should-fix; five notes. `A/` = `joybot-engine/addon/joybot/`.
+
+**395 again.** S1 **gone**: with rules set, Bring them back refuses, writes nothing and keeps the save; cleared, every byte returns (rest: N1, N2). S2 **gone** for an emptied or never-written reflog, and so for git's expiry (rest: N4). N3 **gone**, both sentences.
+
+**The threat note**
+- Mend 1: no new false "all is well" found. Only a written file, or a folder above one, is excused; git cannot write below a file or link, and `came_back` then reads the written file (read). File↔folder and capitals are right.
+- Mend 2: not shut. If the rules stood during Undo all, after clearing it says "Save or undo what changed first"; one more Undo all, then Bring them back, gave every byte. `back_to`, merge and unpack let no hidden save go; the archive refuses too. Saves made before 393 (`main`, 189) are still written by the folder's settings.
+- Mend 3: the first line starts from zeros for a made copy (Team and Session use that road; git 2.39.5 and 2.56.1) and one brought back, branch kept or not (2.56.1). Brought back, then `switch -c`, merges.
+
+**Notes**
+- N1. `A/history.py:451`: only 1 MiB of the rules file is read. 1.2 MB of comments, then `* text eol=crlf` → "ok", CRLF written, save let go. Reproduced; only on purpose. Should: a longer file counts as set.
+- N2. `A/history.py:1234`: rules are asked once, before several git calls; written in between, same loss (read). Should: when `exact`, run `came_back` before letting the save go.
+- N3. `A/history_back.py:39`: "rules ... that change files" is also said for `*.md merge=union`, `diff=markdown`, or a comment after a BOM. Reproduced; nothing lost. Should: say only that the file has rules.
+- N4. `A/copies_found.py:152`: a line from zeros also follows an unborn HEAD. Log emptied, its branch deleted, `switch --orphan`, emptied again, `switch <person's branch>` → merged in silence. Reproduced; contrived.
+- N5. `A/copies_found.py:123`: brought back, reflog expired, left its branch → "1 of the saves ... was not made in it", though it was. Back on its own branch it merges. Reproduced; right to be careful.
+
+**Mends no test holds** (12 breaks, in a copy under `/tmp`)
+- Mend 1 on Linux: the old `_still_there` passes. With Windows' `normcase` faked, 5 tests fail on it. A Linux test could fake it.
+- `one.exact and` (`A/history.py:1234`): dropping it passes. So does the old wording of "cannot tell when" (`A/copies_found.py:117`).
+- Held: folders above, the rules check and its place, the zero id, `_began`. Archive refusal: `test_history_copies.py:1659` (read).
+
+**Ran** (Python 3.14.11, SQLite 3.55.0, git 2.56.1): `test_history.py`, `test_history_undo.py`, `test_history_line_ends.py`, `test_copies_found.py`: 353 passed. `ruff` on the add-on passes. Engine diff empty. No check weakened.
+**Not checked:** Windows (real `normcase`, open files, case renames, its git's reflog), the real app, `test_history_copies.py` and the rest of the suite. The two named skills are not on this machine.
+
 ## Verification
+
+Read 1 January 2027. N1 and N2 mended by the orchestrator on `joint-191`, tests seen failing first; a test now holds that older saves are not asked for rules. N3 to N5: known issues with 191.

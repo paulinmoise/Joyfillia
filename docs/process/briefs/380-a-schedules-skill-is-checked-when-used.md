@@ -141,4 +141,6 @@ If you agree, this closes 380 as written. Then for you: known issues, "A schedul
 
 ## Verification
 
+Run by the orchestrator on Windows on the joined copy: its tests in the whole add-on suite W3 (16,345 passed; the one failure was a test's folder name, mended, 69 passed alone), types 0, lint 0 errors, our screens 2,695 passed, build 0, the engine's diff empty. Merged 1 January 2027 as `ac214f81f65`, `VERSION` 190. **Not run on the real app:** a schedule with a Library skill (its tests only).
+
 1 January 2027. Diff read whole. The road the Report left open (the engine's command line, `hermes kanban create --skill`) shut by the orchestrator on the joined copy with tests seen failing first; the three known failures are real tests now. On Windows: `test_skill_use.py` 51 passed, `test_import_cycles.py` 3 passed, `ruff` clean, the engine's diff empty. "Done when", first line, read as: a Loop's run holds no skill's words. Owed: the whole suite over the joined copy; a look by another model with the next review.

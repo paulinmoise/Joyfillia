@@ -173,4 +173,4 @@ Kept with it: the file's SHA-256 (or "removed"), the kind, and the id of the las
 
 ## Verification
 
-(The orchestrator writes this.)
+Run by the orchestrator on Windows on the joined copy: its tests in the whole add-on suite W3 (16,345 passed; the one failure was a test's folder name, mended, 69 passed alone), types 0, lint 0 errors, our screens 2,695 passed, build 0, the engine's diff empty. Merged 1 January 2027 as `ac214f81f65`, `VERSION` 190. Real app, a live Agent on a key: both changed files had their sentence and the Agent's name, the save's line was proposed, and the save took it (`190-362-save`, `-saved`). **Not run:** an Agent on the plan.

@@ -167,4 +167,4 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Verification
 
-(The orchestrator writes this.)
+Run by the orchestrator on Windows on the joined copy: its tests in the whole add-on suite W3 (16,345 passed; the one failure was a test's folder name, mended, 69 passed alone), types 0, lint 0 errors, our screens 2,695 passed, build 0, the engine's diff empty. Merged 1 January 2027 as `ac214f81f65`, `VERSION` 190. Real app, a team of two on a key: Frank's commands came while he worked. **A fault found and mended:** an Agent named Con showed "It ran no command", because Windows keeps that name for a device and the path reader refuses it (`task_work._is_store`, three tests seen failing first, 39 passed). **Not run:** a worker on the plan.

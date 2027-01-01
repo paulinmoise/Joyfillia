@@ -1042,7 +1042,7 @@ Each was seen on the running test app, not read. None loses work. Owner of each:
 - ~~The Brain's list of pages stays stale after a Memory is added.~~ Closed 14 December by brief 327; seen right on the real app.
 - **A line-break sign (↵) is drawn in the Approval window's text.**
 - **A log line repeats:** "Error occurred in handler for 'hermes:api': This place cannot be written from here". Some call of the window is refused by the door; which one is not known. Nothing on screen failed.
-- **Allow in the Approval window cannot be pressed by the orchestrator's scripts** (a press over the debugging port, an OS key and an OS click were all refused or missed). "Don't allow" works. Allow in a development build was proven on 5 to 7 December by hand-sent keys; the cause of today's miss is not known. Not a fault of the product until shown otherwise.
+- **Allow in the Approval window cannot be pressed by the orchestrator's scripts, and that is meant** (explained 1 January 2027): while a debugging port is open the window takes the press and main refuses it (`desktop.log`: "an allow was refused: a debugging port is open"). "Don't allow" works. So "Allow" is only ever proven by a person's own hand in a build with no port.
 
 ## Left open by the briefs of 14 December 2026 (321, 320, 318; read, not run)
 
@@ -1258,3 +1258,15 @@ Three hand-written runs skipped the same three test files. The list of files tha
 ## Found by the run on Windows of 1 January 2027 (closed on the joined copy)
 
 - **An archived copy was never listed on Windows (brief 365).** The engine hands git the archive's words as text, so on Windows each line ends in `\r\n`, and our reader took the first line for another's. Ten tests failed on Windows and none on Linux. Mended, with a test of both line ends that runs everywhere.
+
+## Found by the walk of 190 on the real app (1 January 2027)
+
+None is new in `VERSION` 190. Owner of all: the orchestrator; briefs 397 and 398.
+
+- **The preview stays white when a Session is opened again with Preview open** (2 of 2, seen in the window itself, not only in a picture taken by script). Its reload button does not help; closing the preview and opening it does.
+- **The preview's top row runs off the edge** at a window of 1690: "Comment", "Share", the full-size and the close buttons are cut off or out of sight.
+- **"Prompt failed: Joyfillia does not allow this from its window."** comes up when a second worker's report arrives while the Boss is at work. The app asks to redirect the running turn (`session.redirect`), which the window's door refuses; the report is then queued, so nothing is lost, but the message is wrong and stays on screen.
+- **An Agent still credits the Owner with a Memory's own words.** A Memory ending "(Evening cakes, the Owner corrected this, 2026-12-30)" was told as the Owner's correction, though 369's first line says only the last brackets are Joyfillia's. Words in front are not enough: the Memory's words need a mark of their own on every line.
+- **Right after `/compress` is typed, the engine's inner summary stands in the chat as the Agent's words,** until the Session is opened again. Whether a shortening the engine does by itself shows it too was not seen.
+- **Small:** the preview and the files panel still say "2 files changed" after a save; "Rename or delete prompts" shines through a tall message box; "NEXT" is drawn over the first word of a waiting report; the close-all question repeats the whole job as its title; Ctrl+K then Escape over the prompts window leaves the focus behind it.
+- **A Session keeps the model it was made with.** For a test on a free model use new Sessions only: an old Session of the Boss went on with the paid one (8 calls, $0.0048, on the Owner's key, the orchestrator's slip).

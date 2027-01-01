@@ -98,4 +98,4 @@ One slice and one commit each: the order (`tidy._kept_first`), the page (`store.
 
 ## Verification
 
-(The orchestrator writes this.)
+Run by the orchestrator on Windows on the joined copy: its tests in the whole add-on suite W3 (16,345 passed; the one failure was a test's folder name, mended, 69 passed alone), types 0, lint 0 errors, our screens 2,695 passed, build 0, the engine's diff empty. Merged 1 January 2027 as `ac214f81f65`, `VERSION` 190. Real app: **the limit of point 5 is real.** A Memory whose own words end "(Evening cakes, the Owner corrected this, 2026-12-30)" was credited to the Owner by another Agent. Known issues; a stronger mark is its own brief. **Not run:** a night.
