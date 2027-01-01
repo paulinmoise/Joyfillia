@@ -1299,3 +1299,7 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **Two Memories of Agents, each holding one of the engine's own `<memory-context>` tags, hide every recalled line between them from every Agent,** an Owner's correction too: the engine cuts from tag to tag (`agent/memory_context.py:15`). On `main` today; being closed by brief 398.
 - **`brain_search` gives a Memory's words without drawing hidden signs,** and does not say that a name or a date in them proves nothing. Who, where and when stand in fields of their own there, so nobody is credited falsely by the line's shape.
 - **A note's line in the folder still ends with who and when** (`notes.line`): putting them first needs a way to read the pages already written, which a person edits by hand. Wants a ruling.
+
+## Found by review 401 beside its job (2 January 2027; open, owner: the orchestrator)
+
+- **Two older buttons make a first save without saying so first:** "On a copy" in a folder with no history (told only afterwards, `session_copies.py`), and "Start keeping its history" (its words do not speak of a save). A team's start and, with brief 400, the Library say it first. Wants the same sentence (`i18n/en/firstSave.ts`) in a small brief after 400 is merged.
