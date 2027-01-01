@@ -183,7 +183,7 @@ def test_a_memory_cannot_smuggle_a_second_line_into_what_agents_are_given(root, 
     given = provider(root, "shema").prefetch("flour Musanze")
 
     _, line = given.splitlines()
-    assert re.match(r"- Frank noted \(Bakery, [0-9-]{10}\): ", line)
+    assert re.match(r"- Frank noted; the Owner did not write or correct this \(Bakery, [0-9-]{10}\): ", line)
     assert json.loads(line[line.index(": ") + 2 :]) == " ".join(forged.split())
 
 

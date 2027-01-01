@@ -78,7 +78,9 @@ def test_the_chief_of_staff_records_into_company_memory_and_everyone_is_given_it
     assert answer["where"] == "Company memory"
     for agent in ("frank", "teta"):
         given = provider(root, agent).prefetch("how long should a report be?")
-        assert "- The Chief of Staff noted, as said by the Owner (Company memory, " in given and 'one page"' in given
+        who = "the Chief of Staff noted, as said by the Owner; the Owner did not write or correct this"
+        assert f"- T{who[1:]} (Company memory, " in given and 'one page"' in given
+        assert search(provider(root, agent), "reports")["memories"][0]["who"] == who
     [kept] = everything(root)
     assert (kept.layer, kept.recorded_by, kept.stated_by_owner, kept.owner_reported) == ("company", "default", False, True)
     assert (kept.source_kind, kept.source_ref) == ("conversation", "s1")

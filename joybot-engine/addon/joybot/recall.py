@@ -37,6 +37,10 @@ _ENGINE_CUTS = re.compile(
 (`sanitize_context`, `agent/memory_context.py`). It cuts from one line to a later one, so two Memories could take out
 every line between them, an Owner's correction too."""
 
+_OWNER_WORD = "owner"
+"""Words that hold this, and that the Owner did not say, are marked (`who_label`): a small model believed a Memory's
+own "the Owner corrected this". Not covered: look-alikes in another alphabet, other languages, the Owner's own name."""
+
 COMPANY = "Company memory"
 
 REMEMBER_TOOL = {
@@ -93,15 +97,21 @@ def where_label(memory: Memory, names: Mapping[int, str]) -> str:
 
 
 def who_label(memory: Memory) -> str:
-    """Who stands behind a Memory. "The Owner" only for the Owner's own hand."""
+    """Who stands behind a Memory, for its line and the search's "who". "The Owner said" only for the Owner's own
+    hand; and words of anyone else that name the Owner are said not to be the Owner's (brief 398)."""
     if memory.stated_by_owner:
         # An Agent that met the old version earlier must see that this one replaces it.
         return "the Owner corrected this" if memory.edited_at else "the Owner said"
+    # Judged as the eye reads the words: a sign that does not show must not split the word.
+    names_owner = _OWNER_WORD in shown.visible(" ".join(memory.text.split()), mark="").casefold()
     # Told by the kind of source, as `notes.who_label` tells it: an Agent may be called "folder".
     if memory.source_kind == "folder":
-        return "changed in the folder" if memory.edited_at else "taken from the folder"
+        # The Owner may have written that note, so it is not said that they did not.
+        said = "changed in the folder" if memory.edited_at else "taken from the folder"
+        return f"{said}; who wrote it is not known" if names_owner else said
     recorder = "the Chief of Staff" if memory.recorded_by == CHIEF_OF_STAFF else memory.recorded_by
-    return f"{recorder} noted, as said by the Owner" if memory.owner_reported else f"{recorder} noted"
+    said = f"{recorder} noted, as said by the Owner" if memory.owner_reported else f"{recorder} noted"
+    return f"{said}; the Owner did not write or correct this" if names_owner else said
 
 
 def date_label(memory: Memory) -> str:
