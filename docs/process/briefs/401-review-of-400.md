@@ -63,28 +63,30 @@ Changing any code, test or other document. The engine's folders. The gaps 400's 
 
 ## Report
 
-**Sonnet 5.6, reading only, 2 January 2027: part 1 of `a7198cc5175`, part 1b of `7b9af9cd839`. Nothing was run. Every finding is "read". Paths are under `joybot-engine/addon/joybot/`.**
+**Sonnet 5.6, reading only, 2 January 2027: part 1 of `a7198cc5175`, 1b of `7b9af9cd839`, 1c of `91bf902a289`. Nothing was run; every finding is "read". Paths are under `joybot-engine/addon/joybot/` or are the engine's.**
 
-**Verdict: block** (F6).
+**Verdict: merge with should-fix (F8), by reading only.** Not before the run: the second mend and its tests have never been run.
 
-**1. Can an Agent load a skill it could not before, beyond the Library's own, unchanged, for a Member? Yes, by F6.** No other way found. Entries go only to Members of a trusted folder; a changed or made-up copy is not trusted; what is asked for in a Workspace or a copy is judged by place and file.
+**1. Can an Agent load a skill it could not before, beyond the Library's own, unchanged, for a Member? No way found, F8's race aside.** Entries go only to Members of a trusted folder; a changed or made-up copy is not trusted; a file in a Workspace or a copy is found by the engine's own steps and judged by place and content.
 **2. Can a first save be made without the sentence being read? Not through 400's doors** (only `first_save is True` saves, sent only from the question, hidden for another Workspace). Two older doors, unchanged, do: "On a copy" (says so afterwards) and "Start keeping its history" (its words speak of no save).
 
-**F1 to F5, by my own steps against the mend: all closed**, F6 aside. F1: the copy is known by where the Session stands, the project's root and the list's entries, not by resolved roots. F2: the entry is asked about as spelled, from the link or from where it leads. F3: both doors write the lists. F4: a skill a copy never had is not found, so nothing waits. F5: every failure says whether the history stays.
+**F1 to F5: closed at `7b9af9cd839`, by my own steps.**
+**F6 (the check read a name otherwise than the engine; also on `main` since brief 368): closed.** `_asked_for` takes `skill_view`'s steps in its order: the name's check, the plugins' list for a name with a colon, the second name and its check, `skill_search_dirs`, `locate_skill`. The other arguments pick no other file: `preprocess` and `task_id` change the words and the de-duplication; `file_path` is served only from inside that skill's folder (`tools/skills_tool_plugin.py:77-81`), and a flat `.md` ignores it. `_skill_view_with_bump` reads `name` with the same default. A stale plugin entry is asked for twice.
+**F7 (open when the engine could not say): closed.** A raised error refuses, and so does the guard's catch-all (`guard.py:1525`). F8 is what is left.
 
-- **F6, blocks. The check looks a name up otherwise than the engine does, so it judges nothing and the engine serves.** `skill_use.py:129-132`; `tools/skills_tool.py:332-383`. The same lines are on `main` since brief 368 (`skill_use.py:79-82`). Should: refused. Steps, each from a Session in the folder or a copy:
-  - `skill_view("plugin:plain-words:.")` with that Library skill changed. The engine drops `plugin:` and looks for `plain-words/.`, which is the skill. The check looks for `plugin/plain-words:.`, finds nothing, and the call goes.
-  - A skill put at `.agents/skills/ns/bare`, `skill_view("plugin:ns:bare")`: served, never judged.
-  - A skill with `name: ""` in its head (or a file `.agents/skills/.md`), `skill_view("")`: the check returns early on a blank name.
-  - `x:` (nothing after the colon): the check also looks for `x/`, the engine does not, so the two can pick different files.
-  - Mend: take the second name from the engine's own `_resolve_plugin_skill` (with no preprocessing; nothing to judge if it served) instead of `replace`, and return early only for a name that is not text. Stronger, as no name is read twice: judge the `skill_dir` the engine answers with.
-- **F7, should fix. The new rule is open when the engine cannot say** (`_any_changed`): with no recorded skill changed, a skill put by hand goes. The code standard's rule 8 says fail closed. Refusing every `skill_view` while a Workspace has a folder costs the Agent's own skills; say which is meant, or record it.
+**Where the two can still differ:**
+- **F8, should fix, small.** `skill_use.py:200`: a plugin's skill whose read fails (`tools/skills_tool_plugin.py:133-136`) is answered "there is none", so nothing is judged. Steps: a plugin skill inside a Workspace's folder, unreadable at both of the guard's asks, readable at the engine's. Should: judge the file the list still names, or refuse.
+- A file written between the check's reading and the engine's is served. Inherent to a check before the call; the gap 400 names itself.
 
-**The two ways out, attacked:** `_around` drops only where the Session stands, and a linked copy's entry is still asked; `_agents_own` needs the file inside the data folder; a deeper root of another tier still has its file judged. Paths are compared as text, and folders by both spellings: nothing else found.
-**Newly refused, all with the file in a Workspace's folder:** a skill put in during a Session; a skill from `external_dirs` or `create_dir` that lies in one (a Workspace that is the home folder catches `~/skills`); a person's own project reached through a link inside a Workspace; a copy whose folder is written in its short 8.3 form. Still used: the Agent's own, Joyfillia's (in the data folder), a trusted project outside or around a Workspace, nested Workspaces by the outer's or inner's own record, a folder behind a link or mapped drive.
-**Engine cannot say:** while any recorded skill is changed, every `skill_view`, own skills too, is refused; else all go (F7). **Workspace folder gone:** its skills read as gone and are refused; changing the folder writes the lists anew.
-**Rules:** two of the engine's private helpers are newly read, and `folder._same_place` from another module (standard, rule 3).
-**No test holds** that the check finds what the engine serves for a name with a colon or a blank one. The three rules part 1 named now have tests, unrun.
-**Not checked:** anything run, so no test, cost or picture; whether the guard holds the making of links; the screen tests beyond reading. Cross-model: skipped, no one to ask; the author is another model.
+**The two early refusals: no way past found.** The engine splits at the first colon without trimming (`agent/skill_utils.py:894-897`) and drops only `plugin:`, which is covered; the old `agent-plugin-` rewrite leads only to names a plugin registered. A second stream needs a colon; what is no text fails in the engine. Nothing a person needs is stopped: Windows file names hold no colon; a category named `joybot` is still reached as `joybot/x`. Nit: both say "Try once more", and trying again never helps.
+
+**3. Other ways a project skill's words reach an Agent, unseen by this check (not this brief's):**
+- The person's `/name`, bundles and preloaded skills call `skill_view` directly, with no hook; the command list holds project skills (`agent/skill_commands.py:266`, `:541`; `agent/skill_bundles.py:155`; `tui_gateway/agent_factory.py:625`).
+- `skills_list`, the prompt's index and its turn notes give each project skill's name and description or first line, added or not, changed or not (`tools/skills_tool.py:248-258`; `agent/prompt_builder.py:1422-1424`; `agent/skills_index_delta.py`).
+- A scheduled run calls it directly too (`cron/scheduler_prompt.py:234`), but a Loop with skills is refused (`loops.py`, `JOB_FIELDS`). The file tools read any skill as any file.
+
+**Two ways out (1b):** `_around` and `_agents_own` attacked, nothing found. **Newly refused, all with the file in a Workspace's folder:** a skill put in during a Session; one from `external_dirs` or `create_dir` there (a home-folder Workspace catches `~/skills`); a project reached through a link inside a Workspace; a copy written in its 8.3 form; a plugin's skill there. **Workspace folder gone:** its skills are refused.
+**Rules:** five private helpers of the engine are newly read (a rename now refuses every skill); `_same_place` is now written in `skill_use.py` as well.
+**Not checked:** anything run, so no test, cost or picture; part 2 still owes the probes and the unheld rules broken one at a time; whether the guard holds the making of links; the screen tests beyond reading. Cross-model: skipped, no one to ask; the author is another model.
 
 ## Verification
