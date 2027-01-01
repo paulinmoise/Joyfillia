@@ -3,9 +3,10 @@ import { type ReactNode, useState } from 'react'
 
 import { AgentFace } from '../face'
 import { sizeLabel } from '../files'
-import { closeSession, openSession, reopenSession, useAgents, useConversationRows } from '../hermes'
+import { openSession, reopenSession, useAgents, useConversationRows } from '../hermes'
 import { NoAnswer, whenLabel } from '../history'
 import { t } from '../i18n'
+import { closed, sayClosed } from '../landing'
 import type { ConversationRow } from '../sessions'
 import { size as largeSize } from '../settings/Help'
 import { Tag } from '../ui/components/Badge'
@@ -176,10 +177,11 @@ function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | strin
 
       // Its own Session has nowhere to work now, so it is closed, as on its strip. A worker's Session here is its Boss's.
       if (copy.whose?.kind === 'session' && session && !session.closed) {
-        return closeSession(session.row.id).then(
-          () => null,
-          () => text.notClosed
-        )
+        if (!(await closed(session.row.id))) {
+          return text.notClosed
+        }
+
+        sayClosed()
       }
     })
   }

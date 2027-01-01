@@ -41,10 +41,15 @@ export async function closeFromList({ onScreen, ...session }: Omit<Landing, 'lin
   if (onScreen) {
     await land(session.agentId, session.folder, t.shell.landing.closed)
   } else {
-    host.notify({ kind: 'success', message: t.shell.landing.closed })
+    sayClosed()
   }
 
   return true
+}
+
+/** The one message for a Session closed from Joyfillia's screens that moved nobody. */
+export function sayClosed(): void {
+  host.notify({ kind: 'success', message: t.shell.landing.closed })
 }
 
 async function land(agentId: string, folder: string, line: string): Promise<void> {
@@ -57,9 +62,9 @@ async function land(agentId: string, folder: string, line: string): Promise<void
   host.notify({ kind: 'success', message: line, persistent: true })
 }
 
-/** Close the Session, and say whether it is closed. The engine's close resolves when it failed too, and then
- *  puts the Session back on the list of open ones: that list is what tells. */
-async function closed(conversationId: string): Promise<boolean> {
+/** Close the Session, and say whether it is closed. No message comes with it. The engine's close resolves when
+ *  it failed too, and then puts the Session back on the list of open ones: that list is what tells. */
+export async function closed(conversationId: string): Promise<boolean> {
   try {
     await closeSession(conversationId)
   } catch {
