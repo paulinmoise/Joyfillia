@@ -82,3 +82,10 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 - **Not done, not seen:** Windows, the real app, a real online service and its sign-in, a git older than 2.56, how the question looks. The two named skills were not loaded.
 
 ## Verification
+
+1 January 2027, the orchestrator. Every line of the add-on's and the screen's diff read; in scope, no new dependency, no key, no check loosened. Joined on `joint-191` (`3550f07474f`); `ruff` on the join passes.
+
+- `test_older_saves_hidden_by_a_false_line…` held the rule from before brief 391. git reads no such line now, so nothing is hidden: the key is found and asked about, and nothing is sent. The test says that now (`test_a_false_line_hides_no_older_save_from_the_look`).
+- The hook of `…finding_6_a_push_the_online_copy_declines…` got its run permission, so the test also holds on Linux.
+- Read for what the new way of calling git could break: the branches stay the folder's own in spite of the empty common place (git's own file store does not go by `GIT_COMMON_DIR`), and a git older than 2.31 finds no such remote and fails.
+- **Not run here:** any test of this branch, on Windows or not (the whole suite of 190 holds the computer); the real app; a real online copy. Owed before the merge as VERSION 191, after the review with 391 and 393 (brief 395).

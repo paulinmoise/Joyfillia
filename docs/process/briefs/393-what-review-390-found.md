@@ -95,3 +95,8 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 **Not done or not seen:** Windows, the real app, the new sentences on a screen. `VERSION` untouched.
 
 ## Verification
+
+1 January 2027, the orchestrator. Every line of the add-on's and the screens' diff read, and every test line that went away: those are the counts of git's calls and S5's untrue sentences, as the Report says. In scope, no new dependency, no key, no check loosened. Joined on `joint-191` (`c3ab45cedb8`, with 394). `ruff` on the join passes; the engine diff is empty.
+
+- **The gap in S2 that the builder names is accepted for now:** a save the person makes on another branch of theirs after the copy was made, with that branch in the copy too and not online, counts as the copy's own. git keeps no sign that tells them apart. In known issues with the merge of 191.
+- **Not run here:** any test of this branch, on Windows or not (the whole suite of 190 holds the computer). The line-end faults were found because this computer has `core.autocrlf=true`, so `test_history_line_ends.py` and `test_history_undo.py` on Windows decide K2. The real app is owed too. All before the merge as VERSION 191, after review 395.
