@@ -1,12 +1,24 @@
 import { type ReactNode, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { Workspace } from '../brain/api'
+import { timedOut, type Workspace } from '../brain/api'
 import { startGuided } from '../chat/GuidedSession'
 import { startSession, useAgents } from '../hermes'
 import { t } from '../i18n'
 import { library as text } from '../i18n/en/library'
-import { AsksToReplace, guidedOf, type ItemState, KINDS, libraryApi, type LibraryItem, sentenceOf } from '../library/api'
+import { AddQuestion } from '../library/AddQuestion'
+import {
+  guidedOf,
+  type ItemState,
+  KINDS,
+  libraryApi,
+  type LibraryItem,
+  nextQuestion,
+  NO_YES,
+  type Question,
+  sentenceOf,
+  type Yes
+} from '../library/api'
 import { ICONS, ItemPage, tint } from '../library/ItemPage'
 import { canBeAdded, isAdded, isUsed, type KindFilter, narrow, sectionsOf } from '../library/model'
 import { StoreShelf } from '../library/StoreShelf'
@@ -33,7 +45,9 @@ export function Library() {
   const [chosenId, setChosenId] = useState<null | string>(null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string[]>([])
-  const [question, setQuestion] = useState<null | { item: LibraryItem; seen: null | string; sentence: string }>(null)
+  const [asked, setAsked] = useState<null | (Question & { item: LibraryItem; workspaceId: number })>(null)
+  // A yes about one Workspace's folder is never given to another's.
+  const question = asked && asked.workspaceId === target?.id ? asked : null
   // Stage 7, phase 14a (brief 131): the store is the Library's second shelf, "From other people" (JF-29).
   const [which, setWhich] = useState<'others' | 'own'>('own')
 
@@ -44,7 +58,7 @@ export function Library() {
   const shown = narrow(items, kind, query)
   const chosen = items.find(item => item.id === chosenId) ?? null
 
-  const add = async (item: LibraryItem, replace: boolean | string = false) => {
+  const add = async (item: LibraryItem, said: Yes = NO_YES) => {
     if (!target) {
       return
     }
@@ -57,19 +71,31 @@ export function Library() {
 
     setBusy(true)
     setSaid([])
-    setQuestion(null)
+
+    // The first save may take minutes: its question stays, and says that it runs.
+    if (!said.firstSave) {
+      setAsked(null)
+    }
 
     try {
-      const result = await libraryApi.add(target.id, item.id, replace)
+      const result = said.firstSave
+        ? await libraryApi.add(target.id, item.id, said.replace, true)
+        : await libraryApi.add(target.id, item.id, said.replace)
+
+      setAsked(null)
 
       const members = target.memberIds.map(id => ({ id, name: agents.find(agent => agent.id === id)?.name || id }))
 
       setSaid(wordsOfAdding(item, target.name, result, items, members))
     } catch (error) {
-      if (error instanceof AsksToReplace) {
-        setQuestion({ item, seen: error.seen, sentence: error.message })
-      } else {
-        setSaid([sentenceOf(error, 422) ?? sentenceOf(error, 404) ?? text.said.failed])
+      const next = nextQuestion(error, said)
+
+      setAsked(next && { ...next, item, workspaceId: target.id })
+
+      if (!next) {
+        const silent = said.firstSave && timedOut(error) ? text.history.noAnswer : text.said.failed
+
+        setSaid([sentenceOf(error, 422) ?? sentenceOf(error, 404) ?? silent])
       }
     } finally {
       setBusy(false)
@@ -171,13 +197,21 @@ export function Library() {
       {said.map(line => (
         <Notice key={line}>{line}</Notice>
       ))}
-      {question && (
+      {question?.about === 'history' && (
+        <AddQuestion
+          busy={busy}
+          name={question.item.name}
+          onNo={() => setAsked(null)}
+          onYes={() => void add(question.item, question.yes)}
+        />
+      )}
+      {question?.about === 'replace' && (
         <Glass className="flex shrink-0 flex-wrap items-center gap-3 self-start px-5 py-3" level="group">
           <p className="text-body font-semibold">{text.replace.question(question.sentence)}</p>
-          <Button disabled={busy} onClick={() => void add(question.item, question.seen ?? true)} size="md">
+          <Button disabled={busy} onClick={() => void add(question.item, question.yes)} size="md">
             {text.replace.yes}
           </Button>
-          <Button onClick={() => setQuestion(null)} size="md" variant="outline">
+          <Button onClick={() => setAsked(null)} size="md" variant="outline">
             {text.replace.no}
           </Button>
         </Glass>
@@ -229,6 +263,7 @@ export function Library() {
               <ItemPage
                 added={isAdded(added, chosen)}
                 busy={busy}
+                insideHistory={shelf.history === 'inside-history'}
                 item={chosen}
                 onAdd={() => void add(chosen)}
                 onRemoved={lines => {

@@ -364,13 +364,16 @@ export const storeApi = {
   async look(id: string): Promise<null | StoreLook> {
     return parseStoreLook(await call<unknown>('/online/store/look', { method: 'POST', body: { item_id: id } }))
   },
-  /** The Owner's press "Add to" a Workspace for a Library item he looked at. Throws `AsksToReplace` for a
-   *  second design pack until asked with `replace`, like `libraryApi.add`. */
-  async add(staged: string, workspaceId: number, replace: boolean | string = false): Promise<AddResult> {
+  /** The Owner's press "Add to" a Workspace for a Library item he looked at. Throws the two questions of
+   *  `libraryApi.add`, until asked with their yes. */
+  async add(staged: string, workspaceId: number, replace: boolean | string = false, firstSave = false): Promise<AddResult> {
+    const { body, wait } = yesTo({ replace, firstSave })
+
     try {
       const wire = await call<{ added?: Raw; trust?: AddResult['trust'] }>('/online/store/add', {
         method: 'POST',
-        body: { staged, workspace_id: workspaceId, ...yesTo(replace) }
+        body: { staged, workspace_id: workspaceId, ...body },
+        ...wait
       })
 
       const added = isObject(wire?.added) ? wire.added : {}
@@ -390,7 +393,8 @@ export const storeApi = {
           yours: strings(added.yours),
           stuck: strings(added.stuck),
           left: typeof added.left === 'string' ? added.left : null,
-          already: added.already === true
+          already: added.already === true,
+          history: added.history === true
         },
         trust: wire?.trust ?? { changed: [], failed: [] }
       }

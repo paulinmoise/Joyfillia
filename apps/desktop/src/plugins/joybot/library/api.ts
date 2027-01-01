@@ -1,6 +1,6 @@
 // Calls to the Library in JoyBot's web API (joybot-engine/addon/joybot/dashboard/plugin_api.py),
 // and the one place its snake_case shapes become the shapes the screens use.
-import { call } from '../brain/api'
+import { call, LONG_WAIT_MS } from '../brain/api'
 
 export const KINDS = ['skill', 'starter-kit', 'design-pack', 'guided', 'prompt'] as const
 export type Kind = (typeof KINDS)[number]
@@ -52,6 +52,8 @@ export interface Added {
   /** Where what is left of the replaced pack's skill is, when it could not be deleted whole. */
   left: null | string
   already: boolean
+  /** Whether the folder's history was started for it, with a first save. */
+  history: boolean
 }
 
 interface WireAdded {
@@ -66,6 +68,7 @@ interface WireAdded {
   stuck?: string[]
   left?: null | string
   already?: boolean
+  history?: boolean
 }
 
 /** Whether the Agents' trust lists could be written again; `failed` is a Member that could not be updated. */
@@ -155,7 +158,8 @@ const toAdded = (wire: WireAdded): Added => ({
   yours: wire.yours ?? [],
   stuck: wire.stuck ?? [],
   left: wire.left ?? null,
-  already: wire.already === true
+  already: wire.already === true,
+  history: wire.history === true
 })
 
 /** The add-on's own sentence from a refused call (404, 409 or 422), else null. The desktop bridge
@@ -164,7 +168,7 @@ export function sentenceOf(error: unknown, status: 404 | 409 | 422): null | stri
   return textIn(error, status, 'detail')
 }
 
-function textIn(error: unknown, status: number, field: 'detail' | 'seen'): null | string {
+function textIn(error: unknown, status: number, field: 'asks' | 'detail' | 'seen'): null | string {
   const message = error instanceof Error ? error.message : ''
   const body = new RegExp(`(?:^|\\s)${status}: (\\{.*\\})\\s*$`, 's').exec(message)?.[1]
 
@@ -250,15 +254,57 @@ export class AsksToReplace extends Error {
   }
 }
 
+/** The item brings a skill and the folder keeps no history: the add-on starts one, with a first save of the person's
+ *  files, only on a yes to a question that says so (`AddQuestion`). */
+export class AsksForHistory extends Error {}
+
 /** The question of a failed "add", or null when it failed for another reason. */
-export function questionOf(error: unknown): AsksToReplace | null {
+export function questionOf(error: unknown): AsksForHistory | AsksToReplace | null {
   const question = sentenceOf(error, 409)
 
-  return question ? new AsksToReplace(question, textIn(error, 409, 'seen')) : null
+  if (!question) {
+    return null
+  }
+
+  return textIn(error, 409, 'asks') === 'history'
+    ? new AsksForHistory(question)
+    : new AsksToReplace(question, textIn(error, 409, 'seen'))
 }
 
-/** What a yes to that question sends: `replace` is true, or the fingerprint the question brought. */
-export const yesTo = (replace: boolean | string) => (replace ? { replace: true, ...(typeof replace === 'string' ? { seen: replace } : {}) } : {})
+/** What the person said yes to before an item is added: `replace` is true, or the fingerprint its question brought. */
+export interface Yes {
+  replace: boolean | string
+  firstSave: boolean
+}
+
+export const NO_YES: Yes = { replace: false, firstSave: false }
+
+/** One question before an item is added. `yes`: what a yes to it sends, with every yes said before it. */
+export interface Question {
+  about: 'history' | 'replace'
+  sentence: string
+  yes: Yes
+}
+
+/** What an "add" that was asked with `said` must ask next, or null when it failed for another reason. */
+export function nextQuestion(error: unknown, said: Yes): null | Question {
+  if (error instanceof AsksForHistory) {
+    return { about: 'history', sentence: error.message, yes: { ...said, firstSave: true } }
+  }
+
+  return error instanceof AsksToReplace
+    ? { about: 'replace', sentence: error.message, yes: { ...said, replace: error.seen ?? true } }
+    : null
+}
+
+/** How those yeses are sent. A first save of a large folder takes longer than another call. */
+export const yesTo = ({ replace, firstSave }: Yes) => ({
+  body: {
+    ...(replace ? { replace: true, ...(typeof replace === 'string' ? { seen: replace } : {}) } : {}),
+    ...(firstSave ? { first_save: true } : {})
+  },
+  wait: firstSave ? { timeoutMs: LONG_WAIT_MS } : {}
+})
 
 /** The skill to remove was changed since its question was drawn: nothing was removed, and it is asked again. */
 export class AsksAgain extends Error {}
@@ -267,13 +313,15 @@ export interface Shelf {
   items: LibraryItem[]
   added: string[]
   states: Record<string, ItemState | undefined>
+  /** Why the Workspace's folder keeps no history; null when it does, or when no Workspace is asked for. */
+  history: 'inside-history' | 'no-history' | null
 }
 
 export const libraryApi = {
   /** The whole shelf, the ids of what is added to that Workspace, and what is so about each of them. */
   async shelf(workspaceId: null | number): Promise<Shelf> {
     const path = workspaceId === null ? '/library' : `/library?workspace_id=${workspaceId}`
-    const wire = await call<{ items: WireItem[]; added?: string[]; states?: Record<string, unknown> }>(path)
+    const wire = await call<{ items: WireItem[]; added?: string[]; states?: Record<string, unknown>; history?: unknown }>(path)
     const states: Shelf['states'] = {}
 
     for (const [id, told] of Object.entries(wire.states ?? {})) {
@@ -284,14 +332,20 @@ export const libraryApi = {
       }
     }
 
-    return { items: wire.items.map(toItem), added: wire.added ?? [], states }
+    const history = wire.history === 'no-history' || wire.history === 'inside-history' ? wire.history : null
+
+    return { items: wire.items.map(toItem), added: wire.added ?? [], states, history }
   },
-  /** Throws `AsksToReplace` (the question as its message) for a second design pack until asked with `replace`. */
-  async add(workspaceId: number, itemId: string, replace: boolean | string = false): Promise<AddResult> {
+  /** Throws `AsksToReplace` (the question as its message) for a second design pack until asked with `replace`, and
+   *  `AsksForHistory` for a skill in a folder that keeps no history until asked with `firstSave`. */
+  async add(workspaceId: number, itemId: string, replace: boolean | string = false, firstSave = false): Promise<AddResult> {
+    const { body, wait } = yesTo({ replace, firstSave })
+
     try {
       const wire = await call<{ added: WireAdded; trust?: Trust; state?: unknown }>('/library/add', {
         method: 'POST',
-        body: { workspace_id: workspaceId, item_id: itemId, ...yesTo(replace) }
+        body: { workspace_id: workspaceId, item_id: itemId, ...body },
+        ...wait
       })
 
       return { added: toAdded(wire.added), trust: wire.trust ?? NO_TRUST, state: toState(wire.state) }

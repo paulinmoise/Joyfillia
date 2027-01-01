@@ -32,6 +32,7 @@ export function ItemPage({
   added,
   busy,
   state,
+  insideHistory,
   workspace,
   onAdd,
   onRemoved,
@@ -43,6 +44,8 @@ export function ItemPage({
   added: boolean
   busy: boolean
   state: ItemState | undefined
+  /** The Workspace's folder is inside a larger one that keeps the history, so no skill would be used there. */
+  insideHistory: boolean
   workspace: null | Workspace
   onAdd: () => void
   onRemoved: (lines: string[]) => void
@@ -133,6 +136,8 @@ export function ItemPage({
         <NotUsed state={state} workspace={workspace.name} />
       ) : state?.why === 'prompt-gone' && workspace ? (
         <p className="text-body font-semibold">{text.why['prompt-gone'](workspace.name)}</p>
+      ) : insideHistory && usesSkills(item) ? (
+        <p className="text-body font-semibold">{text.why['inside-history']()}</p>
       ) : (
         usesSkills(item) && <p className="text-body text-ink-soft">{text.detail.skillLine(workspace?.name ?? null)}</p>
       )}

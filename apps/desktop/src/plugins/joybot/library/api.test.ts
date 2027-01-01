@@ -4,7 +4,9 @@ const rest = vi.hoisted(() => ({ call: vi.fn() }))
 
 vi.mock('../brain/api', async original => ({ ...(await original<Record<string, unknown>>()), call: rest.call }))
 
-import { AsksAgain, AsksToReplace, libraryApi, sentenceOf, toState } from './api'
+import { LONG_WAIT_MS } from '../brain/api'
+
+import { AsksAgain, AsksForHistory, AsksToReplace, libraryApi, sentenceOf, toState } from './api'
 
 const wireItem = { id: 'shop', kind: 'starter-kit', name: 'A shop page', line: 'One page.', adds: ['site/index.html'], skills: ['plain'], prompts: [] }
 
@@ -122,5 +124,29 @@ describe("the Library's doors, as the engine gives them", () => {
       method: 'POST',
       body: { workspace_id: 3, item_id: 'calm', replace: true, seen: 'def' }
     })
+  })
+
+  it('tells the question about a folder’s history from the one about a design pack, and waits long for its yes', async () => {
+    rest.call.mockRejectedValueOnce(new Error('409: {"detail":"This folder has no history yet.","seen":null,"asks":"history"}'))
+    await expect(libraryApi.add(3, 'plain')).rejects.toBeInstanceOf(AsksForHistory)
+
+    rest.call.mockResolvedValue({ added: { item_id: 'plain', history: true } })
+
+    expect((await libraryApi.add(3, 'plain', false, true)).added.history).toBe(true)
+    expect(rest.call).toHaveBeenLastCalledWith('/library/add', {
+      method: 'POST',
+      body: { workspace_id: 3, item_id: 'plain', first_save: true },
+      timeoutMs: LONG_WAIT_MS
+    })
+
+    rest.call.mockResolvedValue({ added: { item_id: 'plain' } })
+    expect((await libraryApi.add(3, 'plain')).added.history).toBe(false)
+  })
+
+  it('reads why a folder keeps no history, and takes only the two answers it knows', async () => {
+    for (const [told, read] of [['no-history', 'no-history'], ['inside-history', 'inside-history'], [null, null], ['later', null], [undefined, null]]) {
+      rest.call.mockResolvedValueOnce({ items: [], added: [], history: told })
+      expect((await libraryApi.shelf(3)).history).toBe(read)
+    }
   })
 })

@@ -1,5 +1,7 @@
 // A Session becomes a Boss (brief 016): the dialog of JF-12, the BOSS mark and its workers in the
 // list, the team's terminal panes, Merge what is done and the clash card of JF-02.
+import { firstSave } from './firstSave'
+
 export const team = {
   dialog: {
     title: 'Split this into workers',
@@ -22,9 +24,8 @@ export const team = {
     bossLeftOut: (boss: string) => `Left out, ${boss} is the Boss.`,
     unsaved: 'Your folder has changes that are not saved. Starting saves them first, so every worker starts from them.',
     unsavedLine: 'Saved before the workers started',
-    noHistory: 'This folder has no history yet.',
-    noHistoryNote:
-      'Starting the workers keeps one from now on, and first saves the files in it, those with keys or passwords too. It does not save what the folder’s own rules leave out, a folder with a history of its own, or Joyfillia’s notes. The history stays on this computer unless you share it.',
+    noHistory: firstSave.title,
+    noHistoryNote: firstSave.note('Starting the workers'),
     noWorkers: 'Add a worker to start.',
     budget: 'Budget for this Mission',
     reportsTo: (boss: string) => `Each one reports to ${boss} when it is done`,
