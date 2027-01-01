@@ -16,7 +16,7 @@ import {
   useLiveStatuses
 } from '../hermes'
 import { t } from '../i18n'
-import { closeFromList } from '../landing'
+import { closeAndSay } from '../landing'
 import { openGetPro } from '../licence/proDialog'
 import { closedIn, type ConversationRow, inFolder, inOwnersOrder, moved, type Session, sessionsIn } from '../sessions'
 import { type Team, workerState } from '../team/api'
@@ -237,7 +237,7 @@ export function Sessions({
     setNotClosed(null)
     setClosed(now => new Set(now).add(session.id))
 
-    const done = await closeFromList({ conversationId: session.id, agentId: session.agentId, folder: workspace.folder ?? '', onScreen })
+    const done = await closeAndSay({ conversationId: session.id, agentId: session.agentId, folder: workspace.folder ?? '', onScreen })
 
     // It did not close: it comes back, and says so.
     if (!done) {

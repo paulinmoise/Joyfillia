@@ -1,7 +1,8 @@
 // Where a person lands when Joyfillia closes the Session they are in: a new Session with the same Agent in the
 // same folder, with one line that says what happened. Home when a new Session may not start. Nothing new when
 // the close failed. Closing a Session that is not on screen moves nobody. Called by the strip of a Session on
-// a copy (chat/OnACopy.tsx), a finished team (team/CloseAllKeeper.tsx) and the list of Sessions (shell/Sessions.tsx).
+// a copy (chat/OnACopy.tsx), a finished team (team/CloseAllKeeper.tsx), the list of Sessions (shell/Sessions.tsx)
+// and "Throw it away" under Copies (shell/Copies.tsx).
 
 import { host } from '@hermes/plugin-sdk'
 
@@ -30,26 +31,25 @@ export async function closeAndLand({ conversationId, agentId, folder, line }: La
 }
 
 /**
- * The Owner's "Close" in the list of Sessions: the open one lands as above, another moves nobody, and each says
- * "Closed". False when it did not close: nothing is said here, the row says it.
+ * Close a Session from a list of them: the one on screen lands as above, another moves nobody, and one message
+ * says it, `line` on a landing. False when it did not close: nothing is said here, the list says it.
  */
-export async function closeFromList({ onScreen, ...session }: Omit<Landing, 'line'> & { onScreen: boolean }): Promise<boolean> {
+export async function closeAndSay({
+  onScreen,
+  line = t.shell.landing.closed,
+  ...session
+}: Omit<Landing, 'line'> & { line?: string; onScreen: boolean }): Promise<boolean> {
   if (!(await closed(session.conversationId))) {
     return false
   }
 
   if (onScreen) {
-    await land(session.agentId, session.folder, t.shell.landing.closed)
+    await land(session.agentId, session.folder, line)
   } else {
-    sayClosed()
+    host.notify({ kind: 'success', message: t.shell.landing.closed })
   }
 
   return true
-}
-
-/** The one message for a Session closed from Joyfillia's screens that moved nobody. */
-export function sayClosed(): void {
-  host.notify({ kind: 'success', message: t.shell.landing.closed })
 }
 
 async function land(agentId: string, folder: string, line: string): Promise<void> {
@@ -64,7 +64,7 @@ async function land(agentId: string, folder: string, line: string): Promise<void
 
 /** Close the Session, and say whether it is closed. No message comes with it. The engine's close resolves when
  *  it failed too, and then puts the Session back on the list of open ones: that list is what tells. */
-export async function closed(conversationId: string): Promise<boolean> {
+async function closed(conversationId: string): Promise<boolean> {
   try {
     await closeSession(conversationId)
   } catch {

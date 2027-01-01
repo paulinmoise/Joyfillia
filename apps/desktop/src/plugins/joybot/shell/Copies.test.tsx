@@ -14,7 +14,10 @@ const engine = vi.hoisted(() => ({
   storedConversation: vi.fn(),
   openSession: vi.fn(),
   reopenSession: vi.fn(),
-  closeSession: vi.fn()
+  closeSession: vi.fn(),
+  startSession: vi.fn(),
+  goHome: vi.fn(),
+  onScreen: vi.fn()
 }))
 
 vi.mock('../brain/api', async original => ({ ...(await original<typeof BrainApi>()), call }))
@@ -23,6 +26,7 @@ vi.mock('../hermes', () => ({
   useConversationRows: () => engine.rows,
   useAgents: () => ({ agents: ['frank', 'shema', 'teta'].map(id => ({ id, name: id[0].toUpperCase() + id.slice(1) })), reach: 'ready' })
 }))
+vi.mock('../brain/useBrain', () => ({ useWorkspaces: () => [{ id: 4, name: 'MenyaAI', folder: 'D:\\Work\\MenyaAI' }] }))
 vi.mock('../face', () => ({ AgentFace: ({ id }: { id: string }) => <i data-testid={`face-${id}`} /> }))
 
 import { Copies } from './Copies'
@@ -254,6 +258,17 @@ describe('throwing away', () => {
     expect(engine.closeSession).toHaveBeenCalledWith('c-1')
     // One message, in Joyfillia's words (brief 402).
     await waitFor(() => expect(notify.mock.calls).toEqual([[{ kind: 'success', message: 'Closed. You find it under Closed in the list.' }]]))
+  })
+
+  it('lands in a new Session in the folder when the copy thrown away was of the Session on screen', async () => {
+    engine.onScreen.mockImplementation((id: string) => id === 'c-1')
+    show()
+    fireEvent.click((await row('Birthday page')).getByText('Throw it away'))
+    fireEvent.click(await screen.findByText('Yes, throw it away'))
+
+    const line = 'The copy was thrown away. MenyaAI’s folder stays as it is.'
+    await waitFor(() => expect(notify.mock.calls).toEqual([[{ kind: 'success', message: line, persistent: true }]]))
+    expect(engine.startSession).toHaveBeenCalledWith('frank', 'D:\\Work\\MenyaAI')
   })
 
   it("leaves the Boss's Session open when a worker's copy goes", async () => {

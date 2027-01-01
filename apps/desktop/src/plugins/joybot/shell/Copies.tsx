@@ -1,12 +1,13 @@
 import { useQuery } from '@hermes/plugin-sdk'
 import { type ReactNode, useState } from 'react'
 
+import { useWorkspaces } from '../brain/useBrain'
 import { AgentFace } from '../face'
 import { sizeLabel } from '../files'
-import { openSession, reopenSession, useAgents, useConversationRows } from '../hermes'
+import { onScreen, openSession, reopenSession, useAgents, useConversationRows } from '../hermes'
 import { NoAnswer, whenLabel } from '../history'
 import { t } from '../i18n'
-import { closed, sayClosed } from '../landing'
+import { closeAndSay } from '../landing'
 import type { ConversationRow } from '../sessions'
 import { size as largeSize } from '../settings/Help'
 import { Tag } from '../ui/components/Badge'
@@ -149,6 +150,7 @@ function useOwners(read: CopiesRead): (whose: Whose) => Owner {
 
 function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | string; read: CopiesRead; workspaceId: number }) {
   const ownerOf = useOwners(read)
+  const workspace = useWorkspaces().find(one => one.id === workspaceId)
   const [asking, setAsking] = useState<FolderCopy | null>(null)
   const now = new Date()
 
@@ -177,11 +179,15 @@ function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | strin
 
       // Its own Session has nowhere to work now, so it is closed, as on its strip. A worker's Session here is its Boss's.
       if (copy.whose?.kind === 'session' && session && !session.closed) {
-        if (!(await closed(session.row.id))) {
-          return text.notClosed
-        }
+        const done = await closeAndSay({
+          conversationId: session.row.id,
+          agentId: agentOf(session.row),
+          folder: workspace?.folder ?? '',
+          onScreen: Boolean(workspace?.folder) && onScreen(session.row.id),
+          line: workspace && t.shell.onACopy.thrownAway(workspace.name)
+        })
 
-        sayClosed()
+        return done ? null : text.notClosed
       }
     })
   }
