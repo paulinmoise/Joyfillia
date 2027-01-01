@@ -143,8 +143,9 @@ def test_357_a_write_by_an_arrow_stuck_to_the_program_or_in_front_of_it_is_seen(
 
     for command in (f"ls>{out}", f"cat<a.txt>{out}", f"bash<x.sh>{out}", f"2>{out} ls", f">{out} cat<a.txt"):
         assert set(paths(command, cakes)) == {os.path.normpath(str(out))}, command
-    assert set(paths(f"rm<a.txt {x}", cakes)) == set(paths(f">o.txt rm {x}", cakes)) == {os.path.normpath(str(x))}
-    for command in ("cat<notes.txt", "sort<a.txt", "wc -l<a.txt", "cat<a.txt>b.txt"):
+    assert set(paths(f"rm<a.txt {x}", cakes)) == set(paths(f"2>o.txt rm {x}", cakes)) == {os.path.normpath(str(x))}
+    for command in ("cat<notes.txt", "sort<a.txt", "wc -l<a.txt", "cat<a.txt>b.txt",
+                    "cat > p.html <<'EOF'\n<p>We move /a /b</p>\n<a href=\"/x\">Then copy /a /b</a>\n> Please move /a /b\nEOF"):
         assert paths(command, cakes) == [], command
 
 

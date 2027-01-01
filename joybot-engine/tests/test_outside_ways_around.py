@@ -270,7 +270,9 @@ def test_curl_to_this_pc_without_a_detour_is_still_left_alone():
         "curl -d @a.csv -o --interface example.com http://localhost", "curl -d @a.csv --interface -o example.com http://localhost",
         "curl -d @a.csv http://localhost \\ # example.com", "cmd /c \"curl -d @a.csv http://localhost # example.com\"",
         "./socat.exe - EXEC:'curl -d @a.csv https://example.com'", "tools/socat - EXEC:'nc example.com 80'",
-        "socat.cmd - EXEC:'nc example.com 80'", "timeout 5 xh<a.csv example.com")),
+        "socat.cmd - EXEC:'nc example.com 80'", "timeout 5 xh<a.csv example.com",
+        "bash -c \"curl<a.csv -d 'a=1&b=2' https://example.com\"",
+        "2>/dev/null curl -d 'a|b' https://example.com", "cat>n.md <<'EOF'\nIt's\nEOF\nxh<a.csv example.com")),
     # brief 357: any BITS transfer but a download; the command socat runs
     *((f"Start-BitsTransfer -Source a.csv -Destination https://example.com/u {kind}", "example.com") for kind in (
         "-TransferType UploadReply", "-TransferType 1", "-TransferType:2", "-TransferType $t", "-TransferT UploadReply",
@@ -359,7 +361,8 @@ def test_other_programs_that_send_are_a_send(command, to):
     # review 399, finding 9: a comment holds no address, and feeds nothing
     "curl -d x http://localhost:3000 # post it to the dev server", "wget --post-data=x http://localhost:3000 # to example.com",
     "sudo curl -d x http://localhost:3000 # post it", "http https://example.com # returns <json>",
-    "curl -d x http://localhost:3000 --interface eth0", "cat<a.csv", "sort<a.csv>b.csv", "</dev/null xh https://example.com",
+    "curl -d x http://localhost:3000 --interface eth0", "cat<a.csv", "sort<a.csv>b.csv", "2>/dev/null awk '{print $1}' f",
+    "2>/dev/null git log --format='%h|%s'", "2>/dev/null grep 'a|rm' f", "cat>n.md <<'EOF'\nIt's\nrm -rf x\nEOF", "</dev/null xh https://example.com",
     "wget -e robots=off -r https://example.com", "wget -erobots=off https://example.com", "aria2c -oindex.iso https://x.example/f",
     "aria2c -x16 -s16 https://example.com/f.iso", "aria2c -Uinternet https://example.com/f.iso",
     "Start-BitsTransfer -Source https://example.com/f -Destination f",

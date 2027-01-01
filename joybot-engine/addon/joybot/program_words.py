@@ -159,19 +159,23 @@ def git_tool_lines(given: list[str]) -> list[str]:
 class Word(str):
     """A word as the one lexer read it (`handed.pieces`), with what only that knows: `signs`, where its `<` and `>`
     outside quotes stand, and `unsure`, those behind a `\\`, a `^` or a backtick, which one shell takes as a letter and
-    another as an arrow, or in a comment; and `comment`, that it stands behind the `#` of the line bash itself runs.
-    Equal to the plain `str`, so no rule reads other words for it. What is made from one (a slice, `lower()`) is a
-    plain `str`, which tells nothing of its quotes: only `arrows` may say what it holds. Two words that are equal may
-    differ in their marks, so nothing that takes words may be cached by them."""
+    another as an arrow, or in a comment; and `place`: COMMENT behind a `#`, OURS when bash itself runs that line, TEXT in
+    a here-document stuck to its program (`cat<<EOF`), whose lines are read on as commands. Equal to the plain `str`,
+    so no rule reads other words for it. What is made from one (a slice, `lower()`) is a plain `str`, which tells
+    nothing of its quotes: only `arrows` may say what it holds. Two words that are equal may differ in their marks, so
+    nothing that takes words may be cached by them."""
 
     signs: tuple[int, ...]
     unsure: frozenset[int]
-    comment: bool
+    place: str
 
-    def __new__(cls, text: str, signs: Iterable[int] = (), unsure: Iterable[int] = (), comment: bool = False) -> Word:
+    def __new__(cls, text: str, signs: Iterable[int] = (), unsure: Iterable[int] = (), place: str = "") -> Word:
         made = super().__new__(cls, text)
-        made.signs, made.unsure, made.comment = tuple(signs), frozenset(unsure), comment
+        made.signs, made.unsure, made.place = tuple(signs), frozenset(unsure), place
         return made
+
+
+COMMENT, OURS, TEXT = "comment", "our comment", "text"
 
 
 class Arrow(NamedTuple):
@@ -188,12 +192,16 @@ _LOOKS = re.compile(r"(\d*|&)([<>]+)")
 _STREAM = re.compile(r"\d*|&")
 
 
+def _signs(word: str) -> set[int]:
+    looks = None if isinstance(word, Word) else _LOOKS.match(word)
+    return set(word.signs) if isinstance(word, Word) else set(range(*looks.span(2))) if looks else set()
+
+
 def arrows(word: str) -> tuple[str, str, list[Arrow]]:
     """A word's part in front of its arrows, the part from the first one on, and the arrows: `evil.example<.env` is a
     host and an arrow, `'</dev/null'` in quotes is neither. The one place that says so. A word that lost its marks is
     never proof that it holds none: it is read as it looks, an arrow where it starts like one, and never `sure`."""
-    marked, looks = isinstance(word, Word), _LOOKS.match(word)
-    signs = set(word.signs) if marked else set(range(*looks.span(2))) if looks else set()
+    marked, signs = isinstance(word, Word), _signs(word)
     starts = sorted(at for at in signs if at - 1 not in signs)
     if not starts:
         return word, "", []
@@ -208,9 +216,10 @@ def arrows(word: str) -> tuple[str, str, list[Arrow]]:
     return Word(word[:front]), Word(word[front:], (at - front for at in word.signs), (at - front for at in word.unsure)), found
 
 
-def in_comment(word: str) -> bool:
-    """Whether bash takes the word for a part of a comment (`Word.comment`). A word that lost its marks is none."""
-    return isinstance(word, Word) and word.comment
+def not_run(word: str) -> bool:
+    """Whether bash runs no such word: it is in a comment of its own line, or in a here-document (`Word.place`). A word
+    that lost its marks may be run."""
+    return isinstance(word, Word) and word.place in (OURS, TEXT)
 
 
 def _with_its_quotes(word: str) -> str:
@@ -249,6 +258,44 @@ def spelled(word: str) -> str:
     return "".join(parts)
 
 
+_BARE = re.compile(r"(?:[^\s;|&()`<>'\"\\^#]|\\(?=[A-Za-z0-9]))*")
+
+
+def _quoted_whole(text: str) -> str:
+    """A part of a word that holds no arrow, in quotes where it holds what a lexer splits at or takes away."""
+    if _BARE.fullmatch(text):
+        return text
+    if not re.search(r"['$`]", text):
+        return f"'{text}'"
+    return "".join(f"'{part}'" if part[0] in '"\\' else f'"{part}"' for part in re.findall(r'["\\]+|[^"\\]+', text))
+
+
+def _as_read(word: str) -> str:
+    signs, unsure = _signs(word), word.unsure if isinstance(word, Word) else ()
+    made, start = [], 0
+    for at in (*sorted(signs), len(word)):
+        text, sign = word[start:at], word[at:at + 1]
+        ahead = "&" if start and text[:1] == "&" else ""  # `>&1`, `&>f`: one arrow
+        text = text[len(ahead):]
+        beside = text[-1:] if (at in unsure and text[-1:] in ("\\", "^")) or (sign == ">" and text[-1:] == "&") else ""
+        made += [ahead, _quoted_whole(text[:len(text) - len(beside)]), beside, sign]
+        start = at + 1
+    return "".join(made) or "''"
+
+
+def rewritten(words: list[str]) -> str:
+    """Words as a line that the lexer reads back as the same words with the same marks: nothing more split off, nothing
+    joined (`handed.read` hands it on; `handed.joined` quotes a space only, and rules count on what it shows). What a
+    `$` or a backtick stood in is not known, so it is never put in `'`: a reader takes it as filled in when it runs,
+    which errs to asking. A comment stays one."""
+    noted = len(words)
+    while noted > 1 and isinstance(words[noted - 1], Word) and words[noted - 1].place in (COMMENT, OURS):
+        noted -= 1
+    if not "".join(words[noted:noted + 1]).startswith("#"):
+        noted = len(words)  # the whole piece stands in a comment: written as a command
+    return " ".join([*map(_as_read, words[:noted]), *words[noted:]])
+
+
 _NOTHING = frozenset({"/dev/null", "nul", "&-"})
 _SETS = re.compile(r"[A-Za-z_]\w*\+?=")
 _RUNS_NEXT = frozenset({"exec", "time", "command", "builtin", "sudo", "env", "nohup", "!"})
@@ -272,7 +319,10 @@ def arrows_behind(words: list[str]) -> list[str]:
     (`< f xh HOST` and `xh<f HOST` are `xh HOST < f`), but before a comment, and before an arrow left open at the end,
     whose file the lexer cut off (`ls>|f`). A program that lost its marks is cut at its `<`, which no name holds; not
     beside a `>`: the lexers that give plain words split there, so it stood in quotes. The same list where no program
-    is named (`exec < f`, `) < f`)."""
+    is named (`exec < f`, `) < f`), and where plain words start with a bare arrow: those lexers read the text of a
+    here-document as commands too, and there it is a tag or a quotation (`<p>We move /a /b</p>`, `> Please copy`)."""
+    if words and not isinstance(words[0], Word) and words[0][:1] in ("<", ">"):
+        return words
     kept, moved, target = [], [], False
     for at, word in enumerate(words):
         if not (target or isinstance(word, Word) or "<" not in word or ">" in word or _SETS.match(word)):
@@ -299,12 +349,12 @@ def arrows_behind(words: list[str]) -> list[str]:
 def _own_input(words: list[str]) -> bool | None:
     """Whether a command's own arrows feed it something; None where none says. `</dev/null` and `<&-` feed nothing,
     which undoes a pipe, so only a sure one counts, and none beside a `<` in quotes, which cmd may take for an arrow;
-    any other, sure or not, feeds. In a comment of bash's own line none does either."""
+    any other, sure or not, feeds. Where bash runs nothing (`not_run`) none does either."""
     found = []
     seen = sum(arrow.sign.count("<") for word in words for arrow in arrows(word)[2])
     hidden = sum(word.count("<") for word in words) > seen
     for word, after in itertools.pairwise([*words, ""]):
-        for arrow in [] if in_comment(word) else arrows(word)[2]:
+        for arrow in [] if not_run(word) else arrows(word)[2]:
             file = (arrow.rest or arrows(after)[0]).lower()
             nothing = arrow.sign == "<" and not arrow.number.strip("0") and file in _NOTHING
             if arrow.sign[0] == "<" and ((arrow.sure and not hidden) or not nothing):

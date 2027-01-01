@@ -102,12 +102,13 @@ def _lex(text: str, top: bool = False) -> tuple[list[tuple[str, list[str]]], fro
     signs: list[int] = []  # where in the word a `<` or `>` stands outside quotes; `unsure`: escaped, or in a comment
     unsure: list[int] = []
     comment = False
+    body, body_to = "", 0  # the end word of a here-document stuck to its program (`cat<<EOF`), and where its text ends
     notes: set[str] = set()
     heredocs: list[tuple[list[str], int, str, bool, bool, bool]] = []  # words, at, end word, as written, tabs, apart
     waiting: tuple[list[str], int, bool] | None = None  # `<<` stood alone: its end word comes next
 
     def end_word() -> None:
-        nonlocal started, pending, before, first_quote, waiting, dollar
+        nonlocal started, pending, before, first_quote, waiting, dollar, body
         if started:
             if not words:
                 before, pending = pending, ""
@@ -122,7 +123,10 @@ def _lex(text: str, top: bool = False) -> tuple[list[tuple[str, list[str]]], fro
                                      bool(found_doc.group(1)), False))
                 elif found_doc:
                     waiting = (words, len(words), bool(found_doc.group(1)))
-            words.append(program_words.Word(spelled, signs, unsure, comment and top))
+            place = "" if not comment else program_words.OURS if top else program_words.COMMENT
+            words.append(program_words.Word(spelled, signs, unsure, program_words.TEXT if i < body_to else place))
+            if "<<" in spelled and i >= body_to and not comment and "((" not in text:  # not `$((a<<b))`
+                body = next((one.rest.lstrip("-") for one in program_words.arrows(words[-1])[2] if one.sign == "<<" and one.sure), body)
         word.clear()
         signs.clear()
         unsure.clear()
@@ -198,6 +202,8 @@ def _lex(text: str, top: bool = False) -> tuple[list[tuple[str, list[str]]], fro
             pending += ch
             if ch == "\n":
                 comment = False
+                ends = re.compile(rf"^\t*{re.escape(body)}\r?$", re.MULTILINE).search(text, i + 1) if body else None
+                body, body_to = "", ends.end() if ends else body_to
                 if heredocs:
                     i = bodies(i + 1)
                     continue
@@ -1670,11 +1676,11 @@ def read(words: list[str], here: str | None = None, *, files: bool = True, line:
         return Read(**common, untold=IN_A_VARIABLE)
     made = [line for word in words for line in _substitutions(word)]
     made += program_words.socat_runs(rest[1:]) if rest and program(rest[0]) == "socat" else []  # a file of the folder too
-    if (freed := program_words.arrows_behind(rest)) != rest:
+    if rest and not program_words.not_run(rest[0]) and (freed := program_words.arrows_behind(rest)) != rest:
         # An arrow in front of the program, or stuck to it (`bash<x.sh`, `>o rm f`), hides which one runs. The line is
         # read both ways, as written and freed of it, so a rule judges the stricter of the two (brief 357).
         ahead = words[:len(words) - len(rest)] if words[len(words) - len(rest):] == rest else through.assigned
-        made.append(joined([*ahead, *freed]))
+        made.append(program_words.rewritten([*ahead, *freed]))
     if (found is None or not found.untold) and rest and _settings_run(rest, through.assigned):
         names = " ".join(one.split("=", 1)[0] for one in through.assigned)
         found = Read(words=[], untold=NOT_OPENED.format(name=names), from_file=True)

@@ -157,6 +157,8 @@ Worker, 2 January 2027. From reading alone, nothing run. 4 and 5 are written, wi
 - **`-o --interface HOST` (11):** the loop says which word is the value of a switch in `aside`. `--interface -o HOST` is read both ways.
 - **A file of the folder named socat (10):** its file and what `EXEC:` runs are both read, by one line in `read`; the branch in `_handed_on` is gone.
 - **A quoted `<` in a word with a `"` (12):** one place, `program_words.spelled`; closed, but for a word that also holds a `'` or a `\`.
+- **The freed line (13):** `program_words.rewritten` writes it, not `joined`, which stays as it is for its other callers. Read again, it gives the same words with the same marks; a test holds that for every command of every line of `send_lines.py` and of the tests' strings. What a `$` or a backtick stood in is not known from a word, so it is written in `"` or bare, never in `'`: it errs to asking (`2>/dev/null curl 'https://h/$metadata'` may newly ask).
+- **The text of a here-document:** the lexers of `folder` and `actions` read it as commands, so `<p>We move /a /b</p>` would have newly asked. Plain words that start with a bare `<` or `>` are therefore not freed: for the hold on a folder, `>o cp a ../x` and `<f cp a ../x` stay as on `main` (`2>o cp a ../x` is freed). `handed`'s lexer marks the text of `cat<<EOF`, which it reads as commands, and nothing in it is freed.
 
 ## Report
 

@@ -132,7 +132,7 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
         name, value = program_words.stuck(word, taking)
         if not word.startswith("-") or word == "-":
             request.loose.append(word)
-            request.more += [word] if row.aside and not own and not program_words.in_comment(word) else []
+            request.more += [word] if row.aside and not own and not program_words.not_run(word) else []
         elif value is not None or name in taking:
             if value is None:
                 index += 1
