@@ -89,6 +89,11 @@ class Archive:
 # ── kept from it ──────────────────────────────────────────────────────────────
 
 
+def is_ours(lock: str) -> bool:
+    """Whether a copy's lock is one Joyfillia wrote."""
+    return lock.strip() in (LOCK, _OLD_LOCK)
+
+
 def lock_again(admin: Path) -> None:
     """A copy with the old lock, or with none, gets the lock the engine's tidy-up leaves alone: written once, and never
     again. A lock with any other text is somebody else's, and stays."""

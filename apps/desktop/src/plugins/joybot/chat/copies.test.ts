@@ -46,6 +46,15 @@ describe('the calls for a Session on a copy', () => {
     call.mockResolvedValue({ copy: null })
     expect(await copiesApi.bound(['c2'])).toBeNull()
   })
+
+  it('says that a copy holds more when its saves leave anything out', async () => {
+    const one = { name: 'session-0123abcd', unmerged: 0, unsaved: false, left_out: false, own_history: [] as string[] }
+
+    for (const [over, more] of [[{}, false], [{ left_out: true }, true], [{ own_history: ['app'] }, true]] as const) {
+      call.mockResolvedValue({ copies: [{ ...one, ...over }] })
+      expect(await copiesApi.state(7, one.name)).toEqual({ ...(more ? { more } : {}), unmerged: 0, unsaved: false })
+    }
+  })
 })
 
 // Brief 386: a merge may take longer than the window waits for one call, so it is started, and its end asked for.

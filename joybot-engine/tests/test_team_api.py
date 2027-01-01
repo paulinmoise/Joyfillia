@@ -318,16 +318,29 @@ def test_nothing_is_started_when_the_dialog_did_not_say_so(plain_client, plain, 
     nothing_was_made(root, plain, kb_of_plain, plain_board)
 
 
-def test_a_folder_that_cannot_be_kept_is_refused_in_words_with_nothing_half_made(plain_client, plain, root, kb_of_plain, plain_board):
-    (plain / "app").mkdir()
-    git(plain / "app", "init", "-q")
-    (plain / "app" / "main.txt").write_text("x", encoding="utf-8")
+def test_a_folder_that_cannot_be_kept_is_refused_in_words_with_nothing_half_made(plain_client, plain, root, kb_of_plain, plain_board, monkeypatch):
+    # A file in use stops git on Windows alone, so what stands in is git's answer. A history begun in a folder inside
+    # did it until brief 384, which leaves that folder out by name.
+    kept = importlib.import_module("team_api_under_test")._part("history")
+    real = kept._start_and_wait
+    monkeypatch.setattr(kept, "_start_and_wait", lambda command, *args, **more: subprocess.CompletedProcess(
+        command, 128, b"", b"fatal: adding files failed") if "add" in command else real(command, *args, **more))
 
     refused = plain_client.post("/teams", json=asked(first_save=True))
 
     assert refused.status_code == 422 and "could not be saved" in refused.json()["detail"]
     nothing_was_made(root, plain, kb_of_plain, plain_board)
-    assert sorted(os.listdir(plain)) == ["app", "notes.md"]
+    assert os.listdir(plain) == ["notes.md"]
+
+
+def test_a_team_starts_in_a_folder_with_a_sub_project_in_it_which_stays(plain_client, plain):
+    (plain / "app").mkdir()
+    git(plain / "app", "init", "-q")
+    (plain / "app" / "main.txt").write_text("x", encoding="utf-8")
+
+    assert plain_client.post("/teams", json=asked(first_save=True)).status_code == 200
+
+    assert git(plain, "ls-files").split() == ["notes.md"] and (plain / "app" / "main.txt").exists()
 
 
 def test_a_wrong_team_makes_no_history(plain_client, plain, root, kb_of_plain, plain_board):
@@ -1414,3 +1427,63 @@ def test_merge_what_is_done_still_goes_on_past_a_kept_copy_and_answers_as_before
     assert set(result) == {"merged", "clash", "notes"} and result["merged"] == [1, 2, 3] and result["clash"] is None
     [note] = result["notes"]
     assert note.startswith("Merged. The copy is kept")
+
+
+# ── what no save keeps is never lost with a worker's copy (brief 384) ─────────
+
+
+def test_save_merge_and_close_all_stops_at_a_copy_with_a_sub_project_and_names_it(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    inner = in_copy(cakes, 2) / "app"
+    inner.mkdir()
+    git(inner, "init", "-q")
+    (inner / "work.txt").write_text("the work\n", encoding="utf-8")
+
+    first = closing(client)["result"]
+
+    assert first["merged"] == [1, 2] and first["ready"] is False
+    assert first["stopped"] == ("Shema's work was merged, but its copy is still there, because app has a history of its own, "
+                                "and what is in it is not in the folder. Keep what you need, then throw the copy away in "
+                                "the Terminal tool.")
+    assert closing(client, None)["result"]["stopped"] == first["stopped"]
+    assert (inner / "work.txt").read_text(encoding="utf-8") == "the work\n"
+    shown = team_of(client)["workers"][1]
+    assert shown["kept_files"] == ["app/"]
+    assert shown["kept_why"] == "app has a history of its own, and what is in it is not in the folder"
+
+    assert client.post("/teams/1/throw-away", json={"position": 2, "yes": True}).status_code == 200
+    assert closing(client, None)["result"]["ready"] is True
+
+
+def test_a_start_that_fails_keeps_a_copy_that_holds_a_sub_project(client, home, cakes, monkeypatch):
+    def fail(*_args, **_more):
+        inner = in_copy(cakes, 1) / "app"
+        inner.mkdir()
+        git(inner, "init", "-q")
+        (inner / "work.txt").write_text("the work\n", encoding="utf-8")
+    monkeypatch.setattr(doors_board(), "create_team", fail)
+
+    refused = client.post("/teams", json=asked())
+
+    assert refused.status_code >= 400 and "mission-1-1" in refused.json()["detail"]
+    assert (in_copy(cakes, 1) / "app" / "work.txt").exists()
+
+
+def test_save_merge_and_close_all_stops_at_a_copy_whose_worker_left_a_save_behind(client, home, cakes, kb, conn):
+    team_of_three(client, home, cakes, kb, conn)
+    copy = in_copy(cakes, 2)
+    (copy / "idea.md").write_text("an idea\n", encoding="utf-8")
+    git(copy, "add", "-A")
+    git(copy, "-c", "user.name=Frank", "-c", "user.email=frank@example.com", "commit", "-q", "-m", "an idea")
+    git(copy, "switch", "-q", "-c", "other", "HEAD~1")
+    (copy / "second.md").write_text("the work\n", encoding="utf-8")
+
+    first = closing(client)["result"]
+
+    assert (cakes / "second.md").exists() and not (cakes / "idea.md").exists()
+    assert first["ready"] is False and first["stopped"] == (
+        "Shema's work was merged, but its copy is still there, because 1 of its saves is not in the folder. Keep what you "
+        "need, then throw the copy away in the Terminal tool.")
+    assert closing(client, None)["result"]["stopped"] == first["stopped"]
+    shown = team_of(client)["workers"][1]
+    assert (shown["kept_files"], shown["kept_why"]) == ([], "1 of its saves is not in the folder")

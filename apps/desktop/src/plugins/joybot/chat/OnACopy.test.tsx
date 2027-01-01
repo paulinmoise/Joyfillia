@@ -83,6 +83,13 @@ describe('the strip of a Session on a copy', () => {
     }
   })
 
+  it('never says that nothing changed when the copy holds what its saves do not', async () => {
+    world.api.state.mockResolvedValue({ unmerged: 0, unsaved: false, more: true })
+    focused.set('c-copy')
+    render(<OnACopy />)
+    expect(await screen.findByText('Changed, not merged yet')).toBeTruthy()
+  })
+
   it('merges into the folder with a line naming the Agent and the Session, then closes the Session', async () => {
     focused.set('c-copy')
     render(<OnACopy />)

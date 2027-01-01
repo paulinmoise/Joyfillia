@@ -161,6 +161,13 @@ describe('toTeam, a merged copy kept for files its history leaves out', () => {
     expect(team?.workers[0].keptFiles).toEqual(['.env', 'node_modules/'])
     expect(team?.workers[1].keptFiles).toBeUndefined()
   })
+
+  it('passes on why, in the words of the history', () => {
+    const why = '1 of its saves is not in the folder'
+    const team = toTeam({ ...WIRE_TEAM, workers: [{ ...WIRE_TEAM.workers[0], kept_files: [], kept_why: why }] })
+
+    expect(team?.workers[0]).toMatchObject({ keptFiles: [], keptWhy: why })
+  })
 })
 
 describe('teamApi.commands', () => {

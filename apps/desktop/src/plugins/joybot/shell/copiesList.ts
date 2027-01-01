@@ -4,7 +4,7 @@
 import { call, LONG_WAIT_MS } from '../brain/api'
 import { copiesApi } from '../chat/copies'
 import { closedConversations, storedConversation } from '../hermes'
-import { NoAnswer } from '../history'
+import { namesOf, NoAnswer } from '../history'
 import { saidWhy } from '../missions/api'
 import type { ConversationRow } from '../sessions'
 import { teamApi } from '../team/api'
@@ -22,6 +22,10 @@ export interface FolderCopy {
   unsaved: boolean | null
   /** Whether it holds files its history leaves out. */
   leftOut: boolean | null
+  /** The folders in it with a history of their own: no save of the copy holds them. */
+  ownHistory?: string[]
+  /** Its worker switched to another branch than the copy's own, or to none. */
+  leftItsBranch?: boolean
   /** False when the folder's history no longer knows the copy: nothing is run in it, and no door takes it. */
   usable: boolean
   madeAt: null | string
@@ -49,8 +53,8 @@ export type SessionFound = { is: 'closed' | 'open'; row: ConversationRow } | { i
 export type Held = 'left out' | 'not known' | 'nothing' | 'work'
 
 /** What a copy holds that the folder does not. 'nothing' only when saves, changes and left out files are all known to be none. */
-export function held(copy: Pick<FolderCopy, 'leftOut' | 'unmerged' | 'unsaved'>): Held {
-  if ((copy.unmerged ?? 0) > 0 || copy.unsaved) {
+export function held(copy: Pick<FolderCopy, 'leftOut' | 'ownHistory' | 'unmerged' | 'unsaved'>): Held {
+  if ((copy.unmerged ?? 0) > 0 || copy.unsaved || copy.ownHistory) {
     return 'work'
   }
 
@@ -113,12 +117,15 @@ function toWhose(value: unknown): Whose {
 
 function toCopy(wire: Wire): FolderCopy {
   const bytes = isWire(wire.size) ? aNumber(wire.size.bytes) : null
+  const ownHistory = namesOf(wire.own_history)
 
   return {
     name: needed(words(wire.name)),
     unmerged: aNumber(wire.unmerged),
     unsaved: aYesOrNo(wire.unsaved),
     leftOut: aYesOrNo(wire.left_out),
+    ...(ownHistory ? { ownHistory } : {}),
+    ...(wire.left_its_branch === true ? { leftItsBranch: true } : {}),
     usable: wire.usable === true,
     madeAt: words(wire.made_at),
     size: bytes === null ? null : { bytes, more: isWire(wire.size) && wire.size.more === true },

@@ -1224,10 +1224,16 @@ def _too_slow(folder, monkeypatch):
     return "too large"
 
 
-def _a_history_inside(folder, monkeypatch):
-    (folder / "app").mkdir()
-    (folder / "app" / "main.txt").write_text("x", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(folder / "app")], check=True, timeout=30)
+def _git_refuses(folder, monkeypatch):
+    """git cannot take a file in. A history begun in a folder inside did this until brief 384, which leaves that folder
+    out by name (`test_history_holds.py`); a file in use does it on Windows alone, so what stands in is git's answer."""
+    real = history._start_and_wait
+
+    def refused(command, *args, **more):
+        return subprocess.CompletedProcess(command, 128, b"", b"fatal: adding files failed") if "add" in command \
+            else real(command, *args, **more)
+
+    monkeypatch.setattr(history, "_start_and_wait", refused)
     return "could not be saved"
 
 
@@ -1241,7 +1247,7 @@ def _a_link_out(folder, monkeypatch):
     return "leads outside"
 
 
-@pytest.mark.parametrize("fault", [_too_slow, _a_history_inside, _a_link_out])
+@pytest.mark.parametrize("fault", [_too_slow, _git_refuses, _a_link_out])
 def test_a_first_save_that_fails_says_why_and_leaves_the_folder_as_it_was(cakes, monkeypatch, fault):
     with monkeypatch.context() as patched:
         words = fault(cakes, patched)

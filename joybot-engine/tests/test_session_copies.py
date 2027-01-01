@@ -541,3 +541,59 @@ def test_the_bring_back_door_takes_only_what_the_list_gave(client, cakes, asked)
     refused = client.post("/folders/history/copies/bring-back", json={**ask, "id": asked})
     assert refused.status_code == 404 and refused.json()["detail"] == "There is no such copy to bring back."
     assert client.post("/folders/history/copies/bring-back", json={"workspace_id": 999, "id": asked}).status_code == 404
+
+
+# ── what no save keeps is never lost with a Session's copy (brief 384) ────────
+
+
+def a_sub_project(copy: str) -> Path:
+    place = Path(copy) / "app"
+    place.mkdir()
+    git(place, "init", "-q")
+    (place / "work.txt").write_text("the work\n", encoding="utf-8")
+    return place / "work.txt"
+
+
+def test_a_sessions_merge_keeps_a_copy_that_holds_a_sub_project(cakes, books):
+    one = made(cakes, books)
+    work = a_sub_project(one["path"])
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+
+    done = sessions.merge(str(cakes), one["name"], books=books)
+
+    assert done["merged"] is True and done["removed"] is False and "app has a history of its own" in done["note"]
+    assert work.read_text(encoding="utf-8") == "the work\n"
+
+
+def test_a_copy_with_only_a_sub_project_in_it_is_not_dropped_as_unused(cakes, books):
+    one = made(cakes, books)
+    work = a_sub_project(one["path"])
+    assert sessions.drop_unused(str(cakes), one["name"], books=books) == {"dropped": False}
+    assert work.exists()
+
+
+def left_behind(copy: str) -> None:
+    """Its Agent saves one file, then goes on from the start on a branch of its own and saves another."""
+    (Path(copy) / "idea.md").write_text("an idea\n", encoding="utf-8")
+    git(copy, "add", "-A")
+    git(copy, "-c", "user.name=Frank", "-c", "user.email=frank@example.com", "commit", "-q", "-m", "an idea")
+    git(copy, "switch", "-q", "-c", "other", "HEAD~1")
+    (Path(copy) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+
+
+def test_a_session_whose_agent_switched_branch_keeps_its_copy_and_merges_it(cakes, books):
+    one = made(cakes, books)
+    git(one["path"], "switch", "-q", "-c", "other")
+    assert sessions.own_copy(one["path"], [("1", str(cakes))]) == one["path"]  # still held to it
+    (Path(one["path"]) / "prices.md").write_text("Sponge 11\n", encoding="utf-8")
+    assert sessions.merge(str(cakes), one["name"], books=books)["removed"] is True
+    assert (cakes / "prices.md").read_text(encoding="utf-8") == "Sponge 11\n"
+
+
+def test_a_session_copy_with_a_save_left_behind_is_kept_by_a_merge_and_not_dropped(cakes, books):
+    one = made(cakes, books)
+    left_behind(one["path"])
+    done = sessions.merge(str(cakes), one["name"], books=books)
+    assert done["removed"] is False and done["why"] == "1 of its saves is not in the folder"
+    assert sessions.drop_unused(str(cakes), one["name"], books=books) == {"dropped": False}
+    assert Path(one["path"]).exists()

@@ -24,7 +24,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -1759,14 +1759,14 @@ def _folders(store: Any) -> dict:
     return {workspace.id: workspace.folder for workspace in store.workspaces() if workspace.folder}
 
 
-def _kept_after_merge(folder: str | None, kept: Any) -> list[str] | None:
-    """The files a merged worker's copy was kept for, while it is still there; None otherwise."""
-    if kept.copy_ended != "merged" or not folder:
-        return None
-    try:
-        return _part("history_copies").kept_files(folder, kept.copy)
-    except (ValueError, OSError):
-        return None
+def _kept_after_merge(folder: str | None, kept: Any) -> dict:
+    """What a merged worker's copy was kept for, while it is still there: the names, and why in the history's own words
+    ('' when only its files were in use). None for both otherwise."""
+    held = None
+    if kept.copy_ended == "merged" and folder:
+        with suppress(ValueError, OSError):  # a copy that cannot be read: nothing is said of it
+            held = _part("history_copies").held(folder, kept.copy)
+    return {"kept_files": None if held is None else held.names()[:20], "kept_why": None if held is None else held.why()}
 
 
 def _team_budget(books: Any, mission_id: int) -> dict | None:
@@ -1805,7 +1805,7 @@ def _merge_shown(seen: Any, *, clash_files: bool) -> dict | None:
 def _team(seen: Any, folders: dict | None = None, books: Any = None, *, clash_files: bool = True) -> dict | None:
     """A team's Boss Session and its workers, each with its copy and how far it is. None for a Mission
     a Boss planned. Only how far each is: the words a worker handed back are on the Mission's page. A
-    merged copy that was kept, for files its history leaves out, names them (`kept_files`). With the
+    merged copy that was kept says for what (`kept_files`, `kept_why`). With the
     Mission's books: its own Budget, and the workers that stopped for good, for the Chief of Staff. Its
     last Merge what is done in this program (`_merge_shown`): going, or what it gave; None before one."""
     if not any(kept.copy for kept, _ in seen.tasks):
@@ -1821,7 +1821,7 @@ def _team(seen: Any, folders: dict | None = None, books: Any = None, *, clash_fi
                 "position": kept.position, "agent": kept.agent, "title": kept.title, "copy": kept.copy,
                 "copy_ended": kept.copy_ended, "status": None if state is None else state.status,
                 "failed_reason": None if state is None else state.failed_reason,
-                "kept_files": _kept_after_merge(folder, kept),
+                **_kept_after_merge(folder, kept),
             }
             for kept, state in seen.tasks
         ],

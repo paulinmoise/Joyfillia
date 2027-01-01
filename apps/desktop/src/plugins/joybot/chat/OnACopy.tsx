@@ -108,7 +108,7 @@ function Strip({
       .state(workspace.id, name)
       .then(found => {
         if (current) {
-          setChanged(found ? found.unmerged > 0 || found.unsaved !== false : null)
+          setChanged(found ? found.unmerged > 0 || found.unsaved !== false || found.more === true : null)
           setGoing(found?.merging === true)
         }
       })

@@ -203,6 +203,10 @@ export const shell = {
         saving: 'Saving…',
         aboutBy: (agent: string) => `${agent} wrote this from the conversation. Change it if you like.`,
         aboutNote: 'A save can always be brought back.',
+        ownHistory: (folders: string, one: boolean) =>
+          `Not in your saves: ${folders}. ${one ? 'It has a history of its own.' : 'They have a history of their own.'}`,
+        notLookedAt: (files: string, one: boolean) =>
+          `Not in your saves: what changed in ${files}. The folder’s history was told not to look at ${one ? 'it' : 'them'}.`,
         saved: 'Saved',
         newest: 'Newest first',
         noSaves: 'No saves yet.',

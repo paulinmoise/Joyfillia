@@ -1,5 +1,15 @@
+const SHOWN = 5
+
+/** The first five names, and how many more there are: "app, site and 2 more". */
+function firstOf(names: readonly string[]): string {
+  const shown = names.length > SHOWN ? [...names.slice(0, SHOWN), `${names.length - SHOWN} more`] : names
+
+  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
+}
+
 // The part "Copies" of Save and share (brief 365). A refusal is the add-on's own sentence, shown as it comes.
 export const copies = {
+  firstOf,
   title: 'Copies',
   count: (count: number) => (count === 1 ? '1 copy of this folder' : `${count} copies of this folder`),
   note: 'A copy is kept until you merge it or throw it away.',
@@ -19,6 +29,7 @@ export const copies = {
   counting: 'counting its size…',
   moreThan: (size: string) => `more than ${size}`,
   notUsable: 'This copy no longer belongs to the folder’s history, so Joyfillia leaves it alone. Its files are still on this computer.',
+  leftItsBranch: 'It left the line of saves it began on. Merging brings in what it holds now.',
   holds: { work: 'Not in the folder yet', nothing: 'Nothing new', 'left out': 'Nothing to merge', 'not known': 'Not known' },
   open: 'Open the Session',
   throwAway: 'Throw it away',
@@ -31,6 +42,8 @@ export const copies = {
     saves: (count: number) => (count === 1 ? '1 save' : `${count} saves`),
     changes: 'changes not saved yet',
     leftOut: 'files the history leaves out',
+    ownHistory: (folders: readonly string[]) =>
+      folders.length === 1 ? `the folder ${folders[0]}, with a history of its own` : `folders with a history of their own (${firstOf(folders)})`,
     and: (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`),
     maybeMore: 'Joyfillia could not tell all that it holds, so there may be more.',
     lost: 'That work cannot be brought back.',

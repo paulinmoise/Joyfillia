@@ -888,7 +888,8 @@ def test_control(world: World, plant_name: str) -> None:
 # ── one door ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 _ONE_DOOR = {"history.py": {"_run", "_end_all"}, "history_online.py": {"_owners_setting"}, "history_copies.py": set(),
-             "merge_writes.py": set()}
+             "merge_writes.py": set(), "history_holds.py": set(), "copies_found.py": set(),
+             "history_lock.py": set()}
 """Where each history module may start a program itself. `history._run` is the door every git on a folder passes
 (brief 279). `history._end_all` starts Windows' `taskkill` to end a call that took too long, never git.
 `history_online._owners_setting` reads only the Owner's own settings for the whole computer (`--global`,
@@ -1048,11 +1049,11 @@ def test_the_two_lists_agree():
 # ── what each call costs in git calls (brief 279, S5) ───────────────────────────────────────────────────────────
 
 GIT_CALLS: dict[str, int] = {
-    "ensure_history": 9, "ensure_history_fresh": 10, "keep_out": 1, "changes": 3, "save": 12, "undo_all": 14,
-    "bring_back": 15, "undone": 6, "let_go": 4, "look_back": 11, "back_to": 17, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
-    "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 17,
-    "merge_copy": 39, "changed_files": 10, "throw_away": 8, "kept_files": 8, "keep_folders_version": 31, "online_status": 5, "share": 16,
-    "get_latest": 11, "review_address": 12, "bring_back_copy": 33,
+    "ensure_history": 10, "ensure_history_fresh": 11, "keep_out": 1, "changes": 4, "save": 14, "undo_all": 21,
+    "bring_back": 16, "undone": 6, "let_go": 4, "look_back": 12, "back_to": 18, "saves": 5, "keep_unsaved": 20, "regenerable": 10, "saved_holds": 4, "unsaved_holds": 8,
+    "unsaved_versions": 5, "read_unsaved": 5, "bring_back_unsaved": 13, "copies": 14, "make_copy": 18,
+    "merge_copy": 43, "changed_files": 10, "throw_away": 8, "kept_files": 11, "keep_folders_version": 33, "online_status": 5, "share": 16,
+    "get_latest": 11, "review_address": 12, "bring_back_copy": 34,
 }
 """Each call's git calls in the world of `CALLS`, no plant, counted before S5 put the check in `_run`: the check
 must cost the public calls (24 then; 25 since brief 326's `changed_files`) nothing more (brief 279, S5). `merge_copy` has one
@@ -1061,7 +1062,11 @@ reads the settings `init` left, once (finding 8, send-back 1). `copies` has two 
 the files a copy's history leaves out, and `for-each-ref` for the copies the engine archived (`copies_archive.listed`).
 `bring_back_copy` is new with that brief: most of its calls
 read the archive's lists of names, one level at a time, before a file is written. `bring_back` was 6 until brief 385:
-it wrote over what it had not looked at. Nine more compare each file with the last save and write only those Undo all took."""
+it wrote over what it had not looked at. Nine more compare each file with the last save and write only those Undo all took.
+Since brief 384 each `add` asks once more, for the new folders with a history of their own it leaves out, and each look at what
+changed or what a copy holds reads git's list of files once (`history.look`), for the pointers and the files git was told not to
+look at; `copies` asks one `status` where it asked two. `undo_all` was 14: it reads the last save's own rules, what they hide and
+what they show, and tries git's move before it makes it. `bring_back`, `look_back` and `back_to` were 15, 11 and 17: the look."""
 KEEP_UNSAVED_CALLS = (20, 6, 12)
 """`keep_unsaved`'s git calls: a first hidden save, an unchanged step, a step with one change."""
 
@@ -1097,9 +1102,9 @@ def test_the_git_calls_of_the_hidden_save_are_counted(world: World, monkeypatch)
     assert tuple(counted) == KEEP_UNSAVED_CALLS
 
 
-MERGE_CHANGING_A_SAVED_FILE_CALLS = 40
+MERGE_CHANGING_A_SAVED_FILE_CALLS = 44
 """`merge_copy` of a copy that changed a file the folder has saved (`CALLS`' copy only adds one): 39 until brief 337,
-which keeps the bytes of each file the merge changes before it writes, in one more git call (`_keep_bytes`)."""
+which keeps the bytes of each file the merge changes before it writes, in one more git call (`_keep_bytes`); 40 until brief 384, as `merge_copy`."""
 
 
 def test_the_git_calls_of_a_merge_that_changes_a_saved_file_are_counted(world: World, monkeypatch):
@@ -1170,7 +1175,7 @@ def test_a_setting_planted_between_two_public_calls_is_seen_by_the_second(world:
 
 # ── who reaches `_run` from outside the four history modules (brief 279, S5) ───────────────────────────────────
 
-_HISTORY = ("history", "history_copies", "history_online", "merge_writes", "copies_archive")
+_HISTORY = ("history", "history_copies", "history_online", "merge_writes", "copies_archive", "copies_found")
 OUTSIDE_CALLERS = {
     ("worker_wall.py", "_git"): "state",
     ("session_copies.py", "own_copy"): "own_copy",
@@ -1249,8 +1254,10 @@ def test_every_public_call_of_the_history_enters_one_call():
     # 25 before brief 365, which adds six: `history_copies.bring_back_copy`, and of `copies_archive`: `listed` (the
     # archived copies with work), `find` (the one asked for), `check` (refused before a file is written), `unpack` (its
     # files) and `brought_back` (not offered again).
-    # Four more since brief 385: `look_back`, `back_to`, `undone` and `let_go`.
-    assert len(public) == 35, public
+    # Four more since brief 385: `look_back`, `back_to`, `undone` and `let_go`. Brief 384 adds six, what no save keeps:
+    # `history.look`, `history.look_at_all` and `history.at_stake`, `history_copies.held`, which asks it of a copy, and of
+    # `copies_found`: `not_in_folder` and `begun_anew`.
+    assert len(public) == 41, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 

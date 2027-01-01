@@ -34,6 +34,9 @@ export interface FolderChanges {
   changes: FolderChange[]
   history: boolean
   proposed?: ProposedLine
+  /** Folders with a history of their own, and changed files the history was told not to look at: no save takes them in. */
+  ownHistory?: string[]
+  notLookedAt?: string[]
 }
 
 /** One save: its line, who made it, when, and whether it is also on the folder's online copy. */
@@ -113,6 +116,10 @@ const post = async <T>(door: string, body: Record<string, unknown>, timeoutMs?: 
   }
 }
 
+/** Names as the add-on gives them, or undefined when there are none or it is any other shape. */
+export const namesOf = (value: unknown): string[] | undefined =>
+  Array.isArray(value) && value.length > 0 && value.every(one => typeof one === 'string') ? value : undefined
+
 /** An Agent's words as `{ [key]: words, by }`, or null for any other shape: the change then shows as git gives it. */
 function wordsOf<K extends string>(value: unknown, key: K): null | (Record<K, string> & { by: string }) {
   const given = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
@@ -165,11 +172,13 @@ function askOf(value: unknown): ShareAsk {
 export const historyApi = {
   /** What changed since the last save. `history` is false when the folder has none yet; none is started. */
   async changes(workspaceId: number): Promise<FolderChanges> {
-    const answer = await post<{ changes: (Omit<FolderChange, 'said'> & { said?: unknown })[]; history: boolean; proposed?: unknown }>('changes', {
+    const answer = await post<{ changes: (Omit<FolderChange, 'said'> & { said?: unknown })[]; history: boolean; proposed?: unknown; own_history?: unknown; not_looked_at?: unknown }>('changes', {
       workspace_id: workspaceId
     })
 
     const proposed = wordsOf(answer.proposed, 'line')
+    const ownHistory = namesOf(answer.own_history)
+    const notLookedAt = namesOf(answer.not_looked_at)
 
     return {
       history: answer.history,
@@ -178,7 +187,9 @@ export const historyApi = {
 
         return words ? { ...change, said: words } : change
       }),
-      ...(proposed ? { proposed } : {})
+      ...(proposed ? { proposed } : {}),
+      ...(ownHistory ? { ownHistory } : {}),
+      ...(notLookedAt ? { notLookedAt } : {})
     }
   },
 
@@ -194,7 +205,7 @@ export const historyApi = {
 
   /** Go back to the last save. Resolves with what was kept, to bring back; null when nothing had changed. */
   async undoAll(workspaceId: number): Promise<null | string> {
-    return (await post<{ kept: null | string }>('undo-all', { workspace_id: workspaceId })).kept
+    return (await post<{ kept: null | string }>('undo-all', { workspace_id: workspaceId }, LONG_WAIT_MS)).kept
   },
 
   /** What each Undo all took away, newest first. What is not of the shape known is left out. */
