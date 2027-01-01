@@ -21,15 +21,14 @@ _PIECE = 64 * 1024
 
 
 @dataclass(frozen=True)
-class ChangedSkill:
-    """A skill the Library recorded that is not on the disk as recorded."""
+class HeldSkill:
+    """A skill in a Workspace's folder, or in a copy of it, that is not used (`skill_use.py`)."""
 
     workspace_id: int
     workspace: str
-    skill: str
-    digest: str  # as recorded
-    where: Path
-    copy: Path | None = None  # the copy of the Workspace's folder it is in, None for the folder itself
+    skill: str  # by the name of its folder
+    digest: str | None  # as the Library recorded it; None when it never did
+    copy: str = ""  # the name of the copy it is in, "" for the folder itself
 
 
 def skill_digest(skill: Path) -> str | None:

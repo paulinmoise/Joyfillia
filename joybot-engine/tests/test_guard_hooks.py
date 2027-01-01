@@ -3013,11 +3013,12 @@ def test_368_a_skill_the_library_took_off_and_added_again_itself_works(world, en
 
 
 def test_368_a_changed_skill_stops_no_other_skill(world, engine, shelved):
-    own = world.bakery / ".agents" / "skills" / "mine"
-    own.mkdir()
-    (own / "SKILL.md").write_text("---\nname: mine\ndescription: d\n---\nMy own.\n")
+    """Another of the Library's own: one put there by hand is refused since the ruling of 2 January 2027
+    (`test_skill_use.py`, brief 400)."""
+    shelved.do(lambda lib: lib.add(world.workspace.id, "decision-log"))
     shelved.skill.write_text("changed\n")
-    assert _use(engine, "mine").kind == "go" and _use(engine, "no-such-skill").kind == "go"
+    assert _served("decision-log")["success"]
+    assert _use(engine, "decision-log").kind == "go" and _use(engine, "no-such-skill").kind == "go"
 
 
 def test_368_a_changed_skill_s_name_found_elsewhere_in_the_folder_is_refused(world, engine, shelved):

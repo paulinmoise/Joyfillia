@@ -177,6 +177,21 @@ def test_a_refusal_after_the_first_save_tells_both_and_the_next_press_asks_nothi
     assert lib.add(BAKERY, "plain").skills == ["plain"]
 
 
+@pytest.mark.parametrize("saved", [True, False])
+def test_a_first_save_that_ends_badly_says_whether_the_history_stays(lib, workspace_folder, first_save, saved):
+    """The save is made, and what follows it in the same act fails: the watch's own record, say (review 401, F5)."""
+    def ends_badly() -> bool:
+        if saved:
+            first_save()
+        raise OSError("no space")
+
+    with pytest.raises(ValueError) as refused:
+        lib.add(BAKERY, "plain", first_save=ends_badly)
+    tail = teams.HISTORY_STAYS if saved else "Nothing was added."
+    assert str(refused.value) == f"That didn't work. Try again. {tail}"
+    assert lib.added(BAKERY) == [] and (workspace_folder / ".git").exists() is saved
+
+
 def test_a_question_that_comes_after_the_first_save_tells_that_too(lib, workspace_folder, first_save, monkeypatch):
     """The first pack's skill is changed between the yes and its removal."""
     lib.add(BAKERY, "warm", first_save=first_save)

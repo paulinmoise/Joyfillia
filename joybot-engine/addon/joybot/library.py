@@ -12,7 +12,7 @@ while its skills are exactly what the Library wrote: the recorded skill folders 
 them. The engine trusts a whole folder, not one skill; one changed or extra skill takes the folder
 off every list at the next `trust`. `library_trust.py` adds its copies and writes the lists.
 
-Trust is given at a Session's start and a skill is read later, so `skill_use.py` asks for `changed_skills` before each use.
+Trust is given at a Session's start and a skill is read later, so `skill_use.py` asks how a skill is `judged` at each use.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from .library_state import plain_folder, unlink_inside
 from .library_trust import trust_lock as _trust_lock
 from .order_names import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
-from .skill_record import MAX_FILE, MAX_FILES, ChangedSkill, as_recorded, skill_digest
+from .skill_record import MAX_FILE, MAX_FILES, HeldSkill, as_recorded, skill_digest
 from .skill_record import digest_of as _digest_of
 from .store import BrainStore
 from .teams import HISTORY_STAYS
@@ -517,24 +517,20 @@ class Library:
         except (ValueError, LookupError):
             return None
 
-    def changed_skills(self, copies: Callable[[Path], list[Path]] = lambda _folder: []) -> list[ChangedSkill]:
-        """Every skill the Library recorded, in any Workspace's folder and in these `copies` of it, not there as recorded."""
-        return [one for one, sound in self._recorded_skills(copies) if not sound]
+    def judged(self, workspace_id: int, base: Path) -> tuple[dict[str, str], dict[str, str]]:
+        """What the Library recorded of that Workspace's skills, each to its hash, and how each of them stands now in
+        `base`, the Workspace's folder or a copy of it (`library_state.Reading.skills`)."""
+        recorded = self._skills(workspace_id)
+        now = self._reading(workspace_id, base, recorded).skills if recorded else {}
+        return {name: digest for name, (_, digest) in recorded.items()}, now
 
-    def sound_skills(self, copies: Callable[[Path], list[Path]] = lambda _folder: []) -> list[Path]:
-        """The folder of every skill that is there as recorded."""
-        return [one.where for one, sound in self._recorded_skills(copies) if sound]
-
-    def _recorded_skills(self, copies: Callable[[Path], list[Path]]) -> list[tuple[ChangedSkill, bool]]:
-        """Every skill recorded in any Workspace, in its folder and in each of the `copies`, and whether it is as recorded."""
+    def changed_skills(self) -> list[HeldSkill]:
+        """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
         found = []
-        for workspace in self._store.workspaces():
-            recorded, folder = self._skills(workspace.id), Path(os.path.realpath(workspace.folder or ""))
-            for copy in [None, *(copies(folder) if recorded and workspace.folder else [])]:
-                base = copy or folder
-                now = self._reading(workspace.id, base, recorded).skills if recorded and workspace.folder else {}
-                found += [(ChangedSkill(workspace.id, workspace.name, name, digest, base.joinpath(*SKILLS, name), copy),
-                           now.get(name) == library_state.SAME) for name, (_, digest) in recorded.items()]
+        for workspace in [one for one in self._store.workspaces() if one.folder]:
+            recorded, now = self.judged(workspace.id, Path(os.path.realpath(workspace.folder)))
+            found += [HeldSkill(workspace.id, workspace.name, name, digest)
+                      for name, digest in recorded.items() if now[name] != library_state.SAME]
         return found
 
     def trust_by_agent(self) -> dict[str, list[str]]:
@@ -605,6 +601,10 @@ class Library:
                 result.history = bool(first_save())
             except ValueError as refused:
                 raise ValueError(f"{refused} Nothing was added.") from None
+            except Exception as failed:  # perhaps after the save: the folder itself says whether it keeps a history now
+                log.warning("Library: the first save did not end well: %s", type(failed).__name__)
+                after = HISTORY_STAYS if library_state.why_no_history(base) is None else "Nothing was added."
+                raise ValueError(f"{_DID_NOT_WORK} {after}") from None
         try:
             return self._put(workspace_id, base, item, skills, prompts, old, replace, result)
         except Exception as failed:
