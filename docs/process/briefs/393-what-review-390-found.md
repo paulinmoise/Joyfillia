@@ -1,0 +1,70 @@
+# 393: what review 390 found in 384 (a lost file, Undo all on Windows, work nobody named)
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 3
+- **Way of working:** turn-based
+- **Runs on:** Opus 5.6 (`claude-opus-5-6`), high effort, cloud (why: no Windows needed to build; the computer is held by the whole suite)
+- **Base:** `origin/joint-191` (384 to 386, 388 and 391 joined, not merged to `main` yet)
+- **Approach first:** no. The fixes are ruled below; where the code shows one to be wrong, stop and say so
+
+## Goal
+
+Undo all ends clean on every computer, no road is left on which a copy's work is deleted with "all is well", and a merge brings in only what was made in the copy. Today's problem: review 390's K1, K2 and S1 to S5. The next change: each rule stays with the one function that owns it.
+
+## Read first
+
+- [Review 390](390-review-of-384.md), Report; brief [384](384-no-work-is-lost-by-a-merge-or-an-undo.md), Approach and Report; brief [391](391-what-review-389-found.md), Report (`_write_rules`, its `beside`, `_go_to`)
+- `joybot-engine/addon/joybot/`: `history.py` (`look`, `at_stake`, `undo_all`, `_everything_now`, `_environment`, `_careful`), `history_holds.py`, `history_copies.py` (`merge_copy`, `_at_stake`, `held`), `copies_found.py`, `teams.py` (`merge_done`, `_take_back`), `dashboard/plugin_api.py` (`_kept_after_merge`); `i18n/en/copies.ts`
+
+## In scope: what each becomes
+
+1. **K1.** Anything but an empty folder at a pointer's place holds something: a file, a link, a folder with anything in it. The copy stays and names it.
+2. **K2.** After Undo all the folder's own list agrees with the files on the disk, whatever `core.autocrlf` and `core.eol` say in the folder's, the person's or the computer's settings. Nothing is listed as changed, "Bring them back" gives each file byte for byte as it was, and a new copy can be made. Look whether the same fault sits in every other place that writes files with a private list: `_go_to` (`back_to`, `bring_back`), a merge, "Get the latest", `keep_folders_version`, an archive brought back. Say of each what you found.
+3. **S1.** A file of rules that no save holds and that hides itself (a folder that leaves itself out, as a language's environment does) counts as a rule for Undo all: that folder stays. A new file of rules that shows as a change is taken away like any new file, and what only it hides goes into the hidden save, as today. One reading of the rules for Undo all and for `look_back` (391's `_write_rules`).
+4. **S2, by this ruling:** a copy that left its branch is merged when every save it would bring in was made in the copy: none is older than the copy itself, and none is already in the branch the folder follows online. Else nothing is merged, and the person reads how many saves are not its own and what to do: ask its Agent to put its work back where the copy began, or throw the copy away. The same for a Session's merge, "Merge what is done" and "Save, merge and close all"; the team's merge stops there and names the worker.
+5. **S3.** The team panel's reading never walks a copy: the light look (`look`) says why it was kept. The walk stays before a removal alone.
+6. **S4.** Every name in a refusal or an answer that reaches the screen is drawn by `shown.visible`, at the one place where the sentence or the answer is made.
+7. **S5.** Both sentences are true in the state they are shown in.
+8. **N1.** `teams._take_back` asks `at_stake` before it takes a copy back.
+9. **git speaks English to us:** the one place that makes the environment sets the language, since two readers go by git's words.
+10. **Tests for the rules 390 found unheld** that can be written on Linux: all but the ones only Windows can show; for `in_the_way`'s case rule hand the fold in.
+
+## Not in scope
+
+`history_online.py`, `share_look.py`, `secretscan.py`, `ShareQuestion.tsx` (brief 394 changes them now). Splitting `history.py` (its own brief, next). The guard. The engine's folders, CI config, "Done when", `VERSION`.
+
+## Constraints
+
+- No look walks the folder on a reading that repeats.
+- git is run only through `history._run`. Plain, true sentences; never the word git. No new layout. No new dependency. The documents name no other product.
+- No test is loosened; a changed count in `test_history_plants.py` is named in the Report, old and new.
+
+## Threat note
+
+An Agent that runs `git switch -c feature` in its copy, as they often do (its work must still merge without a word), one that switches to the person's own branch or stands on the online copy's; a file with line ends of either kind, mixed ones, and a picture; the three places a line-end setting can stand; a folder that leaves itself out with a link in it that leads out.
+
+## Your machine
+
+A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 or later; the screens' tests need the pinned node and pnpm, then `pnpm install --frozen-lockfile` at the root. Such tools go into your own sandbox, never into the project. Run only the test files of what you change, `ruff`, types and lint; the whole suite runs on Windows afterwards.
+
+## Skills to load
+
+`agent-skills:test-driven-development`, `agent-skills:security-and-hardening` (work on if your machine lacks them)
+
+## Done when
+
+- New tests for 1 to 8, each seen failing first. For 2: with the setting given by the computer, by the person and by the folder, and for each place you looked at.
+- `test_history`, `test_history_back`, `test_history_undo`, `test_history_holds`, `test_history_lock`, `test_history_plants`, `test_history_copies`, `test_copies_found`, `test_session_copies`, `test_session_hold`, `test_team_api`, `test_team_reports`, `test_api`, `test_system` pass but for what fails on the base; the screens' tests under `shell`, `chat`, `team` and `history.test.ts` pass.
+- `ruff check joybot-engine`, `pnpm run typecheck` and eslint on the changed files give no error; `git diff --stat v0.23.1 -- agent gateway tui_gateway hermes_cli tools plugins cron ":(top,glob)*.py"` prints nothing.
+- "Report", 30 lines at most: what was built, the two questions, what was run with counts, what was not done or not seen. Push your own branch; never `main`.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- a ruled fix turns out wrong, or something outside the scope must be touched
+- a secret or a permission is needed
+
+## Report
+
+## Verification

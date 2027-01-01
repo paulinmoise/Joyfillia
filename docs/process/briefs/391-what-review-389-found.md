@@ -94,3 +94,11 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 **Not done or not seen:** Windows (a file held open, `held_by_another`, `GIT_GRAFT_FILE` as `nul`), the real app, the new sentences on a screen. An object file overwritten on the disk itself is not looked for. `VERSION` untouched.
 
 ## Verification
+
+1 January 2027, the Boss.
+
+- Report and whole diff read. In scope, with two additions I accept: `info/grafts` is not followed either (it went round F4), and the check for a file held open now stands in `system.py`, where `test_system` wants it. No test loosened; four looks no longer run the computer's own hooks.
+- On Windows by hand: git takes `GIT_GRAFT_FILE=nul` and reads the history as before.
+- Joined on `joint-191` (`46cec37261b`), no conflict.
+- **Not run here:** every test, types, screens, the real app (the computer is held by the whole suite of 190).
+- Waits for: review by another model, in one look at the whole of 191 after 390 and 392 are answered.

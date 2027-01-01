@@ -61,4 +61,33 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Report
 
+1 January 2027, Sonnet 5.6, high, Linux. Code `2745640a21c` against `09ac011d914`. **Verdict: block** (K1, K2; both small). B1, B2 and S1 of 382 are shut on their ordinary roads. `A/` = `joybot-engine/addon/joybot/`, `S/` = `apps/desktop/src/plugins/joybot/`.
+
+**Block** (both reproduced)
+- **K1. Lost for good, "all is well".** A file standing where a save holds a sub-project only as a pointer is in no list: `A/history.py:167` hides sub-projects from status, `:581` answers "holds nothing" for a file. Reach: a sub-project saved by the code before 384 (an ordinary Save made the pointer); a worker replaces the copy's empty folder with a file of that name; merge → `merged, removed`, the file is nowhere. The old code did the same. Should: anything but a folder at a pointer's place keeps the copy.
+- **K2. New in 384: Undo all does not finish under `core.autocrlf=true`** (Git for Windows' default), `A/history.py:900-910`. Reach: save a file with LF line ends (as Agents write), change it, Undo all → still listed "changed"; a second Undo all does nothing; "Bring them back" and a new copy refuse ("Save or undo what changed first"). Only a Save, which answers "Nothing has changed", clears it. Old: clean, and bring back works. Likely cause: the private list writes the file, the folder's own list keeps the old size. Should: that list takes in what was written; test with the setting on.
+
+**Should fix**
+- S1 (reproduced). Undo all now takes away folders that hide themselves with their own `.gitignore` of `*` (a language's environment, test caches, a private folder): `A/history.py:933` reads only saved rules, and such a file is never saved. No rule is newer. They come back only together with everything undone. With a link out (an environment on Linux or macOS) Undo all is refused for ever. Old left them. Should: such a rules file counts.
+- S2 (reproduced). A merge brings in work nobody named: a worker switches its copy to the person's unfinished branch, or detaches on `origin/main`; merge → `merged, removed`, those files are now in the folder. Old: "no copy of that name". Only the Copies row hints; "Merge what is done" (`A/teams.py:351`) says nothing. Should: ask first, naming what comes; the team merge stops.
+- S3. The team panel walks each kept merged copy every 5 s (`A/dashboard/plugin_api.py:1768` → `held` → `at_stake`): 45,000 files, 296 ms against 174 before; it may run 60 s. Brief 384 forbids a walk on every look. Should: the light look there.
+- S4 (reproduced). Hidden letters stay hidden (U+202E, zero width) in Undo all's refusals (`A/history.py:940`, `:956`, `:976`) and in `own_history`, `not_looked_at` on screen. Should: `shown.visible`.
+- S5 (reproduced). Two untrue sentences: "what is in it is not in the folder" (`A/history_holds.py:46`) for a history begun in an already saved folder, whose files did merge; "Merging brings in what it holds now" (`S/i18n/en/copies.ts:32`) on a copy that began anew, where merge refuses.
+
+**Notes.** N1: the Copies list, the throw-away question and a failed team start do not walk: a `.git` that git does not list (broken) reads "Nothing new" while merge keeps the copy; `teams._take_back` would remove it (read). N2: a merge now adds new files inside the folder's own sub-project; it overwrites none. N3: the walk widens the gap between look and removal (read). N4: a stash or second branch made in a copy is kept but on no screen, as before.
+
+**Old against new, same folders**
+- Meant: a copy with a sub-project is kept (old deleted it, or said "try again"); marked files now merge; rule added, changed, removed: every byte comes back (old lost or refused); a force-staged ignored file stays (old deleted it); a folder with an ignored file at a saved file's place refuses (old deleted it); unreadable folder named; switched and begun-anew copies listed; first save over an inner folder with no save works (386); bring back beside a sub-project works (385); empty unsaved folders now stay.
+- Faults: K2, S1, S2. Alike: `!`, anchored and sub-folder rules, staged, half-done merge, case rename; `.GIT` and `git~1` refused with "try again"; `.git` as file or link refuses the merge.
+
+**Rules no test holds** (add-on: 63 broken one at a time, 53 caught; screens: 13 of 13): a lock is freed only for the folder's own list (`index is None and timeout is None`); `in_the_way` folds case; `.git` in capitals or with a trailing dot; git's "could not open directory" warning (read in English only, and no language is set; the walk still guards removal); the second look before the lock is moved; the 2 s in `_TOGETHER`; `_at_stake` "untold"; unreadable counts as left out; `_copy_in_the_way`'s `not held`. No test holds K1, K2, S1 or S2.
+
+**The lock:** by reading and its tests, no road found to take one a running git holds; a git that cannot be read counts; only the folder's name is logged. A holder not named git has only the 30 s, as 384 says.
+
+**Ran.** History, copies, Session, team and merge-write test files: 2,764 passed, 23 skipped, 23 xfailed, 1 failed (`test_history_online…push_the_online_copy_declines`, fails on `09ac011d914` too). Screens 214 files, 2,747 passed. `ruff check joybot-engine` clean; the engine diff prints nothing. Both codes run on throwaway folders (Python 3.14, git 2.56).
+
+**Not checked:** Windows and the real app (K2 with the real Git, `.GIT`/`GIT~1`, junctions, case and accents, files in use mid-Undo all, speed); typecheck, eslint, the rest of the add-on's tests, build; an archive brought back and "Get latest" (read only).
+
 ## Verification
+
+1 January 2027, the Boss. Report read whole; its diff is this file alone. K1, K2, S1 to S5, N1 and the unheld rules that can be tested on Linux go to brief 393. K2 is everyday on Windows: this computer's git has that setting on. N2 to N4 are known issues. 384 does not go to `main` before 393 and its review.
