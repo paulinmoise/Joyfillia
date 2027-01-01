@@ -37,7 +37,6 @@ def own_git_settings(tmp_path, monkeypatch):
     settings.write_text("", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))  # the log line asks the store whose folder it is
 
 
 @pytest.fixture
@@ -154,25 +153,44 @@ def test_a_second_lock_met_in_the_same_call_is_told_and_stays_for_the_next(kept,
     assert history.save(str(kept), "Dearer")["line"] == "Dearer" and beside(place) == []
 
 
-def test_the_log_says_in_which_workspace_and_how_old_and_no_path(kept, tmp_path, later, caplog):
-    store = part("store").BrainStore(tmp_path / "home" / part("attach").ADDON_NAME)
-    store.create_workspace("Elsewhere")
-    workspace = store.create_workspace("Cakes", folder=str(kept))
-    store.close()
-    caplog.set_level(logging.INFO)
+def test_the_log_names_the_folder_alone_and_how_old_the_lock_was(kept, tmp_path, later, caplog):
+    caplog.set_level(logging.DEBUG)
     left(kept)
     later(100)
     history.save(str(kept), "Dearer")
-    [line] = [one for one in caplog.records if one.name == "joyfillia.history_lock"]
-    assert line.getMessage() in {f"a lock nobody held was removed: Workspace {workspace.id}, {age} seconds old" for age in range(99, 110)}
+    [line] = [one.getMessage() for one in caplog.records if one.name == "joyfillia.history_lock"]
+    assert line in {f"a lock nobody held was removed from the history of Kigali Cakes, {age} seconds old" for age in range(99, 110)}
+    assert str(tmp_path) not in caplog.text
 
 
-def test_a_folder_no_workspace_is_known_for_still_leaves_a_line_and_makes_no_store(kept, tmp_path, later, caplog):
-    left(kept)
-    later(100)
+def test_a_copys_lock_is_logged_under_the_workspaces_folder(kept, later, caplog):
     history.save(str(kept), "Dearer")
-    assert "a lock nobody held was removed: Workspace not known, " in caplog.text
-    assert not (tmp_path / "home").exists()
+    copy = Path(copies.make_copy(str(kept), "pricing")["path"])
+    (copy / "new.md").write_text("new\n", encoding="utf-8")
+    (kept / ".git" / "worktrees" / "pricing" / "index.lock").write_bytes(b"")
+    later(31)
+    copies.merge_copy(str(kept), "pricing", "New")
+    assert "removed from the history of Kigali Cakes, " in caplog.text
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows takes no such name")
+def test_a_folders_name_cannot_write_a_line_of_its_own_in_the_log(tmp_path, later, caplog):
+    folder = tmp_path / "Cakes\nERROR all lost"
+    folder.mkdir()
+    (folder / "a.md").write_text("a\n", encoding="utf-8")
+    git(folder, "init", "-q")
+    left(folder)
+    later(31)
+    assert lock.free(folder / ".git" / "index.lock", list) == lock.FREED
+    [line] = [one.getMessage() for one in caplog.records if one.name == "joyfillia.history_lock"]
+    assert "\n" not in line and "Cakes" in line
+
+
+def test_a_lock_that_stays_leaves_no_line(kept, later, caplog):
+    left(kept)
+    with pytest.raises(ValueError):
+        history.save(str(kept), "Dearer")
+    assert "joyfillia.history_lock" not in [one.name for one in caplog.records]
 
 
 # ── somebody holds it ─────────────────────────────────────────────────────────

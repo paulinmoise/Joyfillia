@@ -14,8 +14,8 @@ told counts as held:
    known here.
 
 `history._run` is the one caller: a change it was asked for met the lock, and git refused before it changed anything. A
-look never comes here. Nothing in this file starts a program. Each removal leaves a line in the log: which Workspace, and
-how old the lock was. Of another program only one named git is asked anything; of its settings, only the three that name a
+look never comes here. Nothing in this file starts a program. Each removal leaves a line in the log: the name of the
+Workspace's folder, never its path, and how old the lock was. Of another program only one named git is asked anything; of its settings, only the three that name a
 history, and nothing of them is kept, logged or shown.
 
 Not seen: a git inside Windows' own Linux. The locks beside the branches (`HEAD.lock`) are not looked at.
@@ -35,6 +35,7 @@ from typing import Any
 
 from . import paths, system
 from .folder import _network as elsewhere  # whether a path is on another computer, as Windows spells and maps it
+from .shown import visible
 
 logger = logging.getLogger("joyfillia.history_lock")
 
@@ -79,7 +80,7 @@ def free(lock: Path, programs: Callable[[], Iterable[Any]] = running_programs) -
     except Exception:  # whatever it was, whose the lock is cannot be told: it stays, and the person reads so
         return HELD
     if taken == FREED:
-        logger.warning("a lock nobody held was removed: Workspace %s, %d seconds old", _workspace(_home(lock)),
+        logger.warning("a lock nobody held was removed from the history of %s, %d seconds old", visible(_home(lock).name),
                        _now() - seen.st_mtime)
     return taken
 
@@ -87,25 +88,6 @@ def free(lock: Path, programs: Callable[[], Iterable[Any]] = running_programs) -
 def _home(lock: Path) -> Path:
     """The folder whose history the lock is in, for a copy's lock too. Raised when it is in none."""
     return next(place.parent for place in lock.parents if place.name == ".git")
-
-
-def _workspace(home: Path) -> str:
-    """The number of the Workspace whose folder this is, for the log alone: never its name or its path."""
-    try:
-        from hermes_constants import get_hermes_home
-
-        from .attach import ADDON_NAME, brain_root
-        from .in_time import short_store
-
-        store = short_store(brain_root(get_hermes_home()) / ADDON_NAME)
-        try:
-            found = [one.id for one in store.workspaces() if one.folder and os.path.isdir(one.folder)
-                     and os.path.samefile(one.folder, home)]
-        finally:
-            store.close()
-    except Exception:  # no store, or one that is busy: the lock is gone all the same, and the line says as much as it can
-        return "not known"
-    return str(found[0]) if found else "not known"
 
 
 def _take(lock: Path, seen: os.stat_result) -> str:
