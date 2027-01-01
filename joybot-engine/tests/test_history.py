@@ -10,6 +10,8 @@ import logging
 import os
 import shutil
 import subprocess
+import types
+from datetime import UTC, datetime
 
 import pytest
 from conftest import part
@@ -228,6 +230,549 @@ def test_bring_back_waits_until_the_folder_has_no_changes(kept):
     assert (kept / "notes.md").read_text(encoding="utf-8") == "August"
 
 
+# ── bringing back loses nothing (brief 385) ──────────────────────────────────
+
+
+def undone_then(kept, *, took: dict[str, str], saved: dict[str, str]) -> dict:
+    """Undo all takes `took` away; then `saved` is written and saved on top. What Undo all answered."""
+    write(kept, took)
+    undone = history.undo_all(str(kept))
+    write(kept, saved)
+    history.save(str(kept), "Saved after Undo all")
+    return undone
+
+
+def write(folder, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+
+
+def head(folder) -> str:
+    return git(folder, "rev-parse", "HEAD").strip()
+
+
+def test_bringing_back_leaves_what_a_newer_save_changed_and_added(kept):
+    """Threat: the whole folder is written as it was at the Undo all, so a newer save is taken out of it."""
+    undone = undone_then(kept, took={"notes.md": "July"}, saved={"site/index.html": "<h1>New</h1>", "extra.md": "New too"})
+
+    history.bring_back(str(kept), undone["kept"])
+
+    assert everything(kept) == {"notes.md": b"July", "site/index.html": b"<h1>New</h1>", "extra.md": b"New too"}
+    assert history.changes(str(kept))["changes"] == [{"path": "notes.md", "kind": "changed"}]
+
+
+def test_bringing_back_never_writes_over_a_file_the_history_leaves_out(kept):
+    undone = undone_then(kept, took={"keys.txt": "old"}, saved={".gitignore": "keys.txt\n"})
+    write(kept, {"keys.txt": "MINE"})
+    before = everything(kept)
+
+    with pytest.raises(ValueError, match=r"keys\.txt"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert everything(kept) == before
+    assert undone["kept"] in git(kept, "for-each-ref", "refs/joyfillia/undone/")
+
+
+def test_bringing_back_never_replaces_a_folder_that_holds_a_file_the_history_leaves_out(kept):
+    undone = undone_then(kept, took={"drafts": "a file"}, saved={".gitignore": "*.env\n"})
+    write(kept, {"drafts/mine.env": "MINE"})
+    before = everything(kept)
+
+    with pytest.raises(ValueError, match="drafts/mine.env"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert everything(kept) == before
+
+
+def test_bringing_back_never_takes_away_a_newer_saves_file_that_stands_in_the_way(kept):
+    undone = undone_then(kept, took={"plans/june.md": "June"}, saved={"plans": "now one file"})
+
+    with pytest.raises(ValueError, match="in the way.*plans"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert (kept / "plans").read_text(encoding="utf-8") == "now one file"
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_bringing_back_never_writes_over_a_change_git_was_told_not_to_look_at(kept, flag):
+    write(kept, {"notes.md": "July"})
+    undone = history.undo_all(str(kept))
+    git(kept, "update-index", flag, "notes.md")
+    write(kept, {"notes.md": "MINE"})
+    assert history.changes(str(kept))["changes"] == []
+
+    with pytest.raises(ValueError, match=r"notes\.md"):
+        history.bring_back(str(kept), undone["kept"])
+
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "MINE"
+
+
+def test_a_file_saved_again_since_comes_back_only_when_the_person_was_told(kept):
+    """Its older words come back as a change not saved yet; the newer ones stay in the newest save."""
+    undone = undone_then(kept, took={"notes.md": "July", "site/index.html": "<h1>July</h1>"}, saved={"notes.md": "August"})
+
+    with pytest.raises(ValueError, match="1 of them was saved again since"):
+        history.bring_back(str(kept), undone["kept"])  # nobody says what the question was drawn from
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "August"
+
+    history.bring_back(str(kept), undone["kept"], head(kept))
+    assert everything(kept) == {"notes.md": b"July", "site/index.html": b"<h1>July</h1>"}
+    assert git(kept, "show", "HEAD:notes.md") == "August"
+
+
+def test_bringing_back_is_refused_when_a_save_was_made_since_the_person_was_asked(kept):
+    seen = head(kept)
+    undone = undone_then(kept, took={"notes.md": "July"}, saved={"extra.md": "New"})
+    before = everything(kept)
+
+    for wrong in [seen, "", 7, "HEAD"]:
+        with pytest.raises(ValueError, match="A newer save was made"):
+            history.bring_back(str(kept), undone["kept"], wrong)
+    assert everything(kept) == before
+
+    history.bring_back(str(kept), undone["kept"], head(kept))
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "July"
+
+
+def test_a_file_ignored_since_comes_back_and_stays_out_of_the_next_save(kept):
+    undone = undone_then(kept, took={"draft.log": "mine", "notes.md": "July"}, saved={".gitignore": "*.log\n"})
+
+    history.bring_back(str(kept), undone["kept"])
+    history.save(str(kept), "July")
+
+    assert (kept / "draft.log").read_text(encoding="utf-8") == "mine"
+    assert "draft.log" not in git(kept, "ls-tree", "-r", "--name-only", "HEAD").split()
+
+
+def test_what_was_saved_since_just_as_it_was_undone_only_leaves_the_list(kept):
+    undone = undone_then(kept, took={"notes.md": "July"}, saved={"notes.md": "July"})
+
+    assert history.bring_back(str(kept), undone["kept"]) == {"brought_back": undone["kept"]}
+
+    assert history.changes(str(kept))["changes"] == []
+    assert git(kept, "for-each-ref", "refs/joyfillia/undone/") == ""
+
+
+class EngineEnded(BaseException):
+    """The engine was ended: nothing after that moment runs."""
+
+
+def stop_half_way(folder, monkeypatch, ended: BaseException) -> None:
+    """The next write of saved files into the folder stops when git wrote the first half of them, file by file as it
+    does, and `ended` is raised. Every other call of git is the real one."""
+    real = history._start_and_wait
+
+    def half(command, environment, limit, **more):
+        if "read-tree" not in command or "-u" not in command:
+            return real(command, environment, limit, **more)
+        monkeypatch.setattr(history, "_start_and_wait", real)
+        last, target = command[-2:]
+        names = git(folder, "diff-tree", "-r", "-z", "--name-only", "--no-renames", last, target).split("\0")[:-1]
+        first = names[:len(names) // 2]
+        assert first and not any(other.startswith(name + "/") for name in first for other in names)
+        for name in first:
+            if git(folder, "ls-tree", target, "--", name):
+                git(folder, "restore", f"--source={target}", "--worktree", "--", name)
+            else:
+                os.remove(folder / name)
+        raise ended
+
+    monkeypatch.setattr(history, "_start_and_wait", half)
+
+
+STOPS = [pytest.param(subprocess.TimeoutExpired("git", 120), ValueError, id="git is ended"),
+         pytest.param(EngineEnded(), EngineEnded, id="the engine is ended")]
+
+
+@pytest.mark.parametrize(("ended", "raised"), STOPS)
+def test_after_a_stop_half_way_undo_all_keeps_the_half_and_the_row_still_brings_all_back(kept, monkeypatch, ended, raised):
+    write(kept, {"notes.md": "July", "site/index.html": "<h1>July</h1>", "a.md": "a", "z.md": "z"})
+    wanted = everything(kept)
+    first = history.undo_all(str(kept))["kept"]
+    at_save = everything(kept)
+    stop_half_way(kept, monkeypatch, ended)
+
+    with pytest.raises(raised) as stopped:
+        history.bring_back(str(kept), first)
+    if raised is ValueError:
+        assert "Nothing is lost" in str(stopped.value) and "Undo all" in str(stopped.value)
+    half = everything(kept)
+    assert half not in (wanted, at_save)
+    assert history.changes(str(kept))["changes"]  # the person sees what came back
+
+    second = history.undo_all(str(kept))["kept"]
+    assert everything(kept) == at_save
+    assert {first, second} == set(git(kept, "for-each-ref", "--format=%(objectname)", "refs/joyfillia/undone/").split())
+
+    history.bring_back(str(kept), second)
+    assert everything(kept) == half
+    history.undo_all(str(kept))
+    history.bring_back(str(kept), first)
+    assert everything(kept) == wanted
+
+
+def test_a_file_written_while_it_is_brought_back_stays_as_it_was_written(kept, monkeypatch):
+    """Threat: an Agent writes in between. git compares each file's time once more and stops before the first byte."""
+    write(kept, {"notes.md": "July", "a.md": "a"})
+    undone = history.undo_all(str(kept))
+    real = history._start_and_wait
+
+    def written_just_before(command, *args, **more):
+        if "read-tree" in command and "-u" in command:
+            write(kept, {"notes.md": "AN AGENT'S"})
+        return real(command, *args, **more)
+
+    monkeypatch.setattr(history, "_start_and_wait", written_just_before)
+    with pytest.raises(ValueError, match="changed just now"):
+        history.bring_back(str(kept), undone["kept"])
+    assert everything(kept) == {"notes.md": b"AN AGENT'S", "site/index.html": b"<h1>Cakes</h1>"}
+
+
+# ── back to an older save, and forward again (brief 385) ─────────────────────
+
+
+def save_ids(folder) -> list[str]:
+    return [one["id"] for one in history.saves(str(folder))["saves"]]
+
+
+def bring_save(folder, save: str) -> dict:
+    """What the panel does: look first, then yes to what the look said."""
+    return history.back_to(str(folder), save, history.look_back(str(folder), save)["seen"])
+
+
+@pytest.fixture
+def two(kept):
+    """A folder with an old save of every kind of file, and a newer one in which each of them changed."""
+    write(kept, {"crlf.txt": "one\r\ntwo\r\n", "empty.md": "", "deep/er/still/x.md": "deep", "was a folder/x.md": "x",
+                 "was a file": "file", "Prix d'été.md": "é"})
+    (kept / "photo.bin").write_bytes(bytes(range(256)) * 40)
+    (kept / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (kept / "run.sh").chmod(0o755)
+    history.save(str(kept), "The old one")
+    old = everything(kept)
+    write(kept, {"crlf.txt": "one\n", "empty.md": "not empty", "extra.md": "only in the newer one"})
+    (kept / "photo.bin").write_bytes(b"\x00\xff")
+    for gone in ("deep/er/still/x.md", "was a folder/x.md", "was a file", "run.sh"):
+        (kept / gone).unlink()
+    for empty in ("deep/er/still", "deep/er", "deep", "was a folder"):
+        (kept / empty).rmdir()
+    write(kept, {"was a folder": "now a file", "was a file/now.md": "in a folder"})
+    history.save(str(kept), "The newer one")
+    return kept, old, everything(kept)
+
+
+def test_an_older_save_comes_back_and_the_newer_one_again_byte_for_byte(two):
+    folder, old, newer = two
+    newest, older, first = save_ids(folder)
+
+    assert bring_save(folder, older) == {"back_to": older}
+    assert everything(folder) == old
+    if os.name != "nt":
+        assert os.access(folder / "run.sh", os.X_OK)
+    assert history.changes(str(folder))["changes"]  # as changes not saved yet
+    assert save_ids(folder) == [newest, older, first]  # no save removed, rewritten or added
+
+    history.save(str(folder), "Back to the old one")
+    assert git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{older}^{{tree}}")
+    assert save_ids(folder)[1:] == [newest, older, first]
+
+    bring_save(folder, newest)
+    assert everything(folder) == newer
+    history.save(str(folder), "Forward again")
+    assert git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{newest}^{{tree}}")
+
+
+def test_undo_all_after_an_older_save_came_back_is_the_last_save_again(two):
+    folder, old, newer = two
+    bring_save(folder, save_ids(folder)[1])
+
+    undone = history.undo_all(str(folder))
+    assert everything(folder) == newer
+    history.bring_back(str(folder), undone["kept"])
+    assert everything(folder) == old
+
+
+def test_the_look_says_how_many_files_would_change_and_changes_nothing(two):
+    folder, _, newer = two
+    newest, older, _ = save_ids(folder)
+    differ = git(folder, "diff-tree", "-r", "--name-only", "--no-renames", newest, older).splitlines()
+
+    assert history.look_back(str(folder), older) == {"files": len(differ), "own": [], "seen": newest}
+    assert everything(folder) == newer and history.changes(str(folder))["changes"] == []
+
+
+def test_a_save_the_folder_already_is_as_is_not_brought_back(two):
+    folder, _, _ = two
+    with pytest.raises(ValueError, match="already"):
+        history.look_back(str(folder), save_ids(folder)[0])
+
+
+def test_an_older_save_waits_until_the_folder_has_no_changes(two):
+    folder, _, _ = two
+    newest, older, _ = save_ids(folder)
+    write(folder, {"empty.md": "MINE"})
+    before = everything(folder)
+
+    for act in (lambda: history.look_back(str(folder), older), lambda: history.back_to(str(folder), older, newest)):
+        with pytest.raises(ValueError, match="Save or undo what changed first"):
+            act()
+    assert everything(folder) == before
+
+
+def test_yes_to_an_older_save_is_refused_when_a_save_was_made_since_the_look(two):
+    """Threat: two windows. The question said how many files change; after another save it would not be true."""
+    folder, _, _ = two
+    newest, older, _ = save_ids(folder)
+    write(folder, {"extra.md": "saved in the other window"})
+    history.save(str(folder), "Other window")
+    before = everything(folder)
+
+    for wrong in (newest, None, "", "HEAD", 7):
+        with pytest.raises(ValueError, match="A newer save was made"):
+            history.back_to(str(folder), older, wrong)
+    assert everything(folder) == before
+
+
+def test_an_id_that_is_not_a_save_of_this_folder_is_refused(two, tmp_path):
+    """Threat: a hidden save, a commit of the online copy nobody brought in, a tag, a word git knows, an option."""
+    folder, _, _ = two
+    newest, older, _ = save_ids(folder)
+    write(folder, {"extra.md": "undone"})
+    hidden = history.undo_all(str(folder))["kept"]
+    theirs = git(folder, "-c", "user.name=x", "-c", "user.email=x@x", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs").strip()
+    git(folder, "update-ref", "refs/remotes/origin/main", theirs)
+    git(folder, "-c", "user.name=x", "-c", "user.email=x@x", "tag", "-a", "-m", "a tag", "v1", older)
+    tag = git(folder, "rev-parse", "refs/tags/v1").strip()
+    tree = git(folder, "rev-parse", "HEAD^{tree}").strip()
+    before = everything(folder)
+
+    for wrong in (hidden, theirs, tag, tree, "0" * 40, older[:12], older.upper(), "HEAD~1", "v1", "--all", "", None, 7, [older]):
+        for act in (lambda id=wrong: history.look_back(str(folder), id), lambda id=wrong: history.back_to(str(folder), id, newest)):
+            with pytest.raises(LookupError, match="not a save of this folder"):
+                act()
+    assert everything(folder) == before
+
+
+def test_an_older_save_never_writes_over_what_the_history_leaves_out(kept):
+    write(kept, {"keys.txt": "old", "plans": "a file"})
+    history.save(str(kept), "Old")
+    (kept / "keys.txt").unlink()
+    (kept / "plans").unlink()
+    write(kept, {".gitignore": "keys.txt\n*.env\n", "plans/june.md": "June"})
+    history.save(str(kept), "Ignored now")
+    older = save_ids(kept)[1]
+
+    write(kept, {"keys.txt": "MINE"})
+    with pytest.raises(ValueError, match=r"in the way.*keys\.txt"):
+        bring_save(kept, older)
+    assert (kept / "keys.txt").read_text(encoding="utf-8") == "MINE"
+    (kept / "keys.txt").unlink()
+
+    write(kept, {"plans/mine.env": "MINE"})
+    with pytest.raises(ValueError, match="in the way.*plans/mine.env"):
+        bring_save(kept, older)
+    assert (kept / "plans" / "mine.env").read_text(encoding="utf-8") == "MINE"
+
+
+def test_a_file_an_older_save_held_although_it_is_left_out_is_in_the_next_save(kept):
+    write(kept, {".gitignore": "*.log\n", "a.log": "held on purpose"})
+    git(kept, "add", "-f", "a.log")
+    history.save(str(kept), "Old")
+    (kept / "a.log").unlink()
+    history.save(str(kept), "Gone")
+
+    bring_save(kept, save_ids(kept)[1])
+    assert {"path": "a.log", "kind": "new"} in history.changes(str(kept))["changes"]
+    history.save(str(kept), "Back")
+    assert git(kept, "show", "HEAD:a.log") == "held on purpose"
+
+
+def link(folder, name: str, leads: str) -> None:
+    try:
+        os.symlink(leads, folder / name)
+    except OSError:
+        pytest.skip("this account may not make links")
+
+
+def test_a_save_that_holds_a_link_out_of_the_folder_is_refused_and_one_inside_comes_back(kept, tmp_path):
+    (tmp_path / "theirs").mkdir()
+    for name, leads in (("out", str(tmp_path / "theirs")), ("up", "../theirs")):
+        link(kept, name, leads)
+        git(kept, "add", "-A")
+        git(kept, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "-m", "made by another program")
+        (kept / name).unlink()
+        history.save(str(kept), f"Without {name}")
+        with pytest.raises(ValueError, match=f"leads outside the folder.*{name}"):
+            bring_save(kept, save_ids(kept)[1])
+        assert not os.path.lexists(kept / name)
+
+    link(kept, "in", "notes.md")
+    history.save(str(kept), "A link inside")
+    (kept / "in").unlink()
+    history.save(str(kept), "Without it")
+    bring_save(kept, save_ids(kept)[1])
+    assert os.readlink(kept / "in") == "notes.md"
+
+
+def test_nothing_is_written_through_a_link_that_leads_out(kept, tmp_path):
+    write(kept, {"site/old.md": "old"})
+    history.save(str(kept), "Old")
+    (kept / "site" / "old.md").unlink()
+    write(kept, {".gitignore": "site\n"})
+    git(kept, "rm", "-rq", "--cached", "site")
+    history.save(str(kept), "Left out now")
+    (kept / "site" / "index.html").unlink()
+    (kept / "site").rmdir()
+    theirs = tmp_path / "theirs"
+    theirs.mkdir()
+    link(kept, "site", str(theirs))
+
+    with pytest.raises(ValueError, match="leads outside the folder.*site"):
+        bring_save(kept, save_ids(kept)[1])
+    assert list(theirs.iterdir()) == []
+
+
+def test_a_folder_with_a_history_of_its_own_is_left_as_it_is_and_named(kept):
+    """Its files were never in the save: writing or removing it would lose them."""
+    sub = kept / "app"
+    sub.mkdir()
+    write(sub, {"main.py": "theirs"})
+    git(sub, "init", "-q")
+    git(sub, "add", "-A")
+    git(sub, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "-m", "theirs")
+    git(kept, "-c", "advice.addEmbeddedRepo=false", "add", "-A")
+    git(kept, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-q", "-m", "holds a pointer")
+    write(kept, {"notes.md": "July"})
+    history.save(str(kept), "July")
+    before = save_ids(kept)[2]
+
+    assert history.look_back(str(kept), before) == {"files": 1, "own": ["app"], "seen": head(kept)}
+    bring_save(kept, before)
+    assert (kept / "notes.md").read_text(encoding="utf-8") == "Prices for June"
+    assert (sub / "main.py").read_text(encoding="utf-8") == "theirs" and (sub / ".git").is_dir()
+    assert [change["path"] for change in history.changes(str(kept))["changes"]] == ["notes.md"]
+
+
+@pytest.mark.parametrize(("ended", "raised"), STOPS)
+def test_after_a_stop_half_way_to_an_older_save_undo_all_goes_back_and_it_can_be_done_again(two, monkeypatch, ended, raised):
+    folder, old, newer = two
+    older = save_ids(folder)[1]
+    seen = history.look_back(str(folder), older)["seen"]
+    saves_before = save_ids(folder)
+    stop_half_way(folder, monkeypatch, ended)
+
+    with pytest.raises(raised):
+        history.back_to(str(folder), older, seen)
+    half = everything(folder)
+    assert half not in (old, newer) and history.changes(str(folder))["changes"]
+
+    undone = history.undo_all(str(folder))["kept"]
+    assert everything(folder) == newer and save_ids(folder) == saves_before
+    assert [one["kept"] for one in history.undone(str(folder))["undone"]] == [undone]
+    bring_save(folder, older)
+    assert everything(folder) == old
+
+
+@pytest.mark.skipif(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a folder this account may not write in")
+def test_a_file_that_cannot_be_taken_away_is_said_to_stop_part_way(kept):
+    write(kept, {"shut/new.md": "new", "notes.md": "July"})
+    history.save(str(kept), "July")
+    (kept / "shut").chmod(0o555)
+    try:
+        with pytest.raises(ValueError, match="Nothing is lost"):
+            bring_save(kept, save_ids(kept)[1])
+    finally:
+        (kept / "shut").chmod(0o755)
+    assert (kept / "shut" / "new.md").read_text(encoding="utf-8") == "new"
+
+
+def test_a_full_disk_and_lost_content_stop_it_before_a_byte_is_written(two, monkeypatch):
+    folder, _, newer = two
+    older = save_ids(folder)[1]
+    with monkeypatch.context() as full:
+        full.setattr(history.shutil, "disk_usage", lambda _: types.SimpleNamespace(free=1024))
+        with pytest.raises(ValueError, match="not enough room"):
+            bring_save(folder, older)
+    blob = git(folder, "rev-parse", f"{older}:photo.bin").strip()
+    lost = folder / ".git" / "objects" / blob[:2] / blob[2:]
+    lost.chmod(0o644)
+    lost.unlink()
+    with pytest.raises(ValueError, match="no longer holds all of it.*photo.bin"):
+        bring_save(folder, older)
+    assert everything(folder) == newer
+
+
+def test_a_copys_folder_is_not_the_folder(kept):
+    copy = part("history_copies").make_copy(str(kept), "one")["path"]
+    for act in (lambda: history.look_back(copy, head(kept)), lambda: history.back_to(copy, head(kept), head(kept)),
+                lambda: history.undone(copy), lambda: history.let_go(copy, "0" * 40, True)):
+        with pytest.raises(ValueError, match="kept in another folder"):
+            act()
+
+
+# ── what Undo all took away stays listed (brief 385) ─────────────────────────
+
+
+def rows(folder) -> list[tuple]:
+    return [(one["kept"], one["files"], one["again"]) for one in history.undone(str(folder))["undone"]]
+
+
+def test_what_undo_all_took_away_stays_listed_after_a_save_and_a_second_undo_all(kept):
+    write(kept, {"notes.md": "July", "new.md": "new"})
+    first = history.undo_all(str(kept))["kept"]
+    [row] = history.undone(str(kept))["undone"]
+    assert row["files"] == 2 and row["again"] == 0
+    assert abs((datetime.now(UTC) - datetime.fromisoformat(row["at"])).total_seconds()) < 120
+    assert history.undone(str(kept))["seen"] == head(kept)
+
+    write(kept, {"notes.md": "August"})
+    history.save(str(kept), "August")
+    assert rows(kept) == [(first, 2, 1)]  # one of them was saved again since
+
+    write(kept, {"site/index.html": "<h1>Two</h1>"})
+    second = history.undo_all(str(kept))["kept"]
+    assert rows(kept) == [(second, 1, 0), (first, 2, 1)]
+
+    history.bring_back(str(kept), first, history.undone(str(kept))["seen"])
+    assert everything(kept) == {"notes.md": b"July", "new.md": b"new", "site/index.html": b"<h1>Cakes</h1>"}
+    assert rows(kept) == [(second, 1, 0)]
+
+
+def test_a_folder_with_no_history_or_nothing_undone_lists_nothing(cakes):
+    assert history.undone(str(cakes)) == {"seen": None, "undone": []}
+    history.ensure_history(str(cakes))
+    assert history.undone(str(cakes)) == {"seen": head(cakes), "undone": []}
+
+
+def test_a_hidden_save_that_undo_all_did_not_make_is_not_listed(kept):
+    git(kept, "update-ref", "refs/joyfillia/undone/20270101T000000000000Z", git(kept, "rev-parse", "HEAD^{tree}").strip())
+    git(kept, "update-ref", "refs/joyfillia/undone/20270102T000000000000Z", head(kept))  # a first save: it has no parent
+    assert rows(kept) == []
+
+
+def test_only_the_persons_own_yes_lets_one_go_and_only_that_one(kept):
+    kepts = []
+    for month in ("July", "August"):
+        write(kept, {"notes.md": month})
+        kepts.append(history.undo_all(str(kept))["kept"])
+    before = everything(kept)
+
+    for not_yes in (None, False, "true", 1):
+        with pytest.raises(ValueError, match="yes"):
+            history.let_go(str(kept), kepts[0], not_yes)
+    for wrong in (head(kept), "0" * 40, "HEAD", None):
+        with pytest.raises(LookupError):
+            history.let_go(str(kept), wrong, True)
+    assert len(rows(kept)) == 2
+
+    assert history.let_go(str(kept), kepts[0], True) == {"let_go": kepts[0]}
+    assert [row[0] for row in rows(kept)] == [kepts[1]]
+    assert everything(kept) == before
+    with pytest.raises(LookupError):
+        history.bring_back(str(kept), kepts[0])
+
+
 # ── the list of saves, and the online copy ───────────────────────────────────
 
 
@@ -258,6 +803,12 @@ def test_the_list_of_saves_is_cut_at_most(kept):
     for wrong in [0, 201, "5", True]:
         with pytest.raises(ValueError):
             history.saves(str(kept), most=wrong)
+
+
+def test_the_list_says_when_there_are_older_saves_it_leaves_out(kept):
+    write(kept, {"notes.md": "July"})
+    history.save(str(kept), "July")
+    assert [history.saves(str(kept), most=most)["older"] for most in (1, 2, 3)] == [True, False, False]
 
 
 # ── the threat note ──────────────────────────────────────────────────────────

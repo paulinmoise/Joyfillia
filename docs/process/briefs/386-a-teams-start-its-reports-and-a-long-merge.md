@@ -129,3 +129,5 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 - **Joining:** tried against the branches as pushed now: 384 and the joint branch give no conflict; 385 gives one, the import lines at the top of `history.py` (keep both).
 
 ## Verification
+
+1 January 2027. Report and whole diff read: built as approved; the four extra existing tests held the same old faults and none is weakened; the removal of a half-made history is held to a mark this call wrote. Joined on `origin/joint-191`. **Share and keys: a real gap, ruled and briefed (388).** Waits for its review by another model, the run on Windows, and the real app.

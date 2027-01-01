@@ -65,7 +65,7 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 
 ## Approach
 
-**State: waiting for approval.** Written 1 January 2027 on `90d0e9d078` (`joint-191`). Picture beside JF-11: [the proposal](../daily/2027-01-01-388-proposal.png). "Seen" was run here (Linux, git 2.56, Python 3.14) in throwaway folders; no product code is written.
+**State: approved on 1 January 2027, with the Boss's eight conditions (see Report).** Written 1 January 2027 on `90d0e9d078` (`joint-191`). Picture beside JF-11: [the proposal](../daily/2027-01-01-388-proposal.png). "Seen" was run here (Linux, git 2.56, Python 3.14) in throwaway folders; no product code is written.
 
 **What I found**
 

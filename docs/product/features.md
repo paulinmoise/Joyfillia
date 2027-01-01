@@ -30,7 +30,7 @@ The number after a status is the stage.
 | Extra folders for one conversation, each "Can edit" or "Read only"; folders pinned to a Workspace; places an Agent never changes | To build (1). Today folder limits are rules, not barriers |
 | How much an Agent asks: change freely, ask first, or read only | To build, on Approval (1) |
 | A banner and a sound when an Agent finishes or needs the Owner | In the engine (1) |
-| Saved prompts | Built (4); rename and delete: brief 371 |
+| Saved prompts | Built (4), with rename and delete |
 | "Show the exact instruction" on a guided Session | Built (4) |
 | Memory in use, and a report to copy when something breaks | To build (7) |
 
@@ -123,7 +123,7 @@ The number after a status is the stage.
 | Copy a plugin to change it; install one from a link to its source | To build (6) |
 | A first set of Joyfillia's own: a board, colours, icons, a data table, pictures, QR codes, a timer, a notepad, a timeline | To build, a few at a time (6) |
 | A maker charges for a plugin through the maker's own checkout | To build (6) |
-| The Library: skills, starter kits and design packs, guided Sessions, prompts; added per Workspace | Built (4); taking a thing off again: brief 370 |
+| The Library: skills, starter kits and design packs, guided Sessions, prompts; added per Workspace | Built (4), taking a thing off included |
 | The store: things made by other people, checked by a person before they appear; a page for each maker; report a plugin | Online (7) |
 | Share a plugin with named people; a person's plugins follow them to another computer | Online (7) |
 | Makers are paid from the store itself | After release (it needs the store to have buyers first) |

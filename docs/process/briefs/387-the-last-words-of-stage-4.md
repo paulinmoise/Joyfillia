@@ -75,3 +75,5 @@ A Linux sandbox. The add-on's tests need Python 3.12 or later with SQLite 3.42 o
 - Not run: whole suite, full lint, Windows. `origin/main` (documents only) was merged in for this file and 383's Report.
 
 ## Verification
+
+1 January 2027. Report and whole diff read: each state has one owner, the screens only draw it; no test weakened (the two changed assertions held an untrue sentence). Joined. On Windows: `test_shelf`, `test_library_state`, `test_library_remove`: 166 passed, 13 skipped; the test the Report says fails on the base fails on Linux only. Its screens' tests and the real app: with the run before the merge.
