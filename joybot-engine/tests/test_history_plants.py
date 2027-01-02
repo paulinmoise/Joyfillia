@@ -1267,8 +1267,9 @@ def test_every_public_call_of_the_history_enters_one_call():
     # Four more since brief 385: `look_back`, `back_to`, `undone` and `let_go`. Brief 384 adds six, what no save keeps:
     # `history.look`, `history.look_at_all` and `history.at_stake`, `history_copies.held`, which asks it of a copy, and of
     # `copies_found`: `not_in_folder` and `begun_anew`. Brief 393 adds three: `history.at_a_glance`, the light look a screen
-    # asks for, `history_copies.still_holds`, which asks it of a copy, and `copies_found.why_not_merged`.
-    assert len(public) == 44, public
+    # asks for, `history_copies.still_holds`, which asks it of a copy, and `copies_found.why_not_merged`. Brief 400 adds
+    # one: `history_copies.standing`, which copies are the folder's own, asked before the Library's skills there are trusted.
+    assert len(public) == 45, public
     assert [key for key in public if not _enters_one_call(defined[key])] == []
 
 
