@@ -153,6 +153,9 @@ HTTPIE = Switches(  # also xh, which reads the same
             "--boundary", "--default-scheme", "--history-print", "-P", "--bearer"),
     saved=("--output", "-o"), through=("--proxy",), fed=True, unfed=("--ignore-stdin", "-I"),
 )
+HTTPIE_BODY = re.compile(r"[^:=@\\]*(?:\\|:=|=(?!=)|@|:@|==@)")
+"""An item of httpie's that is a body, or is read from a file, by its first separator: `a=b`, `a:=1`, `f@file`,
+`Header:@file`; not `Header:v` or `q==v`. One with a `\\` in its name counts as one."""
 FEEDS = frozenset({"socat"})
 """Programs that feed the command they run."""
 UNQUOTES = frozenset({"cmd", "start"})

@@ -194,10 +194,12 @@ def _httpie(words: list[str]) -> _Request:
     if loose and loose[0].upper() in roads.METHODS:
         request.method, loose = loose[0], loose[1:]
     if loose:
-        request.data.extend(item for item in loose[1:] if "=" in item or "@" in item)
-        request.sent += loose[1:]
-        request.urls.append(next((word for word in _switched(program_words.unarrowed(words), roads.HTTPIE).loose
-                                  if word != raw and word.upper() not in roads.METHODS), loose[0]))
+        plain = [word for word in program_words.unarrowed(words) if not program_words.not_run(word)]
+        url, *items = [word for word in _switched(plain, roads.HTTPIE).loose
+                       if word != raw and word.upper() not in roads.METHODS] or loose[:1]
+        written = [item for item in loose[1:] if "=" in item or "@" in item]  # beside a `GET`: only what is a body
+        request.data += written if request.method.upper() in ("", *roads.SENDING) else filter(roads.HTTPIE_BODY.match, items)
+        request.urls, request.sent = [url], request.sent + loose[1:]
         # The first word was the address until brief 357; it still counts as one where it made the line ask.
         (request.urls if request.data or request.method.upper() in roads.SENDING else request.loose).append(loose[0])
     request.data += [raw] if raw else []  # the body, as written
@@ -232,13 +234,11 @@ def _web(words: list[str], proxied: bool = False, fed: bool = False) -> Send | N
     if reader is None:
         return None
     request = reader(words)
-    method = request.method.upper()
     streamed = (fed and request.fed) or any(word.lower().startswith(roads.STREAMED) for word in request.urls + request.loose)
-    if not (method in roads.SENDING or (not method and request.data) or request.unread or streamed):
+    if not (request.method.upper() in roads.SENDING or request.data or request.unread or streamed):  # data goes whatever the method
         return None
     urls = request.urls + [word for word in request.loose if _URL.match(word)]
-    if not urls:
-        urls = [word for word in request.loose if _HOSTLIKE.match(word)][:1]
+    urls = urls or [word for word in request.loose if _HOSTLIKE.match(word)][:1]
     urls += request.more if urls else []  # none that reads as one: it asks, as it did
     detour = proxied or request.through
     outside_urls = [url for url in urls if detour or not _is_local(_host(url))]
@@ -309,7 +309,7 @@ def _other(words: list[str]) -> Send | None:
 def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False) -> Send | None:
     *each, other = program_words.fed(pieces := handed.pieces(command, top=not depth), given)  # `given`: what runs it feeds it
     lexed = [words for _, words in pieces]
-    renamed = [] if depth else bash_names.renamed(command, lexed)  # brief 343
+    renamed = [] if depth else list(map(program_words.bare, bash_names.renamed(command, lexed)))  # brief 343
     inner = [[one for line in handed.read(words, here).lines for one in handed.commands(line)] if renamed else [] for words in lexed]
     judged = program_words.within(handed.as_bash(command).commands if renamed else (), lexed, inner)  # by its own input, below
     for words, fed in [*zip(lexed, each), *((words, other and tuple(words) not in judged) for words in renamed)]:
@@ -348,7 +348,7 @@ def _by_bash(command: str, here: str | None) -> Send | None:
     sockets, commands = bash_reaches.network(command, here)
     host = next((one for one in sockets if not (one and _is_local(one.lower()))), None)
     found, proxied = None if host is None else Send(kind="web", to=host), bool(roads.PROXY_SET.search(command))
-    return found or next((send for words in commands if words and (send := _made(list(words), proxied))), None)
+    return found or next((send for words in commands if words and (send := _made(program_words.bare(words), proxied))), None)
 
 
 def _made(words: list[str], proxied: bool = False) -> Send | None:

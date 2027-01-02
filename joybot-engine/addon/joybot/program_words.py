@@ -315,6 +315,11 @@ def unarrowed(words: list[str]) -> list[str]:
     return found
 
 
+def bare(words: Iterable[str]) -> list[str]:
+    """Words of bash's own reading, which holds its arrows apart: a `<` in one is a letter (`http -a '<me>'`)."""
+    return [Word(word) for word in words]
+
+
 def arrows_behind(words: list[str]) -> list[str]:
     """The words with the program freed of arrows: those in front of it, and the one stuck to it, go behind its words
     (`< f xh HOST` and `xh<f HOST` are `xh HOST < f`), but before a comment, and before an arrow left open at the end,
