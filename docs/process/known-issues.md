@@ -1296,8 +1296,8 @@ Nothing here loses work in everyday use; where it could, it says so.
 
 ## Found by 398's builder by reading (2 January 2027; open, owner: the orchestrator)
 
-- **Two Memories of Agents, each holding one of the engine's own `<memory-context>` tags, hide every recalled line between them from every Agent,** an Owner's correction too: the engine cuts from tag to tag (`agent/memory_context.py:15`). On `main` today; being closed by brief 398.
-- **`brain_search` gives a Memory's words without drawing hidden signs,** and does not say that a name or a date in them proves nothing. Who, where and when stand in fields of their own there, so nobody is credited falsely by the line's shape.
+- **Two Memories of Agents, each holding one of the engine's own `<memory-context>` tags, hide every recalled line between them from every Agent,** an Owner's correction too: the engine cuts from tag to tag (`agent/memory_context.py:15`). Closed by brief 398 (`VERSION` 193).
+- ~~`brain_search` gives a Memory's words without drawing hidden signs.~~ Closed in `VERSION` 193: it gives the words as the line does (`recall.words`).
 - **A note's line in the folder still ends with who and when** (`notes.line`): putting them first needs a way to read the pages already written, which a person edits by hand. Wants a ruling.
 
 ## Found by review 401 beside its job (2 January 2027; open, owner: the orchestrator)
@@ -1331,3 +1331,6 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **The test app starts only from PowerShell.** From Git Bash it refuses to start its engine, rightly (see "Joyfillia does not start when it is launched from a program that holds"). `D:\jf-r5\kit\again.ps1`, from the PowerShell tool.
 - **Under load only:** two tests of `use-composer-submit.send-then-close` went over their 30 seconds in a run of eleven files together (2 January, 05:40 to 07:00); alone 7 of 7 pass, on the old and the new code. Run it alone before judging.
 - **Limit of brief 398's mend:** a Memory that says "the Owner" in another language, in look-alike letters of another alphabet, or by the Owner's first name does not get the sentence "the Owner did not write or correct this". It still stands in quotes after who noted it. Revisit: when Joyfillia speaks a second language.
+- **The white preview page (brief 397, fault 1) is not reproduced:** 16 returns, all painted (from Home and the Brain, between two Sessions, after a restart, minimised, its file saved off screen). Not tried: the window covered by another, a Session with no page. When it is seen again, before closing the preview: `node cdp.mjs eval:397sum.js` in `D:\jf-r5\kit` takes the four measurements that name the cause.
+- **Below about 640 px wide the whole window goes empty** (no side, bar or panel), though the app lets it go to 400. Found by 397 on the real app; not checked whether it is older than that work.
+- **An Agent that saves a line it was given copies Joyfillia's mark into the Memory's words.** Harmless to Agents since 193; the person still reads the copied mark in the Brain and in the note. The cause is at the saving end (`brain_remember`).

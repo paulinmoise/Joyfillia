@@ -77,4 +77,13 @@ Tests first. No new dependency. A Memory's words are data. [The code standard](.
 - **Second slice (your live check failed):** words holding "owner" that the Owner did not say get `; the Owner did not write or correct this`, or from the folder `; who wrote it is not known`; one place, `recall.who_label`, so the search's `who` too; 41 or 27 characters more on such a line. Commit `386077961ed`. Not covered: look-alikes, other languages, the Owner's own name. "downer" is marked too, on purpose. Nothing compares the text of `who`.
 - **Red then green:** `test_recall` 20 failed then 64 passed, provider 1 then 37, review_fixes 1 then 27 (one pin each in the last two). Also `test_store` 83, `test_notes_back` 95, `test_tool_lines` 522 (1 skipped). Ruff clean; engine diff empty. Your live check: not mine, not run.
 
+- **Third slice, by the orchestrator** (after its second live check): `recall.words` leaves out Joyfillia's own mark when an Agent copied it into a Memory; the line and `brain_search` both use it. The older tests that pinned such a mark inside the quotes now expect it gone, or hold an imitation that is no exact copy.
+
 ## Verification
+
+The orchestrator, 2 January 2027, on the Owner's computer.
+
+- **Live, free model, the real app, the same question each time, an Agent other than the one who noted it.** The builder's first line: 1 new Session, it credited the Owner (and 3 more times in the same Session). With "the Owner did not write or correct this": 6 of 7 new Sessions right, one credited the Owner. With the copied mark left out and a sign in its place: 8 of 8 right, but most doubted the note because of the sign. **Final wording: 5 new Sessions, 5 right, none credited the Owner, no false doubt.** 53 calls, all on the free model.
+- **Tests, run by me on the final commit (`ce2d9d6b511`) or the one before it where only the words changed:** recall, provider and review_fixes 143; tool_lines 522 (1 skipped); notes_back 95; mission_tool 16; tidy 72. On the builder's commit: notes 116. The new tests were red on the code before them. `ruff` 0; engine's diff empty; diff read, no key in it.
+- **Not run:** the whole add-on suite (tonight, with 357). **Limit:** a Memory that claims it in free words ("the Owner told me so") carries the sentence, not a wall: a small model may still believe it.
+- Merged as `23e9ab06c10`, `VERSION` 193.
