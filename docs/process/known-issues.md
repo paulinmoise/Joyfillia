@@ -1366,6 +1366,7 @@ Nothing here loses work in everyday use; where it could, it says so.
 ## Sends that still go with no card (2 January 2027; open, owner: brief 411)
 
 - **What:** `scp <(cat .env) …`, `gh pr > >(tee log) create`, `git -C sub > >(tee log) push`, `scp <$(echo f) …`, ``curl <`echo f` -d @k …``: a bracket, a `$(…)` or a backtick behind an arrow cuts the command in two. `fish -c ls -c '…'`: only the first text is read (no `fish` on Windows). All on `main` since the start; found by reviews 399 and 410.
+- **Beside it:** ``bash -c "bash -c \"git update-index --skip-worktree a.txt\""`` goes with no card, which hides a file's changes from the folder's history (review 410; with 411's slice on git's settings and history).
 - **Spot it early:** a new form of arrow or bracket is tried at each place among the words, not only at the end.
 
 ## Seen on the real app with 194 (2 January 2027; open, owner: the orchestrator)
