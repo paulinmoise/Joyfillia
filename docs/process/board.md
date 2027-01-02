@@ -420,7 +420,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 404 | [A free model's call costs nothing](briefs/404-a-free-models-call-costs-nothing.md) | the orchestrator; review Sonnet 5.6, high | local | thr_agmm6262a3, review thr_wkjaa8acqm | merged 2 January as `154c351c6b5`, `VERSION` 194, after the checks and the real app; what was not run is in its Verification |
 | 405 | [Five small things from the walk of stage 4](briefs/405-five-small-things-from-the-walk.md) | Sonnet 5.6, medium | local, own worktree | thr_a4kycjwi5i | merged 2 January as `154c351c6b5`, `VERSION` 194, after the checks and the real app; what was not run is in its Verification |
 | 406 | [A Mission's Task can write its files](briefs/406-a-missions-task-can-write-its-files.md) | Opus 5.6, high | local, own worktree (Windows paths and labels) | thr_ymzycgn6nv | review 408's three should-fix mended and read (`267359f9656`); its runs come after 357's; then joined with 357 for the whole suite; tier 3 |
-| 407 | Only the Agent at work on a Task writes in its folder | Opus 5.6, high (406's builder) | local | | planned: slice 3 of 406's approach, after 406 is merged; tier 3 |
+| 407 | [Only the Agent at work on a Task writes in its folder](briefs/407-only-the-tasks-own-agent-writes-in-its-folder.md) | Opus 5.6, high (406's builder) | local | | brief written 2 January; starts when 406 is merged; tier 3 |
 | 408 | [Review of 406](briefs/408-review-of-406.md) | Sonnet 5.6, high | local, own worktree | thr_kvcuxk5f8z | its reading part is done (`0dfc25b96e2`): two should-fix, both mended; its second reading (`7471d4b5311`) found one more, sent to 406; part 2 when the computer is free |
 
 ## Scheduled jobs
