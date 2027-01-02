@@ -15,6 +15,7 @@ import { keysApi } from '../settings/keys'
 import { Light } from '../settings/Light'
 import { type Company, staffApi } from '../staff/api'
 import { cn } from '../ui/cn'
+import { WIDE_COLUMN } from '../ui/components/columns'
 import { AGENT_BG } from '../ui/components/agentColor'
 import { Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
@@ -46,7 +47,7 @@ export function Settings() {
         <p className="text-body-lg leading-[22px] text-ink-soft">{text.subtitle}</p>
       </header>
       <div className="flex min-h-0 flex-1 flex-wrap items-start gap-3.5">
-        <div className="flex min-w-[340px] flex-1 basis-0 flex-col gap-3.5">
+        <div className={cn('flex flex-col gap-3.5', WIDE_COLUMN)}>
           <CompanyCard agents={agents} />
           <AgentEmail agents={agents} />
           <Card title={text.notice.title}>
@@ -555,7 +556,7 @@ function KeyRow({ agent, has, onChange }: { agent: JoyAgent; has: KeyState; onCh
             </Tag>
           )}
         </div>
-        <form className="flex min-w-[240px] flex-1 items-center gap-2" onSubmit={save}>
+        <form className="flex min-w-[min(240px,100%)] flex-1 items-center gap-2" onSubmit={save}>
           <input
             aria-label={text.email.label(agent.name)}
             autoComplete="off"
