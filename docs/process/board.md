@@ -416,7 +416,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 400 | [A Library skill works where it is added](briefs/400-a-librarys-skill-works-where-it-is-added.md) | Opus 5.6, high | local, own worktree (the real app, Windows paths) | thr_senrnnfh8t | its six slices are written 2 January, not run; review 401's reading blocks it: the check at use is turned round (ledger), mended after review 401 and read at `a4bacf25060` (a name is read only by the engine's own functions; fail closed); waits for the computer |
 | 401 | [Review of 400](briefs/401-review-of-400.md) | Sonnet 5.6, high | local, own worktree (Windows paths, real copies) | thr_88zws5dkih | its reading part is done (`8ba0985d02e`): block, F1 confirmed by the orchestrator; F1 to F7 closed by reading, one small should-fix left (`0c20fca6dfb`); probes when 400 has run its tests |
 | 402 | [Closing a Session, and two small words](briefs/402-closing-a-session-and-two-small-words.md) | Sonnet 5.6, medium | local, own worktree | thr_hfrkk4de6n | merged | the joined run, then the real app | 2 January 2027: pass, closing seen four ways | `45b04d8ec5c` |
-| 403 | [A narrow window keeps its side and its bar](briefs/403-a-narrow-window-keeps-its-side-and-its-bar.md) | Sonnet 5.6, medium | local, own worktree | | running since 2 January; writes first, runs when the computer is free |
+| 403 | [A narrow window keeps its side and its bar](briefs/403-a-narrow-window-keeps-its-side-and-its-bar.md) | Sonnet 5.6, medium | local, own worktree | thr_c3g6k6uh2w | running since 2 January; writes first, runs when the computer is free |
 
 ## Scheduled jobs
 
