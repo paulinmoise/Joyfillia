@@ -3,6 +3,7 @@ import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react'
 
 import type { JoyAgent } from '../agents'
 import type { Workspace } from '../brain/api'
+import { visible } from '../brain/notes'
 import { sendPicture, useAgentWork, useToolTabs, wantTerminal } from '../hermes'
 import { t } from '../i18n'
 import { plugins as pluginWords } from '../i18n/en/plugins'
@@ -80,7 +81,8 @@ export function ToolPanel({
   const sheet = useRef<HTMLElement>(null)
   const work = useAgentWork()
   const tabs = useToolTabs()
-  const pages = tabs.filter(tab => tab.web)
+  // A previewed file's name is its tab's label: drawn with its hidden signs.
+  const pages = tabs.filter(tab => tab.web).map(tab => ({ ...tab, label: visible(tab.label) }))
   const [pageId, setPageId] = useState<null | string>(null)
   const [pictured, setPictured] = useState<'failed' | 'sent' | null>(null)
   // One page, or every page side by side (phase 10). The board's title press picks the one page.
@@ -93,7 +95,7 @@ export function ToolPanel({
   // The page that was opened last is the one shown, until the Owner picks another.
   const page = pages.find(found => found.id === pageId) ?? pages.at(-1)
   const newest = pages.at(-1)?.id
-  // The engine's own comment mode in the page shown alone (phase 11): read and driven from the header and the strip.
+  // The engine's own comment mode in the page shown alone (phase 11): read and driven from the foot and the strip.
   const [previewPlace, setPreviewPlace] = useState<HTMLElement | null>(null)
   const comments = useEngineComments(previewPlace)
 
@@ -152,51 +154,15 @@ export function ToolPanel({
     <section
       aria-label={text.label(heading.title)}
       className={cn(
-        'glass-hero fixed top-[90px] right-3 bottom-3 z-[3] flex min-w-0 flex-col rounded-card text-ink',
+        'glass-hero fixed top-[calc(var(--joy-head,78px)+12px)] right-3 bottom-3 z-[3] flex min-w-0 flex-col rounded-card text-ink',
         filled ? 'left-[calc(var(--joy-left)+6px)]' : 'left-[calc(100vw-var(--joy-right)+6px)]'
       )}
       data-joy-tool-panel={tool}
       ref={sheet}
     >
-      <header className="flex h-[62px] shrink-0 items-center gap-3 pr-3.5 pl-5">
+      <header className="flex min-h-[62px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-2.5 pr-3.5 pl-5">
         <h2 className="shrink-0 font-display text-title-lg font-semibold tracking-title">{heading.title}</h2>
         <p className="min-w-0 flex-1 truncate pt-1 text-small text-ink-soft">{heading.note}</p>
-        {tool === 'preview' && page && (
-          <>
-            <Choice
-              label={t.shell.bar.tools.sizes}
-              onPick={onSize}
-              options={SIZES.map(option => ({ value: option, words: t.shell.bar.tools.size[option] }))}
-              value={size}
-            />
-            <Choice
-              label={text.preview.views}
-              onPick={setView}
-              options={VIEWS.map(option => ({ value: option, words: text.preview.view[option] }))}
-              value={view}
-            />
-            {!boardShown && (
-              <Button className="gap-1.5" onClick={picture} variant="outline">
-                <IconPicture size={15} />
-                {text.preview.picture}
-              </Button>
-            )}
-            {!boardShown && comments.ready && (
-              <Button
-                aria-pressed={comments.on}
-                className="gap-1.5"
-                onClick={() => {
-                  setPictured(null)
-                  comments.toggle()
-                }}
-                variant={comments.on ? 'primary' : 'outline'}
-              >
-                <IconComment size={15} />
-                {text.preview.comment}
-              </Button>
-            )}
-          </>
-        )}
         {tool === 'preview' && workspace?.folder && (
           <Button onClick={() => setSharing(true)} variant="outline">
             {text.preview.share}
@@ -217,6 +183,7 @@ export function ToolPanel({
       </header>
 
       <div className="mx-3.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-group border-[1.5px] border-white bg-white/70" data-joy-tool-card="">
+        {tool === 'preview' && page && <PreviewChoices onSize={onSize} onView={setView} size={size} view={view} />}
         {tool === 'preview' &&
           (page && boardShown ? (
             <PreviewBoard
@@ -326,11 +293,11 @@ export function ToolPanel({
       {savesOpen ? (
         <footer className="flex h-[62px] shrink-0 items-center pr-3.5 pl-5" ref={setFootPlace} />
       ) : (
-        <footer className="flex h-[50px] shrink-0 items-center gap-3 pr-5 pl-5 text-small">
+        <footer className={cn('flex shrink-0 items-center gap-x-3 pl-5 text-small', teamShown ? 'h-[50px] pr-5' : 'min-h-[50px] flex-wrap gap-y-2 py-2 pr-3.5')}>
           {teamShown ? (
             <TeamFoot staff={staff} team={teamShown} />
           ) : (
-            <>
+            <div className="flex min-w-[240px] flex-1 items-center gap-3">
               <span aria-hidden className={cn('size-2 shrink-0 rounded-full', agent.working ? agent.dot : 'bg-ink/25')} />
               <p className="min-w-0 flex-1 truncate" role="status">
                 {pictured
@@ -344,7 +311,17 @@ export function ToolPanel({
                       : agent.working ? text.working(agent.name) : text.ready(agent.name)}
               </p>
               {work.changed.length > 0 && <span className="shrink-0 text-ink-soft">{text.changed(work.changed.length)}</span>}
-            </>
+            </div>
+          )}
+          {tool === 'preview' && page && !boardShown && (
+            <PageButtons
+              commenting={comments.ready ? comments.on : null}
+              onComment={() => {
+                setPictured(null)
+                comments.toggle()
+              }}
+              onPicture={picture}
+            />
           )}
         </footer>
       )}
@@ -361,7 +338,55 @@ export function ToolPanel({
   )
 }
 
-/** A choice of a few in the header, as a row of radio buttons: the sizes, and One page or Board. */
+/** The row at the top of the preview's card (JF-24): the sizes, then One page or Board. It folds when the panel is narrow. */
+function PreviewChoices({
+  onSize,
+  onView,
+  size,
+  view
+}: {
+  onSize: (size: PreviewSize) => void
+  onView: (view: PreviewView) => void
+  size: PreviewSize
+  view: PreviewView
+}) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ink/8 p-1.5">
+      <Choice
+        label={t.shell.bar.tools.sizes}
+        onPick={onSize}
+        options={SIZES.map(option => ({ value: option, words: t.shell.bar.tools.size[option] }))}
+        value={size}
+      />
+      <Choice
+        label={text.preview.views}
+        onPick={onView}
+        options={VIEWS.map(option => ({ value: option, words: text.preview.view[option] }))}
+        value={view}
+      />
+    </div>
+  )
+}
+
+/** What can be done with the one page shown, in the panel's foot (JF-01). `commenting` is null while the page offers no comments. */
+function PageButtons({ commenting, onComment, onPicture }: { commenting: boolean | null; onComment: () => void; onPicture: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button className="gap-1.5" onClick={onPicture} variant="outline">
+        <IconPicture size={15} />
+        {text.preview.picture}
+      </Button>
+      {commenting !== null && (
+        <Button aria-pressed={commenting} className="gap-1.5" onClick={onComment} variant={commenting ? 'primary' : 'outline'}>
+          <IconComment size={15} />
+          {text.preview.comment}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** A choice of a few, as a row of radio buttons: the sizes, and One page or Board. */
 function Choice<Value extends string>({
   label,
   onPick,

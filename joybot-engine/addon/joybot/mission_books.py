@@ -699,7 +699,8 @@ class MissionBooks:
         """What counts against the Mission's Budget: the dollars of the priced calls made inside its
         workers' own Tasks, in every round, and how many calls count as a run on the plan. Those are
         the plan's runs (as the day's limit of runs counts them, `Books.plan_runs`), every call with no
-        known price, and every call on another provider's plan: a call with no price is never $0 here.
+        known price, every call of a free model, and every call on another provider's plan: a team on a free
+        model must stop somewhere too, and a call with no price is never $0 here.
         The plan's own helper calls are inside its runs, so they are not counted again. The Boss's own
         Session is not in it: that is the Owner's conversation, under the other Budgets."""
         ids = [row[0] for row in self._store.read("SELECT board_id FROM mission_tasks WHERE mission_id = ?", (mission_id,))]
@@ -708,7 +709,7 @@ class MissionBooks:
         inside = f"task IN ({', '.join('?' * len(ids))})"
         dollars = self._store.read(f"SELECT sum(cost_usd) FROM spend WHERE {inside} AND cost_usd IS NOT NULL", tuple(ids))
         runs = self._store.read(
-            f"SELECT count(*) FROM spend WHERE {inside} AND cost_usd IS NULL"
+            f"SELECT count(*) FROM spend WHERE {inside} AND (cost_usd IS NULL OR cost_usd = 0)"
             " AND NOT (billing = 'on_plan' AND provider = ? AND kind != 'turn')",
             (*ids, PLAN_PROVIDER),
         )

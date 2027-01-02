@@ -340,6 +340,16 @@ def test_a_call_with_no_price_counts_like_a_run_on_the_plan_so_a_budget_is_reach
     assert reached is not None and reached.spent == pytest.approx(0.10)
 
 
+def test_a_team_on_a_free_model_reaches_its_budget_as_one_on_the_plan_does(root):
+    number = a_team(root, budget_usd=0.10)
+    spend(root, "f1", cost=0.0, billing="priced")
+    assert in_store(root, lambda store: MissionBooks(store).budget_reached(number)) is None
+    spend(root, "f2", cost=0.0, billing="priced", agent="shema", task="t_shema")
+
+    assert in_store(root, lambda store: MissionBooks(store).budget_spent(number)) == (0.0, 2)
+    assert in_store(root, lambda store: MissionBooks(store).budget_reached(number)) is not None
+
+
 def test_a_call_on_another_providers_plan_counts_like_a_run_and_the_plans_own_helpers_do_not_count_twice(root):
     number = a_team(root, budget_usd=0.10)
     spend(root, "other-plan", cost=None, billing="on_plan", provider="another-plan")

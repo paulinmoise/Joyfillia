@@ -27,7 +27,7 @@ interface Shown {
 
 const isClosed = async (sessionId: string) => (await closedConversations()).some(row => row.id === sessionId)
 
-/** Close the Boss's Session, and look: the app's own close shows a failure itself and never tells its caller. The Owner
+/** Close the Boss's Session, and look: the app's own close never tells its caller that it failed. The Owner
  *  lands on a new Session in the folder only when the one that closes is on screen: elsewhere they stay where they are. */
 async function closeAndLook({ lead, team }: TeamAtWork, folder: null | string | undefined, onScreen: null | string): Promise<boolean> {
   const conversationId = team.bossSession

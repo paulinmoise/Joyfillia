@@ -37,6 +37,13 @@ export function classifyLocalBootFailure(error: string | null | undefined): Loca
   return CAUSE_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0] ?? null
 }
 
+// JOYBOT: brief 402. Started by a program whose Windows rights pass every folder lock, the app finds no folder
+// it may start the engine in (electron/engine-client-folder.ts, which says these words). Nothing on the start
+// page mends that, so the page says what does, and offers no Retry and no Repair.
+export function isStartedWithSpecialRights(error: string | null | undefined): boolean {
+  return String(error || '').includes('no folder the engine could be started in safely')
+}
+
 export interface LocalBootFailureCopy {
   /** The one classified sentence shown in the red box. */
   headline: string
