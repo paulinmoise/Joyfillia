@@ -4,10 +4,12 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Now
 
-**State on 2 January 2027, 12:30.** `main` is at `VERSION` 194, pushed (193: who said a Memory; 194: narrow windows, free calls, five small things). The orchestrator is thr_agmm6262a3. [The board](board.md) has every job; [the day's page](daily/2027-01-02.md) is the Owner's.
+**State on 2 January 2027, 18:00.** `main` is at `VERSION` 194, pushed. 357, 406, 400 and 409 stand joined as 195 on `joint-2027-01-02-night` (`842d2487c6a`, checked out in `D:\VIBE CODING\jf-verify`). The orchestrator is thr_agmm6262a3. [The board](board.md) has every job; [the day's page](daily/2027-01-02.md) is the Owner's.
 
-- **Done:** the whole add-on suite over 191: 167 files, 17,264 passed, no failure. The walk of stage 4 on the real app, but for a real 03:00 tick and a person's Allow on a skill card.
-- **Now, one at a time on this computer:** 357's runs (as 195), 406's runs and review 408's part 2, 400's with review 401's part 2. Then 357 and 406 (and 400 if ready) joined, the whole suite over them, the merge, and Mission 5 again on the real app. 407 after that.
+- **Done on the joined code:** types, lint, 2,825 screens' tests, the build; each branch's own tests; a second reader for each (399, 401, 408, 410: merge); Mission 6 to "Accepted" on the real app.
+- **Running:** the whole add-on suite since 17:46 (`D:\jf-r5\kit\wholeW5\summary.txt`, ends with END, about 23:00). After it, 409's comparison on the final code by its builder (thr_arq73wwbng), then failures alone, then the merge.
+- **Being written, no runs until then:** 407 (thr_ymzycgn6nv), 411 (thr_arq73wwbng), 412 (thr_nnxp9u8hdx).
+- **Owed on the real app:** 400's question and a skill used by a team; a real 03:00 tick (the test app left open over the night after the suite); the proof workflow, which waits for the Owner's ChatGPT sign-in on the test app.
 - **Cloud:** none running; no new one near 80 per cent of the Cloud Credits (ruling of 1 January).
 - **To be removed** when nothing needs them: the checkout `D:\VIBE CODING\jf-join`, the branches `joint-2027-01-01` and `joint-191` on the remote.
 - **Waiting for the Owner (none blocks):** the GitHub bill and lock (340's ten hosted runs); a sentence for a search of the whole home folder; the five `reflect` proposals of 17 December; rulings to overturn if he wishes.
@@ -15,7 +17,7 @@ Where the building stands, for a session that starts with no memory. What Joyfil
 
 ## Next
 
-1. 357 and 406 joined: the whole suite, the merge, Mission 5 to "Accepted" on the free model; 400; 407.
+1. The merge of 195 after tonight's runs; then 407, 411 and 412, each with its review where tier 3.
 2. Stage 4's close (383: close once 387 is in): the entries in known issues ("Seven kept tests", "What step 2 closes"), the threat model's rows on Workspaces, what is built, the roadmap, the features.
 3. Stage 3's close: the closing review (382) is answered by 384 to 394, merged; what is left is the proof workflow on two models of the Owner's plan (job 8).
 4. Small briefs named in known issues of 1 January: merge nobody's copy; a folder's history started when a skill is added (a ruling first); a copy of a folder trusts the Library's skills; Allow held until long words were scrolled; the health test that fails by chance; the shared pre-commit hook.
