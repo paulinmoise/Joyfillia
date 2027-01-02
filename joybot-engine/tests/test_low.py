@@ -571,6 +571,18 @@ def test_the_agents_own_folders_are_never_labelled_as_a_workspace(tmp_path, monk
     assert low._may_label(home / "Joyfillia" / "Bakery", data) is True
 
 
+def test_the_missions_own_folders_are_never_labelled_as_a_workspace(tmp_path, monkeypatch):
+    """Brief 406: each Task's folder gets its own label (`label_low_held`), and nothing above it gets one."""
+    data = tmp_path / "data"
+    data.mkdir()
+    place = low.missions_place()
+    (place / "Mission 5" / "1 Report").mkdir(parents=True)
+    monkeypatch.setattr(low, "_icacls", lambda *a: pytest.fail("must not label"))
+    for folder in (place, place / "Mission 5", place / "Mission 5" / "1 Report", place.parent):
+        assert low._may_label(folder, data) is False, folder
+        assert low.label_low(folder, data_folder=data) is False, folder
+
+
 def test_a_path_the_label_rules_will_not_judge_is_never_labelled_and_never_raises(tmp_path, monkeypatch):
     """The orchestrator's Windows run (review 295 go): `_away_from_own` judged a path by `resolve`, which takes a NUL on
     Windows and turns an empty path into the folder the process stands in. Such a path is refused before it is

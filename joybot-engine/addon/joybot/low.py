@@ -305,6 +305,12 @@ def agents_place() -> Path:
     return Path.home().joinpath(*AGENTS_PLACE)
 
 
+def missions_place() -> Path:
+    """`<home>/Joyfillia/Missions`, where every Mission's folders are made (task_folders.py), as written: beside the
+    Agents' own place."""
+    return agents_place().parent / "Missions"
+
+
 def unjudged(path: object) -> bool:
     """A path the rules on places here will not judge: not text, empty, not absolute, or holding a control character.
     Never left to `resolve` (the orchestrator's Windows run, after review 295): Windows' takes a NUL without a word,
@@ -314,23 +320,35 @@ def unjudged(path: object) -> bool:
             or any(ord(letter) < 0x20 or ord(letter) == 0x7F for letter in text))
 
 
-def by_agents_place(folder: object) -> bool:
-    """Whether `folder`, by its real path, is the Agents' own place, lies in it, or holds it (`Joyfillia`, the home
-    folder, the drive). True for a path it will not judge (`unjudged`) and when it cannot be told.
-    own_places.by_agents_folders asks this of every spelling."""
+def _by_place(folder: object, kept: Path) -> bool:
+    """Whether `folder`, by its real path, is `kept`, lies in it, or holds it (`Joyfillia`, the home folder, the drive).
+    True for a path it will not judge (`unjudged`) and when it cannot be told."""
     if unjudged(folder):
         return True
     try:
-        found, place = Path(folder).resolve(), agents_place().resolve()
+        found, place = Path(folder).resolve(), kept.resolve()
     except (OSError, ValueError, RuntimeError):
         return True
     return found == place or place in found.parents or found in place.parents
 
 
+def by_agents_place(folder: object) -> bool:
+    """Whether `folder` is, lies in or holds the Agents' own place (`_by_place`). own_places.by_agents_folders asks this
+    of every spelling."""
+    return _by_place(folder, agents_place())
+
+
+def by_missions_place(folder: object) -> bool:
+    """Whether `folder` is, lies in or holds the Missions' place (`_by_place`). own_places.by_missions_folders asks this
+    of every spelling."""
+    return _by_place(folder, missions_place())
+
+
 def _may_label(folder: Path, data_folder: Path) -> bool:
-    """A Workspace's folder: away from Joyfillia's own places (`_away_from_own`), and never the Agents' own folders,
-    a folder in them or one that holds them (review 295, finding 2): its label would reach every Agent's folder."""
-    return _away_from_own(folder, data_folder) and not by_agents_place(folder)
+    """A Workspace's folder: away from Joyfillia's own places (`_away_from_own`), and never the Agents' own folders or
+    the Missions', a folder in them or one that holds them (review 295, finding 2; brief 406): its label would reach
+    every Agent's folder, or every Task's."""
+    return _away_from_own(folder, data_folder) and not by_agents_place(folder) and not by_missions_place(folder)
 
 
 def _away_from_own(folder: Path, data_folder: Path) -> bool:
@@ -368,10 +386,11 @@ def label_low(folder: str | Path, *, data_folder: str | Path) -> bool:
 
 
 def label_low_held(folder: str | Path, *, data_folder: str | Path, identity: tuple[int, int]) -> bool:
-    """An Agent's own folder (agent_folders.py): the Low label, inherited by what is made in it later, put on the very
-    folder judged (review 295, finding 2), never through a link or junction put at its place: `system.label_low_on`
-    opens it without following one, holds it, and labels it only while it is a folder of `identity` (`system.file_id`).
-    Never where a Workspace's label may not go (`_away_from_own`). False when refused, and on any other system."""
+    """A folder Joyfillia made, an Agent's own or a Task's (agent_folders.py): the Low label, inherited by what is made
+    in it later, put on the very folder judged (review 295, finding 2), never through a link or junction put at its
+    place: `system.label_low_on` opens it without following one, holds it, and labels it only while it is a folder of
+    `identity` (`system.file_id`). Never where a Workspace's label may not go (`_away_from_own`). False when refused,
+    and on any other system."""
     from . import system
 
     folder = Path(folder)

@@ -43,6 +43,7 @@ from . import vault_keys as vault_key_rules
 from . import plugin_door, plugin_shelf
 from . import session_copies
 from . import skill_use
+from . import task_folders
 from . import teams
 from . import versions as version_rules
 from . import witness
@@ -731,16 +732,14 @@ def _unlinked(path: Path) -> bool:
 
 def _own_task_folder(task: str, books: Books | None) -> bool:
     """Whether the board's card of that Task gives it the folder Joyfillia made for that very Task:
-    the folder recorded for it when its Plan was handed over (brief 025), right inside Joyfillia's Task
-    folders, or the copy Joyfillia's records give it as a team's worker (023, send back 2). Neither may
-    be reached through a link. Anything else is not: a card made by hand naming any folder, another
-    Task's among them, or a Task made before its folder was recorded."""
+    the folder recorded for it when its Plan was handed over (brief 025), where Joyfillia makes a Task's
+    folder (`task_folders.is_one`), or the copy Joyfillia's records give it as a team's worker (023, send
+    back 2). Neither may be reached through a link. Anything else is not: a card made by hand naming any
+    folder, another Task's among them, or a Task made before its folder was recorded."""
     if books is None:
         return False
     from hermes_cli import kanban_db
     from hermes_cli.kanban_db_connect import connect_closing
-
-    from .board import tasks_root
 
     with connect_closing() as conn:  # the board this worker's Task is on
         card = kanban_db.get_task(conn, task)
@@ -754,7 +753,7 @@ def _own_task_folder(task: str, books: Books | None) -> bool:
     if made is not None:
         return (
             _unlinked(Path(made)) and whole == os.path.normcase(str(Path(made).resolve()))
-            and os.path.normcase(str(folder.resolve().parent)) == os.path.normcase(str(tasks_root(kanban_db).resolve()))
+            and task_folders.is_one(folder, kanban_db.kanban_home())
         )
     copy = teams.worker_copy(books.store, task)
     return bool(copy) and _unlinked(Path(copy)) and whole == os.path.normcase(str(Path(copy).resolve()))
@@ -2140,6 +2139,19 @@ def on_task_moved(**kwargs: Any) -> None:
         kept.look(mission.id, board)
 
 
+def on_task_claimed(**kwargs: Any) -> None:
+    """A Task is about to start. Its folder, when a person deleted it, is made again the one way Joyfillia makes one
+    (`task_folders.put_back`), before the engine makes a plain one at its place, in which the Task's commands could
+    write nothing. Then as `on_task_moved`."""
+    task_id = str(kwargs.get("task_id") or "").strip()
+    with _books() as books:
+        if books is None or not task_id:
+            return
+        folder = MissionBooks(books.store).task_folder(task_id)
+    task_folders.put_back(folder, data_folder=brain_root(_home()))
+    on_task_moved(**kwargs)
+
+
 # ── stage 5, phase 6: the rules for Loops (loops.py) ─────────────────────────
 
 
@@ -2227,7 +2239,7 @@ CALLBACKS: dict[str, Callable[..., Any]] = {
     "pre_tool_call": before_tool,
     "post_approval_response": after_answer,
     "post_tool_call": after_tool,
-    "kanban_task_claimed": on_task_moved,
+    "kanban_task_claimed": on_task_claimed,
     "kanban_task_completed": on_task_moved,
     "kanban_task_blocked": on_task_moved,
 }

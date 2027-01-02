@@ -65,8 +65,8 @@ REPO = ADDON.parents[2]
 
 ENTRIES = (
     "before_tool", "hand_back", "before_turn", "before_answer_sent", "on_api_request", "on_auxiliary_call",
-    "after_loop_answer", "after_loop_call", "after_answer", "after_tool", "on_task_moved", "board_call_refusal",
-    "board_call_done", "session_call_refusal", "session_call_done", "_tool_fallback", "_turn_fallback",
+    "after_loop_answer", "after_loop_call", "after_answer", "after_tool", "on_task_claimed", "on_task_moved",
+    "board_call_refusal", "board_call_done", "session_call_refusal", "session_call_done", "_tool_fallback", "_turn_fallback",
     "_answer_fallback",
 )
 """The guard's functions the engine, its two servers and the tests call: the hooks, the doors, the fallbacks."""

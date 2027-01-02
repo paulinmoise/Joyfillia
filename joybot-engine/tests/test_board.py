@@ -140,6 +140,30 @@ def test_a_task_is_told_what_to_do_its_finish_line_and_to_record_what_it_learns(
     assert "Hermes" not in body and "Nous" not in body
 
 
+def test_a_task_and_the_review_are_told_where_their_files_go_and_where_earlier_ones_are(kb, conn):
+    ids = made()
+
+    told = kb.get_task(conn, ids[0]).body
+    assert ("The folder you start in is this Task's own: put every file you make there. "
+            "You start in it, so no cd is needed. A file of an earlier Task is read where its hand-over names it.") in told.splitlines()
+    review = kb.get_task(conn, ids[-1]).body
+    assert ("The folder you start in is this Review's own: put any file you make there. "
+            "You start in it, so no cd is needed. The files of each Task are read where its hand-over names them.") in review.splitlines()
+    assert "Workspace" not in told + review
+
+
+def test_a_task_is_told_the_whole_folder_of_each_task_it_waits_for_and_the_reviewer_of_all(kb, conn):
+    """An Agent may name its file by a short name: the next one is told where that name starts (review 408)."""
+    third = task("Write the page", "frank", after=[2])
+    ids = made(a_plan(tasks=[task(), task("Compare the prices", "shema", after=[1]), third]))
+    says = [f"Task {number}'s files are in {ids.folders[one]}." for number, one in enumerate(ids[:-1], start=1)]
+
+    def told(number: int) -> list[str]:
+        return [line for line in kb.get_task(conn, ids[number]).body.splitlines() if "files are in" in line]
+
+    assert [told(0), told(1), told(2), told(3)] == [[], says[:1], says[1:2], says]
+
+
 def test_with_no_model_chosen_each_agent_runs_on_its_own(kb, conn):
     assert {kb.get_task(conn, one).model_override for one in made()} == {None}
 
@@ -167,7 +191,8 @@ def test_the_review_waits_for_every_task_and_belongs_to_the_reviewer(kb, conn):
     ids = made(plan)
     review = kb.get_task(conn, ids[-1])
 
-    assert (review.assignee, review.title, review.body) == ("teta", "Review of Mission 1", board.review_brief(plan))
+    told = board.review_brief(plan, [ids.folders[one] for one in ids[:-1]])
+    assert (review.assignee, review.title, review.body) == ("teta", "Review of Mission 1", told)
     assert sorted(kb.parent_ids(conn, ids[-1])) == sorted(ids[:-1])
     finish(kb, conn, ids[0])
     assert statuses(ids)[-1] == "waiting"

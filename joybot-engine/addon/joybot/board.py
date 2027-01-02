@@ -4,25 +4,25 @@ A Mission's Tasks are Tasks on Hermes's own board, which Hermes's dispatcher sta
 as the Agent it belongs to. Hermes does not publish the board's functions for add-ons, so
 they are imported in one place (`_hermes`), the way Hermes's own task-board page imports
 them, and every function here answers None when the board cannot be reached: a Mission then
-says so, and nothing else of the add-on breaks. Nothing here raises.
+says so, and nothing else of the add-on breaks. Nothing here raises, but for one thing: `create`
+lets `NoTaskFolder` through, because its sentence says what the person can put right.
 
 Only Hermes's functions write to the board, never SQL of JoyBot's own: they keep the
 board's history and its rules. JoyBot never asks the board to "dispatch now": that call
 ignores the limit on how many Tasks run at once.
 
 Missions are on Joyfillia's own board, and each of their Tasks works in a folder of its own outside
-that board's folder (brief 023). An Agent on the plan may write, besides its Task's folder, only to
-the folder of the board its Task is on: for Hermes's first board that is the whole data folder, for a
-board of its own only that board's folder, which then holds no other Task's folder. Missions made
-before are read, stopped and set going again on the first board, and a Mission keeps the board it
-started on.
+that board's folder (brief 023), made by task_folders.py. An Agent on the plan may write, besides its
+Task's folder, only to the folder of the board its Task is on: for Hermes's first board that is the
+whole data folder, for a board of its own only that board's folder, which then holds no other Task's
+folder. Missions made before are read, stopped and set going again on the first board, and a Mission
+keeps the board it started on.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import secrets
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -30,7 +30,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .missions import Plan, PlannedTask, TaskState
+from . import task_folders
+from .missions import NoTaskFolder, Plan, PlannedTask, TaskState
 from .outside import UNCHECKED
 
 BOARD = "joyfillia"
@@ -38,8 +39,6 @@ BOARD = "joyfillia"
 EARLIER_BOARD = "default"
 """Hermes's first board, where the Missions made before Joyfillia had a board of its own still are."""
 BOARD_NAME = "Joyfillia"
-TASKS_FOLDER = "joyfillia-tasks"
-"""Where, beside the boards, each Task of a Mission on Joyfillia's board gets a folder of its own."""
 RESULT_MAX = 4000
 """The most of a Task's result or summary that is handed on, in characters."""
 _READ_MOST = 400_000
@@ -68,17 +67,6 @@ def _hermes() -> tuple[Any, Any]:
     from hermes_cli.kanban_db_connect import connect_closing
 
     return kanban_db, connect_closing
-
-
-def tasks_root(kb: Any) -> Path:
-    """The folder that holds each Task's own folder: outside every board's folder, and holding no
-    sign-in, no Brain and no Agent's own folder."""
-    return kb.kanban_home() / "kanban" / TASKS_FOLDER
-
-
-def _task_folder(kb: Any, mission_id: int) -> str:
-    """A new folder for one Task, never one another Task was given."""
-    return str(tasks_root(kb) / f"mission-{mission_id}-{secrets.token_hex(8)}")
 
 
 class MadeTasks(list):
@@ -120,7 +108,18 @@ def tenant(mission_id: int) -> str:
 # ── what a Task is told ──────────────────────────────────────────────────────
 
 
-def task_body(plan: Plan, task: PlannedTask, number: int, mission_id: int) -> str:
+def _where_files_are(numbers: Sequence[int], folders: Sequence[str], before: Sequence[str]) -> list[str]:
+    """The folder of each of those Tasks, and of the round before when the Mission was sent back, by their whole paths:
+    an Agent may name its file by a short name, which says nothing to the next one (review 408)."""
+    lines = [f"Task {number}'s files are in {folders[number - 1]}." for number in numbers] if folders else []
+    return lines + [f"Files of the round before are in {folder}." for folder in before]
+
+
+def task_body(
+    plan: Plan, task: PlannedTask, number: int, mission_id: int, folders: Sequence[str] = (), before: Sequence[str] = ()
+) -> str:
+    """What a Task is told. `folders` are the folders made for the Plan's Tasks, in order, and `before` those of the
+    round before that are still there."""
     return "\n".join(
         [
             task.what,
@@ -132,13 +131,17 @@ def task_body(plan: Plan, task: PlannedTask, number: int, mission_id: int) -> st
             REMEMBER,
             'Finish with kanban_complete: say what you found in the summary, and name every file you made in "artifacts". '
             "A file you do not name there is not handed on.",
+            "The folder you start in is this Task's own: put every file you make there. "
+            "You start in it, so no cd is needed. A file of an earlier Task is read where its hand-over names it.",
+            *_where_files_are(task.after, folders, before),
             "Nothing is sent outside the Company from a Task. If the work needs something sent, say so in your summary.",
         ]
     )
 
 
-def review_brief(plan: Plan) -> str:
-    """What the reviewer is told: every finish line, and how to give its verdict."""
+def review_brief(plan: Plan, folders: Sequence[str] = (), before: Sequence[str] = ()) -> str:
+    """What the reviewer is told: every finish line, where each Task's files are (`folders` and `before`, as in
+    `task_body`), and how to give its verdict."""
     lines = [
         "Review the result of this Mission against its finish lines. You did none of this work.",
         "",
@@ -151,6 +154,9 @@ def review_brief(plan: Plan) -> str:
     lines += [
         "",
         "What each Task handed over is given to you with this Task.",
+        "The folder you start in is this Review's own: put any file you make there. "
+        "You start in it, so no cd is needed. The files of each Task are read where its hand-over names them.",
+        *_where_files_are(range(1, len(plan.tasks) + 1), folders, before),
         "Name every claim that has no source.",
         'Finish with kanban_complete. Put your verdict in its metadata, {"verdict": "pass"} or '
         '{"verdict": "changes"}, and begin the summary with the same word, PASS or CHANGES, '
@@ -163,7 +169,8 @@ def review_brief(plan: Plan) -> str:
 
 
 def create(
-    plan: Plan, *, mission_id: int, lead: str, lead_session: str, model: str, earlier: Sequence[str] = ()
+    plan: Plan, *, mission_id: int, lead: str, lead_session: str, model: str, earlier: Sequence[str] = (),
+    earlier_folders: Sequence[str] = (),
 ) -> list[str] | None:
     """Put the Plan on the board: one Task for each of its Tasks, each waiting for the ones it
     comes after, then the Review, waiting for all of them. All in one write. The ids of the
@@ -171,7 +178,12 @@ def create(
 
     `earlier` are the finished Tasks of the Plan before this one, when the Owner sent the Mission
     back: a Task that waits for nothing in this Plan comes after them, so Hermes hands it what
-    they handed over, the reviewer's reasons among it."""
+    they handed over, the reviewer's reasons among it.
+    `earlier_folders` are the folders recorded for those Tasks.
+
+    Each Task's folder is made before the Tasks are, and taken away again when they are not kept.
+    `NoTaskFolder` when the folders cannot be made: no Task was."""
+    folders: list[str] = []
     try:
         kb, connect_closing = _hermes()
         label = tenant(mission_id)
@@ -182,23 +194,21 @@ def create(
                 _archive(kb, conn, [task.id for task in kb.list_tasks(conn, tenant=label) if task.status != "done"])
             # A Mission sent back keeps the board it started on: a Task can wait only for Tasks on its own board.
             on = _found(kb, boards, earlier[0])[0] if earlier else BOARD
+        # Before the new folders are made: when a person deleted the Mission's folder, they get the same names.
+        before = [folder for folder in earlier_folders if Path(folder).is_dir()]
         if on == BOARD:
             _make_board(kb)
+            folders = _new_folders(mission_id, [task.title for task in plan.tasks])
 
-        made: list[tuple[str, str]] = []
-
-        def folder() -> dict[str, str]:
-            # On the first board a Mission made before keeps working as it did.
-            if on != BOARD:
-                return {"workspace_kind": "scratch"}
-            return {"workspace_kind": "dir", "workspace_path": _task_folder(kb, mission_id)}
+        made: list[str] = []
 
         def put(conn: Any, **fields: Any) -> str:
-            where = folder()
-            task_id = kb.create_task(conn, **fields, **where)
-            if "workspace_path" in where:
-                made.append((task_id, where["workspace_path"]))
-            return task_id
+            # On the first board a Mission made before keeps working as it did.
+            where = {"workspace_kind": "scratch"}
+            if folders:
+                where = {"workspace_kind": "dir", "workspace_path": folders[len(made)]}
+            made.append(kb.create_task(conn, **fields, **where))
+            return made[-1]
 
         with connect_closing(board=on) as conn:
             shared = {
@@ -210,19 +220,37 @@ def create(
                 for number, task in enumerate(plan.tasks, start=1):
                     ids.append(
                         put(
-                            conn, title=task.title, body=task_body(plan, task, number, mission_id), assignee=task.agent,
+                            conn, title=task.title, assignee=task.agent,
+                            body=task_body(plan, task, number, mission_id, folders, before),
                             parents=[ids[waits_for - 1] for waits_for in task.after] or list(earlier), **shared,
                         )
                     )
                 ids.append(
                     put(
-                        conn, title=f"Review of Mission {mission_id}", body=review_brief(plan), assignee=plan.reviewer,
+                        conn, title=f"Review of Mission {mission_id}", assignee=plan.reviewer,
+                        body=review_brief(plan, folders, before),
                         parents=list(ids), **shared,
                     )
                 )
-            return MadeTasks(ids, dict(made))
+            return MadeTasks(ids, dict(zip(ids, folders, strict=True)) if folders else {})
+    except NoTaskFolder:
+        raise
     except Exception:
+        take_back(folders)
         return None
+
+
+def _new_folders(mission_id: int, titles: Sequence[str]) -> list[str]:
+    from hermes_constants import get_hermes_home
+
+    from .attach import brain_root
+
+    return task_folders.make(mission_id, titles, data_folder=brain_root(get_hermes_home()))
+
+
+def take_back(folders: Sequence[str]) -> None:
+    """Remove the folders made for a Plan whose Tasks were not kept (`MadeTasks.folders`), while they are empty."""
+    task_folders.take_back(folders)
 
 
 def create_team(
@@ -297,9 +325,24 @@ def _own_folder(kb: Any, task: Any) -> Path | None:
     if task.workspace_kind != "dir" or not task.workspace_path:
         return None
     own = Path(task.workspace_path)
-    if not own.is_absolute() or own.resolve().parent != tasks_root(kb).resolve():
+    if not own.is_absolute() or not task_folders.is_one(own, kb.kanban_home()):
         return None
     return own.resolve()
+
+
+def _file_named(name: object, own: Path | None) -> Path | None:
+    """The file an Agent means by a name it handed over, links followed. A name that is no whole path is from the Task's
+    own folder, where the Agent stood when it wrote it, and never leads out of it; with no such folder it is none."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    try:
+        path = Path(name.strip()).expanduser()
+        if path.is_absolute():
+            return path.resolve()
+        inside = None if own is None else (own / path).resolve()
+    except (OSError, ValueError, RuntimeError):  # RuntimeError: `~` of somebody this computer does not know
+        return None
+    return inside if inside is not None and inside.is_relative_to(own) else None
 
 
 def _keep_copies(kb: Any, conn: Any, task: Any, board: str, named: list[object]) -> None:
@@ -311,10 +354,10 @@ def _keep_copies(kb: Any, conn: Any, task: Any, board: str, named: list[object])
         return
     copied = {attachment.uploaded_by for attachment in kb.list_attachments(conn, task.id)}
     for name in named:
-        if not isinstance(name, str) or not name.strip():
+        path = _file_named(name, own)
+        if path is None:
             continue
         try:
-            path = Path(name.strip()).expanduser().resolve()
             if not path.is_relative_to(own) or path == own or not path.is_file():
                 continue
             mark = _KEPT_BY + path.relative_to(own).as_posix()
@@ -323,7 +366,7 @@ def _keep_copies(kb: Any, conn: Any, task: Any, board: str, named: list[object])
             with path.open("rb") as file:
                 data = file.read(kb.KANBAN_ATTACHMENT_MAX_BYTES + 1)
                 # The file opened is the one checked, not a link put in its place meanwhile.
-                if Path(name.strip()).expanduser().resolve() != path or not os.path.samestat(os.fstat(file.fileno()), path.stat()):
+                if _file_named(name, own) != path or not os.path.samestat(os.fstat(file.fileno()), path.stat()):
                     continue
             if len(data) > kb.KANBAN_ATTACHMENT_MAX_BYTES:
                 continue
@@ -333,7 +376,7 @@ def _keep_copies(kb: Any, conn: Any, task: Any, board: str, named: list[object])
             continue
 
 
-def _offered(kb: Any, task_id: str, board: str, named: list[object]) -> tuple[str, ...]:
+def _offered(kb: Any, task_id: str, board: str, named: list[object], own: Path | None) -> tuple[str, ...]:
     """The files among `named` that exist inside the Company's folders, each once. A link is
     followed first, so one that points outside is outside."""
     try:
@@ -342,10 +385,10 @@ def _offered(kb: Any, task_id: str, board: str, named: list[object]) -> tuple[st
         return ()
     files: list[str] = []
     for name in named:
-        if not isinstance(name, str) or not name.strip():
+        path = _file_named(name, own)
+        if path is None:
             continue
         try:
-            path = Path(name.strip()).expanduser().resolve()
             inside = path.is_file() and any(path.is_relative_to(folder) and path != folder for folder in folders)
         except (OSError, ValueError):
             continue
@@ -391,7 +434,7 @@ def _state(kb: Any, conn: Any, task_id: str, board: str) -> TaskState:
         summary=_hidden(kb.latest_summary(conn, task_id)),
         # Only what JoyBot reads. The rest is the Agent's own, and may hold anything.
         metadata={"verdict": said.strip()[:40]} if isinstance(said, str) else {},
-        files=_offered(kb, task_id, board, [*kept, *artifacts]) if status == "done" else (),
+        files=_offered(kb, task_id, board, [*kept, *artifacts], _own_folder(kb, task)) if status == "done" else (),
         failed_reason=_why_failed(kb, conn, task_id) if status == "failed" else None,
     )
 

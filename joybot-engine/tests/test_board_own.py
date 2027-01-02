@@ -145,7 +145,8 @@ def test_each_task_works_in_a_folder_of_its_own_outside_the_boards_folder(kb, ho
     board_folder = kb.board_dir("joyfillia").resolve()
     for folder in folders:
         assert folder.is_absolute()
-        assert folder.parent == home / "kanban" / "joyfillia-tasks"
+        assert folder.parent == part("low").missions_place().resolve() / "Mission-1"
+        assert not folder.is_relative_to(home.resolve()), "outside the data folder, where no Agent may write (brief 406)"
         assert not folder.resolve().is_relative_to(board_folder)
         assert not board_folder.is_relative_to(folder.resolve())
 
@@ -179,7 +180,8 @@ def test_two_missions_never_share_a_folder(kb):
     folders = [task.workspace_path for task in tasks_on(kb, "joyfillia", [*first, *second])]
 
     assert len(set(folders)) == 6
-    assert all("mission-1-" in folder for folder in folders[:3]) and all("mission-2-" in folder for folder in folders[3:])
+    assert {Path(folder).parent.name for folder in folders[:3]} == {"Mission-1"}
+    assert {Path(folder).parent.name for folder in folders[3:]} == {"Mission-2"}
 
 
 def test_a_new_missions_tasks_are_read_stopped_and_set_going_again_on_joyfillias_board(kb):
@@ -212,6 +214,29 @@ def test_a_file_a_task_made_in_its_own_folder_is_kept_beside_the_board_once_and_
     assert board.states(ids)[ids[0]].files == (str(kept),)
     assert board.states(ids)[ids[0]].files == (str(kept),)  # read again: no second copy
     assert kept.read_text(encoding="utf-8") == "three suppliers"
+
+
+def test_a_file_named_by_a_short_name_is_the_one_in_the_tasks_own_folder_and_never_one_outside_it(kb, home):
+    """Review 408: an Agent names its file the way it wrote it. `..`, another drive, a link and somebody's `~` give none."""
+    ids = made()
+    running, folder = start(kb, "joyfillia", ids[0])
+    (folder / "report").mkdir()
+    (folder / "report" / "market-report.md").write_text("# The market", encoding="utf-8")
+    for outside in (folder.parent / "x.md", folder.parent / "2-Compare-the-prices" / "theirs.md", home / "notes.md"):
+        outside.write_text("not this Task's", encoding="utf-8")
+    (folder / "led.md").symlink_to(home / "notes.md")
+    named = ["report/market-report.md", "./report/market-report.md", str(folder / "report" / "market-report.md"), "../x.md",
+             "report/../../x.md", "../2-Compare-the-prices/theirs.md", "led.md", "C:x.md", "/x.md", "~nobody-here/x.md", "~",
+             ".", "", "not-there.md", "a\x00b", 7]
+    with on("joyfillia") as conn:
+        assert kb.complete_task(conn, ids[0], summary="Done.", metadata={"artifacts": named},
+                                expected_run_id=running.current_run_id)
+
+    files = board.states(ids)[ids[0]].files
+
+    assert [Path(one).read_text(encoding="utf-8") for one in files] == ["# The market"]
+    assert Path(files[0]).parent == kb.task_attachments_dir(ids[0], board="joyfillia").resolve()
+    assert board.states(ids)[ids[0]].files == files, "read again: no second copy"
 
 
 def test_a_link_out_of_a_tasks_own_folder_is_neither_kept_nor_offered(kb, home):

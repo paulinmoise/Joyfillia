@@ -38,7 +38,7 @@ class FakeBoard:
         self.stopped: list[list[str]] = []
         self.stopped_missions: list[int | None] = []
 
-    def create(self, plan, *, mission_id, lead, lead_session, model, earlier=()):
+    def create(self, plan, *, mission_id, lead, lead_session, model, earlier=(), earlier_folders=()):
         if not self.reachable:
             return None
         ids = [f"t_{mission_id}_{len(self.created)}_{n}" for n in range(1, len(plan.tasks) + 2)]

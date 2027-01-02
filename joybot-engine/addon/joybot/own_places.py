@@ -1240,6 +1240,15 @@ def by_agents_folders(folder: str | Path) -> bool:
     return any(low_rules.by_agents_place(form) for form in _forms(str(folder)))
 
 
+def by_missions_folders(folder: str | Path) -> bool:
+    """Whether `folder` is the Missions' place, `<home>/Joyfillia/Missions` (task_folders.py), lies in it, or holds it,
+    by every spelling, as `by_agents_folders` says of the Agents'. No Workspace may be such a folder (brief 406): its
+    label would reach every Task's folder, and its Agents would work among the Missions' files."""
+    if low_rules.unjudged(folder):
+        return True
+    return any(low_rules.by_missions_place(form) for form in _forms(str(folder)))
+
+
 def same(one: object, other: object) -> bool:
     """Equal, and of the same kinds all the way down: `1`, `1.0` and `True` are three values here, as they are to a
     tool (Python's `==` makes them one)."""
