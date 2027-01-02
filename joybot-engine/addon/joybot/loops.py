@@ -376,7 +376,7 @@ class Loops:
     def run_spent(self, run: Run, session_id: str) -> tuple[float, int]:
         """Keep that `session_id` is one of `run`'s conversations, then what the run spent over all of them:
         the dollars of its priced calls, and how many calls count as a run on the plan (as for a Mission:
-        the plan's turns, every call with no known price, every call on another plan; the plan's own
+        the plan's turns, every call with no known price or that costs nothing, every call on another plan; the plan's own
         helper calls are inside its turns)."""
         at = self._now()
         cutoff = (datetime.strptime(at, _TIME) - timedelta(days=RUNS_KEPT_DAYS)).strftime(_TIME)
@@ -392,7 +392,7 @@ class Loops:
         inside = "session_id IN (SELECT session_id FROM loop_runs WHERE run_key = ?) AND session_id != ''"
         dollars = self._store.read(f"SELECT sum(cost_usd) FROM spend WHERE {inside} AND cost_usd IS NOT NULL", (run.key,))
         runs = self._store.read(
-            f"SELECT count(*) FROM spend WHERE {inside} AND cost_usd IS NULL"
+            f"SELECT count(*) FROM spend WHERE {inside} AND (cost_usd IS NULL OR cost_usd = 0)"
             " AND NOT (billing = 'on_plan' AND provider = ? AND kind != 'turn')",
             (run.key, PLAN_PROVIDER),
         )
