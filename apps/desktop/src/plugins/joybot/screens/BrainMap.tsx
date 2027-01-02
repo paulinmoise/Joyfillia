@@ -153,7 +153,7 @@ export function BrainMap({
         )}
       </svg>
 
-      <div className="flex shrink-0 items-end justify-between gap-4 pt-2">
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-4 pt-2">
         <p className="max-w-[44ch] text-small text-ink-soft">{text.legend}</p>
         <div className="flex shrink-0 items-center gap-1.5">
           <ZoomButton disabled={zoom === 0} label={text.smaller} onClick={() => setZoom(zoom - 1)}>

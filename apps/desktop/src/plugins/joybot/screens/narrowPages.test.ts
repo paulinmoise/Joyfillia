@@ -1,0 +1,21 @@
+/**
+ * Brief 412: every page keeps its columns inside a narrow window. The test runner draws no
+ * stylesheet, so this reads each page's source for what its widths hang on.
+ */
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { describe, expect, it } from 'vitest'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const source = (file: string) => readFileSync(join(here, file), 'utf8')
+
+describe('the Brain in a narrow window', () => {
+  it('takes its columns, in the list and in the notes, from the one pattern', () => {
+    expect(source('Brain.tsx')).toContain('<Split')
+    expect(source('BrainNotes.tsx')).toContain('<Split three')
+    expect(source('Brain.tsx')).not.toContain(' w-[328px]')
+    expect(source('BrainNotes.tsx')).not.toMatch(/ w-\[(260|328)px\]/)
+  })
+})

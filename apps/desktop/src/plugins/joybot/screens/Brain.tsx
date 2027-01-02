@@ -12,6 +12,7 @@ import { cn } from '../ui/cn'
 import { Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
+import { Split } from '../ui/components/columns'
 import { Glass } from '../ui/components/Glass'
 import { IconPlus, IconSearch } from '../ui/components/icons'
 import { Mascot } from '../ui/mascots/Mascot'
@@ -110,9 +111,9 @@ export function Brain() {
         </p>
       )}
 
-      <div className={cn('flex shrink-0 items-center gap-2.5', stale && 'opacity-60')} data-stale={stale}>
+      <div className={cn('flex shrink-0 flex-wrap items-center gap-2.5', stale && 'opacity-60')} data-stale={stale}>
         <ViewSwitch listOnly={offered.workspace === null} onView={setView} view={shown} />
-        <label className="glass-field flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-sheet pr-[18px] pl-4">
+        <label className="glass-field flex h-12 min-w-[min(260px,100%)] flex-1 items-center gap-2.5 rounded-sheet pr-[18px] pl-4">
           <IconSearch strokeWidth={2} />
           <input
             aria-label={text.search.label}
@@ -165,8 +166,8 @@ export function Brain() {
           />
         </div>
       ) : (
-      <div className={cn('flex min-h-0 flex-1 gap-3.5', stale && 'opacity-60')}>
-        <Glass className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col px-[22px] pt-[18px] pb-2.5">
+      <Split className={cn(stale && 'opacity-60')}>
+        <Glass className="flex min-w-0 flex-col px-[22px] pt-[18px] pb-2.5 @[760px]:min-h-0 @[760px]:flex-1 @[760px]:basis-0">
           <div className="flex shrink-0 items-baseline justify-between gap-3 pb-2">
             <h2 className="font-display text-title font-semibold">{query ? text.list.found(memories.length) : text.list.newest}</h2>
           </div>
@@ -182,12 +183,12 @@ export function Brain() {
           )}
         </Glass>
 
-        <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5 overflow-y-auto">
+        <div className="flex flex-col gap-3.5 @[760px]:min-h-0 @[760px]:w-[328px] @[760px]:overflow-y-auto">
           {/* The List is the Company's: every Workspace's changed notes, and the night's questions with or without a folder. */}
           <BrainCards everyWorkspace={workspaces.filter(workspace => workspace.folder)} onChanged={changed} />
           {right}
         </div>
-      </div>
+      </Split>
       )}
 
       {adding && (

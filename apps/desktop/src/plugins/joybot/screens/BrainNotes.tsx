@@ -9,6 +9,7 @@ import { t } from '../i18n'
 import { askForFile } from '../shell/filesDoor'
 import { cn } from '../ui/cn'
 import { Button } from '../ui/components/Button'
+import { Split } from '../ui/components/columns'
 import { Glass } from '../ui/components/Glass'
 import { IconFile } from '../ui/components/icons'
 
@@ -69,8 +70,8 @@ export function BrainNotes({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3.5">
-      <Glass className="flex min-h-0 w-[260px] shrink-0 flex-col px-3 pt-[18px] pb-3">
+    <Split three>
+      <Glass className="flex max-h-[240px] flex-col px-3 pt-[18px] pb-3 @[960px]:max-h-none @[960px]:min-h-0 @[960px]:w-[260px]">
         <h2 className="shrink-0 px-2.5 pb-2 font-display text-title font-semibold">{text.notes.pages}</h2>
         {notes.data ? (
           <PageList chosen={view === 'notes' ? page : null} onChoose={choose} pages={pages} />
@@ -81,7 +82,7 @@ export function BrainNotes({
         )}
       </Glass>
 
-      <Glass className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col px-8 pt-6 pb-5" level="hero">
+      <Glass className="flex h-[480px] min-w-0 flex-col px-8 pt-6 pb-5 @[960px]:h-auto @[960px]:min-h-0 @[960px]:flex-1 @[960px]:basis-0" level="hero">
         {notes.data &&
           (view === 'map' ? (
             <BrainMap company={company} onCompany={onCompany} onPage={choose} pages={pages} workspace={workspace} />
@@ -99,8 +100,8 @@ export function BrainNotes({
           ))}
       </Glass>
 
-      <div className="flex min-h-0 w-[328px] shrink-0 flex-col gap-3.5 overflow-y-auto">{aside}</div>
-    </div>
+      <div className="flex flex-col gap-3.5 @[960px]:min-h-0 @[960px]:w-[328px] @[960px]:overflow-y-auto">{aside}</div>
+    </Split>
   )
 }
 
