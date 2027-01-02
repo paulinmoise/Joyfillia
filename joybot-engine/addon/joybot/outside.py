@@ -160,8 +160,7 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
 
 
 def _powershell_request(words: list[str]) -> _Request:
-    request = _Request()
-    index = 1
+    request, index = _Request(), 1
     while index < len(words):
         word = words[index]
         following = words[index + 1] if index + 1 < len(words) else ""
@@ -308,11 +307,12 @@ def _other(words: list[str]) -> Send | None:
 
 
 def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False) -> Send | None:
-    pieces = handed.pieces(command, top=not depth)
+    *each, other = program_words.fed(pieces := handed.pieces(command, top=not depth), given)  # `given`: what runs it feeds it
     lexed = [words for _, words in pieces]
-    *each, other = program_words.fed(pieces, given)  # `given`: what runs the line feeds it something
     renamed = [] if depth else bash_names.renamed(command, lexed)  # brief 343
-    for words, fed in [*zip(lexed, each), *((words, other) for words in renamed)]:
+    inner = [one for words in lexed if renamed for line in handed.read(words, here).lines for one in handed.commands(line)]
+    judged = program_words.within(handed.as_bash(command).commands if renamed else (), inner)  # by its own input, below
+    for words, fed in [*zip(lexed, each), *((words, other and tuple(words) not in judged) for words in renamed)]:
         read = handed.read(words, here)
         found = None
         if read.untold and not read.from_file:

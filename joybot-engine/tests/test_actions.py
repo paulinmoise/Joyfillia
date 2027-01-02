@@ -205,6 +205,11 @@ def test_a_pattern_is_the_files_it_matches_now(folder):
     assert deleted("rm *.nothing", folder).paths == []
 
 
+@pytest.mark.parametrize("command", ["rm<a.txt index.html", "sudo rm<a.txt index.html", "2>o.txt rm index.html"])
+def test_357_a_delete_behind_an_arrow_names_its_file(command, folder):
+    assert str(folder / "index.html") in deleted(command, folder).paths
+
+
 def test_a_step_after_cd_deletes_from_where_cd_went(folder):
     assert deleted("cd site && rm index.html", folder).paths == [str(folder / "site" / "index.html")]
     assert deleted("rm notes.txt", folder / "site").paths == [str(folder / "site" / "notes.txt")]

@@ -12,6 +12,7 @@ program, so this module imports none of the add-on's.
 
 from __future__ import annotations
 
+import collections
 import itertools
 import os
 import re
@@ -383,6 +384,13 @@ def fed(pieces: Sequence[tuple[str, list[str]]], given: bool = False) -> list[bo
         found.append(every or inside or piped[at] or within if mine is None else mine)
         inside = inside or within or (piped[at] and ("(" in before or first in _OPENS or first[:1] in ("{", "#")))
     return [*found, somewhere]
+
+
+def within(bashed: Iterable, inner: Iterable[list[str]]) -> set[tuple[str, ...]]:
+    """The commands bash runs on a line (`handed.as_bash`) that the reader found in the lines it hands on (`do http
+    HOST </dev/null`), each as often: what feeds those is told there. One more, and that one is hidden from it."""
+    told = collections.Counter(tuple(unarrowed(words)) for words in inner)
+    return {words for words, times in collections.Counter(one.words for one in bashed).items() if times <= told[words]}
 
 
 def xargs_hole(words: list[str]) -> str | None:

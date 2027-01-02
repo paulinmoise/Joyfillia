@@ -686,7 +686,8 @@ def test_357_a_file_of_the_folder_named_socat_is_read_as_any_other_file(tmp_path
 
     as_any = told(first.replace("socat", "other"))
     lines, *rest = told(first)
-    assert (lines, rest) == (("date", *as_any[0]), list(as_any[1:]))
+    runs = () if first.endswith(".sh") else ("date",)  # a shell's script of that name is not socat
+    assert (lines, rest) == ((*runs, *as_any[0]), list(as_any[1:]))
     assert as_any[1] and as_any[3]  # the file is read, and a line that writes it before it runs it asks
 
 
