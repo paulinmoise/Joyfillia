@@ -28,3 +28,12 @@ describe('a page whose columns wrap', () => {
     expect(source(file)).not.toContain('min-w-[340px]')
   })
 })
+
+describe('a page with columns that must stay wide', () => {
+  it('scrolls the Roadmap’s five inside itself', () => {
+    const page = source('Roadmap.tsx')
+
+    expect(page).toContain('overflow-x-auto')
+    expect(page).toContain('min-w-[170px]')
+  })
+})

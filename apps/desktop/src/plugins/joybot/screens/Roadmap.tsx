@@ -127,7 +127,8 @@ export function Roadmap() {
             </Glass>
           )}
 
-          <div className="grid min-h-0 flex-1 grid-cols-[1fr_1fr_1fr_1.4fr_1fr] gap-3.5">
+          {/* Five columns do not fit a narrow page: they keep a width a card can be read in, and scroll here. */}
+          <div className="grid min-h-0 flex-1 grid-cols-[1fr_1fr_1fr_1.4fr_1fr] gap-3.5 overflow-x-auto">
             {COLUMNS.map(column => (
               <ColumnPanel
                 column={column}
@@ -187,7 +188,7 @@ export function Roadmap() {
 
 function ColumnPanel({ column, count, waiting, children }: { column: Column; count: number; waiting: number; children: ReactNode }) {
   return (
-    <Glass aria-label={text.columns[column]} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 pt-4 pb-3" level="panel" role="region">
+    <Glass aria-label={text.columns[column]} className={cn('flex min-h-0 flex-col gap-3 overflow-y-auto px-3 pt-4 pb-3', column === 'testing' ? 'min-w-[238px]' : 'min-w-[170px]')} level="panel" role="region">
       <h2 className="flex items-center gap-2 px-1 font-display text-title font-semibold">
         {text.columns[column]}
         {waiting > 0 ? (
