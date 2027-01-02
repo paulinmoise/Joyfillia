@@ -1909,7 +1909,7 @@ def state_mission(asked: dict = Body(...)) -> dict:
                 f"Add a Member to {workspace.name} on the Brain screen first."
             )
         # Before the Boss is paid to plan it: can its Tasks be given their folders on this computer?
-        _part("task_folders").ready([found.folder for found in store.workspaces()], data_folder=_root())
+        _part("task_folders").ready([(one.name, one.folder) for one in store.workspaces()], data_folder=_root())
         mission = _mission_books(store).open(asked.get("sentence"), workspace_id, lead, asked.get("model") or "")
         if lead not in workspace.member_ids and lead not in workspace.reader_ids:
             # A Boss from outside the Workspace plans its work, may review it, and tells the Owner

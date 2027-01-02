@@ -476,7 +476,7 @@ def test_only_a_folder_of_a_mission_is_ever_put_back(data, labels, tmp_path):
 
 def test_asking_whether_folders_can_be_made_leaves_none_however_often_it_is_asked(data, labels):
     for _ in range(20):
-        task_folders.ready([None, str(data.parent / "Bakery")], data_folder=data)
+        task_folders.ready([("Cakes", None), ("Bakery", str(data.parent / "Bakery"))], data_folder=data)
 
     assert names(place()) == [] and len(labels) == 20
 
@@ -520,11 +520,13 @@ def test_a_link_at_the_folder_that_is_asked_with_is_refused_and_not_followed(dat
 
 
 @pytest.mark.parametrize("inside", ["", "Mission-5", "Bakery/site"])
-def test_a_workspace_in_the_missions_place_lets_no_mission_start(data, labels, inside):
+def test_a_workspace_in_the_missions_place_lets_no_mission_start_and_is_named(data, labels, inside):
     """One made before the rule: its Agents would work among the Missions' files."""
-    with pytest.raises(missions.NoTaskFolder):
-        task_folders.ready([str(place() / inside)], data_folder=data)
+    with pytest.raises(missions.NoTaskFolder) as refused:
+        task_folders.ready([("Cakes", None), ("Bakery", str(place() / inside))], data_folder=data)
 
+    assert str(refused.value) == ("Bakery keeps its files where Missions do their work, so no Mission can start. "
+                                  "Move that Workspace to another folder.")
     assert labels == [] and not place().exists()
 
 
@@ -562,8 +564,36 @@ def test_a_mission_sent_back_works_in_new_folders_and_keeps_the_first_rounds_fil
     first = board.create(a_plan(), mission_id=1, lead="default", lead_session="s1", model="")
     report = Path(first.folders[first[0]]) / "report.md"
     report.write_text("the first round", encoding="utf-8")
+    gone = first.folders[first[1]]
+    Path(gone).rmdir()
 
-    second = board.create(a_plan(), mission_id=1, lead="default", lead_session="s1", model="", earlier=list(first))
+    second = board.create(a_plan(), mission_id=1, lead="default", lead_session="s1", model="", earlier=list(first),
+                          earlier_folders=list(first.folders.values()))
 
     assert {Path(one).parent.name for one in second.folders.values()} == {"Mission-1-2"}
     assert report.read_text(encoding="utf-8") == "the first round"
+    for card in cards(second):
+        before = [line for line in card.body.splitlines() if "the round before" in line]
+        assert before == [f"Files of the round before are in {first.folders[one]}." for one in (first[0], first[2])], card.title
+
+
+def test_a_plan_after_send_back_hands_the_board_the_folders_recorded_for_the_round_before(home, books, labels):
+    given: list[list[str]] = []
+
+    class Watched:
+        stop = staticmethod(board.stop)
+        take_back = staticmethod(board.take_back)
+
+        @staticmethod
+        def create(plan, **fields):
+            given.append(list(fields["earlier_folders"]))
+            return board.create(plan, **fields)
+
+    mission = books.open("Compare two cake-box suppliers", 1, "default", "")
+    assert books.hand_over(mission.id, RAW, agent="default", session="s1", board=Watched).ok
+    recorded_first = [books.task_folder(task.board_id) for task in books.tasks(mission.id)]
+    books.set_state(mission.id, "for_owner")
+    books.owners_call(mission.id, "sent_back")
+
+    assert books.hand_over(mission.id, RAW, agent="default", session="s1", board=Watched).ok
+    assert given == [[], recorded_first]

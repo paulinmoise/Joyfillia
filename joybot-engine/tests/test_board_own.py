@@ -216,6 +216,29 @@ def test_a_file_a_task_made_in_its_own_folder_is_kept_beside_the_board_once_and_
     assert kept.read_text(encoding="utf-8") == "three suppliers"
 
 
+def test_a_file_named_by_a_short_name_is_the_one_in_the_tasks_own_folder_and_never_one_outside_it(kb, home):
+    """Review 408: an Agent names its file the way it wrote it. `..`, another drive, a link and somebody's `~` give none."""
+    ids = made()
+    running, folder = start(kb, "joyfillia", ids[0])
+    (folder / "report").mkdir()
+    (folder / "report" / "market-report.md").write_text("# The market", encoding="utf-8")
+    for outside in (folder.parent / "x.md", folder.parent / "2-Compare-the-prices" / "theirs.md", home / "notes.md"):
+        outside.write_text("not this Task's", encoding="utf-8")
+    (folder / "led.md").symlink_to(home / "notes.md")
+    named = ["report/market-report.md", "./report/market-report.md", str(folder / "report" / "market-report.md"), "../x.md",
+             "report/../../x.md", "../2-Compare-the-prices/theirs.md", "led.md", "C:x.md", "/x.md", "~nobody-here/x.md", "~",
+             ".", "", "not-there.md", "a\x00b", 7]
+    with on("joyfillia") as conn:
+        assert kb.complete_task(conn, ids[0], summary="Done.", metadata={"artifacts": named},
+                                expected_run_id=running.current_run_id)
+
+    files = board.states(ids)[ids[0]].files
+
+    assert [Path(one).read_text(encoding="utf-8") for one in files] == ["# The market"]
+    assert Path(files[0]).parent == kb.task_attachments_dir(ids[0], board="joyfillia").resolve()
+    assert board.states(ids)[ids[0]].files == files, "read again: no second copy"
+
+
 def test_a_link_out_of_a_tasks_own_folder_is_neither_kept_nor_offered(kb, home):
     secret = home / ".env"
     secret.write_text("OPENROUTER_API_KEY=made-up", encoding="utf-8")

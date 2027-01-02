@@ -421,6 +421,7 @@ class MissionBooks:
 
         # A new Plan after Send back builds on what the round before it handed over.
         earlier = [task.board_id for task in self.tasks(mission.id)] if mission.state == "sent_back" else []
+        earlier_folders = [folder for folder in map(self.task_folder, earlier) if folder]
         made: list[str] = []
         folders: dict[str, str] = {}
 
@@ -428,7 +429,7 @@ class MissionBooks:
             self._must_be_planning(db, mission.id)
             ids = board.create(
                 plan, mission_id=mission.id, lead=mission.lead, lead_session=session, model=mission.model,
-                earlier=earlier,
+                earlier=earlier, earlier_folders=earlier_folders,
             )
             if isinstance(ids, (list, tuple)):
                 made.extend(i for i in ids if isinstance(i, str) and i)

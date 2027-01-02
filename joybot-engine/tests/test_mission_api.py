@@ -925,14 +925,16 @@ def test_a_mission_whose_folders_cannot_be_made_is_not_opened_and_the_person_is_
     if why == "a file at its place":
         missions_place().parent.mkdir(parents=True)
         missions_place().write_text("a file", encoding="utf-8")
+        said = (f"Joyfillia could not make the folder for this Mission's work in {missions_place()}, "
+                "so the Mission was not started.")
     else:
         in_store(home, lambda store: store.create_workspace("Made before", folder=str(missions_place() / "Bakery")))
+        said = ("Made before keeps its files where Missions do their work, so no Mission can start. "
+                "Move that Workspace to another folder.")
 
     for _ in range(3):
         answer = client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1})
-        assert (answer.status_code, answer.json()["detail"]) == (422, (
-            f"Joyfillia could not make the folder for this Mission's work in {missions_place()}, "
-            "so the Mission was not started."))
+        assert (answer.status_code, answer.json()["detail"]) == (422, said)
 
     assert in_store(home, lambda store: store.read("SELECT COUNT(*) FROM missions")) == [(0,)]
     assert missions_place().is_file() or not missions_place().exists()

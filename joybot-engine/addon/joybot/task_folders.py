@@ -125,14 +125,17 @@ def put_back(folder: str | None, *, data_folder: str | Path) -> None:
         hold(place / inside, data_folder=data_folder, new=True)
 
 
-def ready(workspace_folders: Iterable[str | None], *, data_folder: str | Path) -> None:
+def ready(workspaces: Iterable[tuple[str, str | None]], *, data_folder: str | Path) -> None:
     """Whether a Task's folder can be made and labelled here, asked before a Mission is opened and its Boss is paid to
-    plan it: one is made and taken away again. `NoTaskFolder` when it cannot, or when a Workspace has `Missions` or a
-    folder in it as its own: its Agents would work among the Missions' files."""
+    plan it: one is made and taken away again. `NoTaskFolder` when it cannot, or when one of the `workspaces`, each its
+    name and its folder, has `Missions` or a folder in it as its own: its Agents would work among the Missions' files."""
     place = low.missions_place().resolve()
-    for folder in workspace_folders:
+    for name, folder in workspaces:
         if folder and (_same(Path(folder).resolve(), place) or place in Path(folder).resolve().parents):
-            raise _not_made()
+            raise NoTaskFolder(
+                f"{name} keeps its files where Missions do their work, so no Mission can start. "
+                "Move that Workspace to another folder."
+            )
     with _ONE_CHECK:
         check = low.missions_place() / CHECKING
         # One left by a run that broke off is used again; a new one that fails is taken away by `hold` itself.

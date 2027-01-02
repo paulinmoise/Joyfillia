@@ -82,7 +82,8 @@ def mission(world, engine, monkeypatch) -> SimpleNamespace:
     return SimpleNamespace(ids=ids, start=start, finish=finish, told=told)
 
 
-def test_the_report_of_a_task_is_written_named_and_read_by_the_next_task_and_the_reviewer(mission, engine):
+@pytest.mark.parametrize("name", ["by its whole path", "by a short name"])
+def test_the_report_of_a_task_is_written_named_and_read_by_the_next_task_and_the_reviewer(mission, engine, name):
     folder = mission.start(0)
     report = folder / REPORT
 
@@ -94,12 +95,14 @@ def test_the_report_of_a_task_is_written_named_and_read_by_the_next_task_and_the
         assert engine.tool("terminal", {"command": command}).kind == "go", command
     report.parent.mkdir()
     report.write_text("# The market\n", encoding="utf-8")
-    assert engine.tool("kanban_complete", {"summary": "Done.", "artifacts": [str(report)]}).kind == "go"
-    mission.finish(0, [str(report)])
+    named = str(report) if name == "by its whole path" else REPORT
+    assert engine.tool("kanban_complete", {"summary": "Done.", "artifacts": [named]}).kind == "go"
+    mission.finish(0, [named])
 
     for later, files in ((1, []), (2, None)):
         mission.start(later)
-        assert str(report) in mission.told(later).replace("\\\\", "\\"), "its hand-over names the file"
+        told = mission.told(later).replace("\\\\", "\\")
+        assert named in told and f"Task 1's files are in {folder}." in told.splitlines()
         assert engine.tool("read_file", {"path": str(report)}).kind == "go"
         assert engine.tool("terminal", {"command": f"cat {q(report.as_posix())}"}).kind == "go"
         if files is not None:
