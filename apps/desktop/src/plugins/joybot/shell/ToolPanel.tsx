@@ -152,7 +152,7 @@ export function ToolPanel({
     <section
       aria-label={text.label(heading.title)}
       className={cn(
-        'glass-hero fixed top-[90px] right-3 bottom-3 z-[3] flex min-w-0 flex-col rounded-card text-ink',
+        'glass-hero fixed top-[calc(var(--joy-head,78px)+12px)] right-3 bottom-3 z-[3] flex min-w-0 flex-col rounded-card text-ink',
         filled ? 'left-[calc(var(--joy-left)+6px)]' : 'left-[calc(100vw-var(--joy-right)+6px)]'
       )}
       data-joy-tool-panel={tool}

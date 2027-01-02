@@ -229,12 +229,13 @@ export function PluginsTool({ onShow, shown = null }: { onShow?: (tool: 'plugin'
           'relative flex h-10 shrink-0 items-center justify-center gap-2 rounded-field text-body font-bold [-webkit-app-region:no-drag]',
           on ? 'bg-ink px-3.5 text-on-ink' : 'w-10 bg-ink/6 text-ink hover:bg-ink/10'
         )}
+        data-joy-bar-button=""
         onClick={() => setMenu(now => !now)}
         ref={button}
         type="button"
       >
         <PluginsIcon size={17} />
-        {on && words.menu.button}
+        {on && <span data-joy-word="tool">{words.menu.button}</span>}
         {running.length > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-signal ring-2 ring-white" data-joy-plugins-dot="" />}
       </button>
       {menu && <PluginsMenu anchor={button.current} onClose={() => setMenu(false)} onNew={() => setMaking(true)} open={open} />}
