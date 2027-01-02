@@ -451,8 +451,8 @@ def test_a_recorded_folder_that_became_a_link_is_told_and_one_that_is_its_own_or
         lead_to(made, elsewhere)
 
     assert task_folders.led_away(str(made)) == (
-        f"JoyBot: this Task's folder, {made}, has become a link to another folder, so the Task was not started and nothing "
-        "was written. Remove the link, then start the work again from the Mission.")
+        f"JoyBot: this Task's folder, {made}, has become a link to another folder, so its Agent changes nothing. "
+        "Remove the link, then start the work again from the Mission.")
 
 
 def test_a_folder_made_before_or_by_hand_is_never_told_to_be_a_link(data, labels, tmp_path):

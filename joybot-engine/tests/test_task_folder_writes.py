@@ -380,8 +380,8 @@ def _lead_away(mission, folder: Path, at: str, to: Path) -> None:
 def test_a_task_on_a_key_whose_folder_became_a_link_is_stopped_in_words_and_writes_nothing(mission, world, engine, at, to):
     folder = mission.start(0)
     _lead_away(mission, folder, at, folder.parent / "2-Prices" if to == "another Task's folder" else world.out)
-    words = (f"JoyBot: this Task's folder, {folder}, has become a link to another folder, so the Task was not started and "
-             "nothing was written. Remove the link, then start the work again from the Mission.")
+    words = (f"JoyBot: this Task's folder, {folder}, has become a link to another folder, so its Agent changes nothing. "
+             "Remove the link, then start the work again from the Mission.")
 
     answers = engine.run("pre_llm_call", session_id="s_407", task_id="", turn_id="t_407", user_message="Go on", model="m",
                          is_first_turn=True, conversation_history=[])

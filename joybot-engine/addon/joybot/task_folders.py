@@ -41,8 +41,8 @@ CHECKING = "Checking"
 """The one folder `ready` makes and takes away again, by a fixed name: asking many times never leaves more than one."""
 
 LED_AWAY = (
-    "JoyBot: this Task's folder, {path}, has become a link to another folder, so the Task was not started and nothing "
-    "was written. Remove the link, then start the work again from the Mission."
+    "JoyBot: this Task's folder, {path}, has become a link to another folder, so its Agent changes nothing. "
+    "Remove the link, then start the work again from the Mission."
 )
 
 _ONE_CHECK = threading.Lock()
