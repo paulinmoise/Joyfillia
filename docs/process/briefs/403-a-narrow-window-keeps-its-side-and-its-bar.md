@@ -1,0 +1,69 @@
+# 403: a narrow window keeps its side and its bar
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 1: layout only
+- **Way of working:** turn-based
+- **Runs on:** Sonnet 5.6 (`claude-sonnet-5-6`), medium, local, own worktree (no cloud credits)
+- **Base:** `origin/main` with 397 and 402 merged (`45b04d8ec5c` or later)
+- **Approach first:** no: the cause is found and the shape is below
+
+## Goal
+
+Below 640 px wide (a window put in a third of the screen, or in half of a small laptop's) Joyfillia loses its side and its top bar, and with a preview filling the window everything is empty: nothing is left to press. Seen on 2 January 2027 on the real app. The app lets a window go down to 400.
+
+Today's problem: nobody is stranded in an empty window. The next change: easier, when our own fold (`shell/narrow.ts`, `ui/shell.css`) is the only one.
+
+## What the orchestrator found (tried on the running app)
+
+- The engine takes a "collapsible" pane out of the grid under 640 px (`layout-constants.ts:31`). The pane `sessions` in `apps/desktop/src/app/contrib/controller.tsx` is ours and holds the side **and** the bar. With `collapsible: false` there, the side stays as its rail of 102 px and the bar stays, at 700, 600 and 450.
+- What then shows is the next fault: Home's three columns ("Needs you", "Workspaces", "Missions") stay side by side and run into each other; at 450 "Inbox" runs off the bar. Picture: [Home at 600](../daily/2027-01-02-home-at-600.png).
+
+## The shape
+
+1. `collapsible: false` on that pane, with a `JOYBOT:` comment that says why. Say in the Report what else in the engine's app reads that word for this pane (the edge overlay, "Hide" in a menu), and that nothing lost a way in.
+2. Home: the three columns stand one under the other when the room for them is less than what three columns need (a width of the page's own, not of the window, if a pattern for that is already in the plugin; otherwise the number in `shell/narrow.ts` or one beside it, owned there). "Needs you" first.
+3. The bar: nothing in it runs off its edge at 640, 500 and 400. Its words may go and its icons stay, in this order: the Session's title is cut first, then "Search" becomes its icon, then "Inbox" its number. Each keeps its name for a screen reader.
+4. Look at the other pages of ours at 600 by reading (Session, Brain, Inbox, Loops, Roadmap, Library, Settings): name what you expect to run off, do not change it.
+
+## Read first
+
+- `shell/narrow.ts`, `ui/shell.css` (top), the bar's file, Home's file, their tests
+- [Foundations](../../engineering/foundations.md#what-costs-time-when-forgotten)
+
+## In scope
+
+The files those need and their tests.
+
+## Not in scope
+
+Any size at or above 1360 px: nothing may look different there. `electron/` (the smallest window stays 400). The locked drawings. The add-on, the engine's folders.
+
+## Constraints
+
+Tests first, one commit for each of the three. No new dependency. No JavaScript measuring where CSS can do it. [The code standard](../../engineering/code-standard.md), parts 1 to 4. **One test run at a time on this computer: another worker has it. Write and commit first, then ask the orchestrator before the first run.** Never start the app.
+
+## Skills to load
+
+`mattpocock-skills:tdd`
+
+## Done when
+
+- A test that fails today: the pane is not taken out of the grid when the window is narrow.
+- From `apps/desktop`: types 0; lint no error and no new warning; `pnpm exec vitest run --project ui src/plugins/joybot` passes; the contrib tests pass.
+- The engine's `git diff --stat v0.23.1` prints nothing.
+- On the real app, by the orchestrator: Home and a Session with a filled preview at 1690, 1298, 900, 640, 500 and 400: nothing runs off, and there is always a way back.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- item 1 takes away a way to show or hide the side that a person has today
+- something outside the scope must be touched
+
+## Approach
+
+## Report
+
+(30 lines at most.)
+
+## Verification

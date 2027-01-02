@@ -149,3 +149,10 @@ Yes or no to: the fix of 3; the layout of 2, with "Send a picture" in the foot; 
 - **Next change:** the probe for a white page is kept: `node cdp.mjs eval:397sum.js` in `D:\jf-r5\kit`, to run the moment one is seen, before closing the preview.
 
 ## Verification
+
+The orchestrator, 2 January 2027, on the Owner's computer.
+
+- **Tests:** the new ones, 7 failed on the old screens code and pass on the new. Joined with 402 on `VERSION` 193: types 0, lint 0 errors (438 warnings, as before), screens 217 files, 2,773 passed and 1 failed (`SignIn.test.tsx`, which this does not touch: its countdown could start after the test moved the clock; mended in the test, `34c97b2e061`; alone 5 of 5), the 14 files outside the plugin 174 passed, build 0. Engine's diff empty.
+- **Pictures looked at:** the preview beside the chat at 1298, filled at 640: every button inside. The empty window below 640: real, and older than this brief (the engine folds the pane our side and bar stand in); brief 403.
+- **The white page stays open** in known issues, with the probe to run when it is seen. The two reports were sent through the watcher's own sender, not by a real team: owed on a walk without the debugging port.
+- Merged as `45b04d8ec5c`.

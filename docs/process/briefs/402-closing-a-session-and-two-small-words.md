@@ -85,3 +85,10 @@ Checks, 2 January 2027:
 - Early commits ran no hook (no lefthook before the install); the last one passed it.
 
 ## Verification
+
+The orchestrator, 2 January 2027, on the Owner's computer.
+
+- **Tests:** joined with 397 on `VERSION` 193; the counts stand in 397's Verification. Diff read: one owner (`landing.ts`); the only two callers of the app's close both say a failure themselves; the safety check of the client folder unchanged.
+- **Real app:** the open Session closed: a new Session with Frank, one message, "Closed. You find it under Closed in the list." Another Session closed: nobody moved, the same message. With 5 open, the open one and another one: the same, and the new Session is given.
+- **Not seen on the app:** the start page's sentence (the app was seen refusing at 07:48 with the old words), a voice conversation, "Throw it away" under Copies. By tests only.
+- Merged as `45b04d8ec5c`.
