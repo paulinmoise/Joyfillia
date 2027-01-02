@@ -154,7 +154,7 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
             request.unread = request.unread or name in row.unread or (name in row.unread_at and value[:1] == "@")
         index += 1
     request.more = [word for word in program_words.unarrowed(request.more) if re.search(r"\w", word)]
-    request.fed = row.fed and (not {*row.unfed} & {*program_words.unarrowed(words)}
+    request.fed = row.fed and (not {*row.unfed} & {*program_words.unarrowed(program_words.run(words))}
                                or any(f"--no-{name.lstrip('-')}" in words for name in row.unfed))
     return request
 
@@ -194,8 +194,7 @@ def _httpie(words: list[str]) -> _Request:
     if loose and loose[0].upper() in roads.METHODS:
         request.method, loose = loose[0], loose[1:]
     if loose:
-        plain = [word for word in program_words.unarrowed(words) if not program_words.not_run(word)]
-        url, *items = [word for word in _switched(plain, roads.HTTPIE).loose
+        url, *items = [word for word in _switched(program_words.run(program_words.unarrowed(words)), roads.HTTPIE).loose
                        if word != raw and word.upper() not in roads.METHODS] or loose[:1]
         written = [item for item in loose[1:] if "=" in item or "@" in item]  # beside a `GET`: only what is a body
         request.data += written if request.method.upper() in ("", *roads.SENDING) else filter(roads.HTTPIE_BODY.match, items)
@@ -268,7 +267,7 @@ def _other(words: list[str]) -> Send | None:
     if program == "gh":
         actions = [word.lower() for word in _plain(words[1:])[:2]]
         if actions[:1] == ["api"]:
-            method = _option(words, "-X", "--method")
+            method = _switched(program_words.run(words), roads.GH_API).method
             sends = any(roads.GH_API_SENDS.match(f"{name} {value}") or (not method and name in roads.GH_API_FIELDS)
                         for name, value in program_words.switches(words, roads.GH_API_TAKES))
         else:
@@ -306,8 +305,8 @@ def _other(words: list[str]) -> Send | None:
     return _road(words)
 
 
-def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False) -> Send | None:
-    *each, other = program_words.fed(pieces := handed.pieces(command, top=not depth), given)  # `given`: what runs it feeds it
+def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False, top: bool = True) -> Send | None:
+    *each, other = program_words.fed(pieces := handed.pieces(command, top=top), given)  # `given`: what runs it feeds it
     lexed = [words for _, words in pieces]
     renamed = [] if depth else list(map(program_words.bare, bash_names.renamed(command, lexed)))  # brief 343
     inner = [[one for line in handed.read(words, here).lines for one in handed.commands(line)] if renamed else [] for words in lexed]
@@ -325,7 +324,8 @@ def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool
             # What a shell or a program is handed to run is a command line of its own.
             runner = _program(read.words[0]) if read.words else ""
             fed = fed or runner in roads.FEEDS or (runner in roads.UNQUOTES and any("<" in line for line in read.lines))
-            found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here, fed)) is not None), None)
+            found = next((send for line in read.lines if (send := _terminal(
+                line, depth + 1, here, fed, top and program_words.bash_reads(words, line))) is not None), None)
         if found is not None:
             return replace(found, command=command)
     return replace(found, command=command) if (found := _by_bash(command, here)) else None
