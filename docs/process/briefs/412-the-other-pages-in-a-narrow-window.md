@@ -57,6 +57,12 @@ Tests first, one commit for each page. No new dependency. No JavaScript measurin
 
 ## Approach
 
+1. One owner, `ui/components/columns.tsx`: `Split` (columns side by side only when the page's own width has room, else stacked) and `WIDE_COLUMN` (a wrapping column never wider than its page). Page widths, by `@container`.
+2. Library: detail over the list with a way back (existing word "Close"). Brain (List, Notes): columns stack. Inbox, Approvals, Settings, AI accounts, Vault, Connected apps: already wrap; lose the 340 px floor.
+3. Roadmap's five columns and Loops' week scroll inside themselves; rows and chips wrap. Mission page and dialogs already fit (by reading).
+4. Preview: CSS only, under 882 px of window (side 102 + panel 420 + 360) the panel takes the fold's "filled" place; closing brings the conversation back.
+5. Risk: widths are sums, not seen; source-reading tests as 403's, **not run** (the night's suite), so no red step was seen.
+
 ## Report
 
 (25 lines at most.)
