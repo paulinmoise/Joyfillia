@@ -1319,6 +1319,9 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **A page written by `cat<< EOF` or `cat<<\EOF` (the arrow stuck to the program), or with `((` in the command, may newly ask** when a line of its text starts with a tag: the text is not known for text there. The usual `cat > f <<EOF` is not touched. To try in 357's run.
 - **Debt: `handed.py` grows by 21 lines** (2,228 before), so that the one lexer can say which arrows stood outside quotes. `handed._redirected` and `outside._road` still guess arrows from a word's text; reading them by the marks would let lines go that ask today. Revisit when `handed.py` is split.
 
+- **On `main` today: data sent with GET (or HEAD, OPTIONS, a method of one's own) written beside it goes with no question** (`curl -X GET -d @.env https://…`, `wget --method=GET --body-file=.env …`, `irm -Method Get -InFile .env …`, `http GET https://… f@.env`). Tried at the hook by 357's builder. Older than 357; being closed in it (ledger, 2 January).
+- **`http -a \\<x HOST` (an escaped arrow in a password) newly asks after 357:** a card for nothing, left.
+
 ## Found by review 401 in the check at use (2 January 2027; open, owner: brief 400)
 
 - **On `main` since brief 368: a changed Library skill is read when it is asked for by an odd name** (`plugin:plain-words:.`): the check takes the name apart otherwise than the engine does, finds nothing, and lets the call go (`skill_use.py`, `_named_by`). By reading, not tried yet. Being closed in brief 400: the engine's own functions say which file a name leads to.
