@@ -12,7 +12,9 @@ refused. Every folder is in the test's own home folder (conftest), never the com
 from __future__ import annotations
 
 import os
+import string
 import threading
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -143,9 +145,9 @@ def test_a_handed_over_plan_records_each_tasks_folder_with_it(home, books):
     ids = [task.board_id for task in books.tasks(mission.id)]
     folders = [books.task_folder(one) for one in ids]
     assert folders == [card.workspace_path for card in cards(ids)]
-    mine = low.missions_place().resolve() / "Mission 1"
+    mine = low.missions_place().resolve() / "Mission-1"
     assert [Path(folder) for folder in folders] == [
-        mine / "1 Find three suppliers", mine / "2 Compare the prices", mine / "3 Review"]
+        mine / "1-Find-three-suppliers", mine / "2-Compare-the-prices", mine / "3-Review"]
 
 
 def test_a_plan_whose_folders_cannot_be_recorded_leaves_no_task_that_could_run(home, books, monkeypatch):
@@ -217,8 +219,8 @@ SENTENCE = "Joyfillia could not make the folder for this Mission's work in {plac
 def test_a_missions_folders_are_in_the_persons_own_folder_by_number_and_title_the_review_last(data, labels):
     made = task_folders.make(5, ["Market and competitor report", "Prices"], data_folder=data)
 
-    mission = place().resolve() / "Mission 5"
-    assert made == [str(mission / "1 Market and competitor report"), str(mission / "2 Prices"), str(mission / "3 Review")]
+    mission = place().resolve() / "Mission-5"
+    assert made == [str(mission / "1-Market-and-competitor-report"), str(mission / "2-Prices"), str(mission / "3-Review")]
     assert all(Path(one).is_dir() for one in made)
 
 
@@ -236,39 +238,58 @@ def test_every_hand_over_gets_a_mission_folder_of_its_own_and_what_is_there_is_l
     second = task_folders.make(5, ["Report"], data_folder=data)
     third = task_folders.make(5, ["Report"], data_folder=data)
 
-    assert names(place()) == ["Mission 5", "Mission 5 (2)", "Mission 5 (3)"]
+    assert names(place()) == ["Mission-5", "Mission-5-2", "Mission-5-3"]
     assert len({*first, *second, *third}) == 6
     assert (Path(first[0]) / "report.md").read_text(encoding="utf-8") == "the first round"
 
 
 @pytest.mark.parametrize("title,name", [
-    ("Market and competitor report", "1 Market and competitor report"),
-    ("../../profiles/frank", "1 profiles frank"),
+    ("Market and competitor report", "1-Market-and-competitor-report"),
+    ("../../profiles/frank", "1-profiles-frank"),
     ("..", "1"),
-    ("C:\\Windows\\System32", "1 C Windows System32"),
-    ("\\\\server\\share", "1 server share"),
-    ("con", "1 con"),
-    ("nul.txt", "1 nul txt"),
-    ("COM1.", "1 COM1"),
-    ("$(whoami) `id` %PATH% $HOME", "1 whoami id PATH HOME"),
-    ("a\x00b\nc\td", "1 a b c d"),
-    ("REPORT~1", "1 REPORT 1"),
-    ("report:stream", "1 report stream"),
+    ("C:\\Windows\\System32", "1-C-Windows-System32"),
+    ("\\\\server\\share", "1-server-share"),
+    ("con", "1-con"),
+    ("nul.txt", "1-nul-txt"),
+    ("COM1.", "1-COM1"),
+    ("$(whoami) `id` %PATH% $HOME", "1-whoami-id-PATH-HOME"),
+    ("a\x00b\nc\td", "1-a-b-c-d"),
+    ("REPORT~1", "1-REPORT-1"),
+    ("report:stream", "1-report-stream"),
     ("   ", "1"),
-    ("Kalkül für Bäcker", "1 Kalkül für Bäcker"),
-    ("Cafe\u0301", "1 Caf\u00e9"),
-    ("नमस्ते", "1 नमस्ते"),
-    ("x" * 120, "1 " + "x" * 40),
-    ("x" * 39 + " y", "1 " + "x" * 39),
+    ("Kalkül für Bäcker", "1-Kalkül-für-Bäcker"),
+    ("Cafe\u0301", "1-Caf\u00e9"),
+    ("नमस्ते", "1-नमस्ते"),
+    ("Market - and -- competitors", "1-Market-and-competitors"),
+    ("-n --help", "1-n-help"),
+    ("x" * 120, "1-" + "x" * 40),
+    ("x" * 39 + " y", "1-" + "x" * 39),
 ])
 def test_a_folders_name_keeps_the_words_of_the_title_and_nothing_a_path_or_a_shell_reads(title, name):
     assert task_folders.folder_name(1, title) == name
 
 
+def test_no_name_made_here_holds_a_sign_a_shell_splits_or_reads_whatever_the_title(data, labels):
+    """The engine tells an Agent `cd $HERMES_KANBAN_WORKSPACE`, without quotes: every character there is, between words."""
+    for start in range(0, 0x110000, 32):  # few enough at a time that none is lost to the cut at 40
+        every = "".join(chr(code) for code in range(start, start + 32))
+        name = task_folders.folder_name(3, f"a {every} b")
+        assert all(char in "-_" or char.isalnum() or unicodedata.category(char)[0] == "M" for char in name), hex(start)
+        assert name.startswith("3-a-") and len(name.split()) == 1, hex(start)
+    ascii_kept = {char for code in range(128) for char in task_folders.folder_name(3, f"a{chr(code)}b")}
+    assert ascii_kept == set(string.ascii_letters + string.digits + "-_")
+
+    made = [*task_folders.make(5, ["Market and competitor report"], data_folder=data),
+            *task_folders.make(5, ["Second round"], data_folder=data)]
+    below = [Path(one).relative_to(place().resolve()).as_posix() for one in made]
+    assert below == ["Mission-5/1-Market-and-competitor-report", "Mission-5/2-Review",
+                     "Mission-5-2/1-Second-round", "Mission-5-2/2-Review"]
+
+
 def test_titles_that_lose_every_letter_still_get_a_folder_each(data, labels):
     made = task_folders.make(5, ["...", "???"], data_folder=data)
 
-    assert [Path(one).name for one in made] == ["1", "2", "3 Review"]
+    assert [Path(one).name for one in made] == ["1", "2", "3-Review"]
 
 
 @pytest.mark.parametrize("at", ["Joyfillia", "Missions"])
@@ -287,11 +308,11 @@ def test_nothing_is_made_through_a_link_on_the_way(data, labels, tmp_path, at):
 def test_a_link_at_the_missions_folder_is_passed_over_never_followed(data, labels, tmp_path):
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    lead_to(place() / "Mission 5", elsewhere)
+    lead_to(place() / "Mission-5", elsewhere)
 
     made = task_folders.make(5, ["Report"], data_folder=data)
 
-    assert Path(made[0]).parent == place().resolve() / "Mission 5 (2)"
+    assert Path(made[0]).parent == place().resolve() / "Mission-5-2"
     assert names(elsewhere) == []
 
 
@@ -302,7 +323,7 @@ def test_a_link_put_at_a_tasks_folder_while_it_is_made_is_not_used_and_what_was_
     real = agent_folders._make
 
     def raced(folder: Path) -> None:
-        if folder.name == "2 Prices":
+        if folder.name == "2-Prices":
             lead_to(folder, elsewhere)
         real(folder)
 
@@ -312,8 +333,8 @@ def test_a_link_put_at_a_tasks_folder_while_it_is_made_is_not_used_and_what_was_
         task_folders.make(5, ["Report", "Prices"], data_folder=data)
 
     assert names(elsewhere) == ["theirs.md"]
-    assert names(place() / "Mission 5") == ["2 Prices"], "only the link somebody else put there"
-    assert [one.name for one in labels] == ["1 Report"]
+    assert names(place() / "Mission-5") == ["2-Prices"], "only the link somebody else put there"
+    assert [one.name for one in labels] == ["1-Report"]
 
 
 def test_a_label_that_is_refused_makes_no_mission_and_leaves_no_folder(data, no_labels):
@@ -349,7 +370,7 @@ def test_folders_taken_back_go_only_while_they_are_empty(data, labels):
 
     task_folders.take_back([str(one) for one in made])
 
-    assert names(place() / "Mission 5") == ["1 Report"]
+    assert names(place() / "Mission-5") == ["1-Report"]
     assert (made[0] / "report.md").read_text(encoding="utf-8") == "work"
 
 
@@ -374,7 +395,7 @@ def test_a_tasks_folder_is_one_right_inside_a_mission_or_in_the_earlier_place(da
 
     assert task_folders.is_one(made, data) and task_folders.is_one(earlier, data)
     for other in (made.parent, place(), place().parent, made / "inner", earlier.parent, earlier / "inner",
-                  data / "kanban" / "boards" / "joyfillia", data, tmp_path / "Missions" / "Mission 5" / "1 Report",
+                  data / "kanban" / "boards" / "joyfillia", data, tmp_path / "Missions" / "Mission-5" / "1-Report",
                   made / ".." / ".." / ".." / "Agents" / "frank"):
         assert not task_folders.is_one(other, data), other
 
@@ -383,9 +404,9 @@ def test_a_link_among_the_tasks_folders_is_what_it_leads_to(data, labels, tmp_pa
     made = Path(task_folders.make(5, ["Report"], data_folder=data)[0])
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    lead_to(made.parent / "9 Led away", elsewhere)
+    lead_to(made.parent / "9-Led-away", elsewhere)
 
-    assert not task_folders.is_one(made.parent / "9 Led away", data)
+    assert not task_folders.is_one(made.parent / "9-Led-away", data)
 
 
 # ── a folder that is gone when its Task starts ───────────────────────────────
@@ -442,8 +463,8 @@ def test_when_something_else_stands_there_nothing_is_made_and_nothing_labelled(d
 def test_only_a_folder_of_a_mission_is_ever_put_back(data, labels, tmp_path):
     earlier = data / "kanban" / "joyfillia-tasks" / "mission-1-0123456789abcdef"
     real = Path(os.path.realpath(place()))
-    for other in (None, "", str(earlier), str(tmp_path / "anywhere"), str(real), str(real / "Mission 5"),
-                  str(real / "Mission 5" / "1 Report" / "deeper"), str(real / ".." / "Agents"), "Mission 5/1 Report"):
+    for other in (None, "", str(earlier), str(tmp_path / "anywhere"), str(real), str(real / "Mission-5"),
+                  str(real / "Mission-5" / "1-Report" / "deeper"), str(real / ".." / "Agents"), "Mission-5/1-Report"):
         task_folders.put_back(other, data_folder=data)
 
     assert labels == [] and not earlier.exists() and not (tmp_path / "anywhere").exists()
@@ -498,7 +519,7 @@ def test_a_link_at_the_folder_that_is_asked_with_is_refused_and_not_followed(dat
     assert labels == [] and elsewhere.is_dir()
 
 
-@pytest.mark.parametrize("inside", ["", "Mission 5", "Bakery/site"])
+@pytest.mark.parametrize("inside", ["", "Mission-5", "Bakery/site"])
 def test_a_workspace_in_the_missions_place_lets_no_mission_start(data, labels, inside):
     """One made before the rule: its Agents would work among the Missions' files."""
     with pytest.raises(missions.NoTaskFolder):
@@ -544,5 +565,5 @@ def test_a_mission_sent_back_works_in_new_folders_and_keeps_the_first_rounds_fil
 
     second = board.create(a_plan(), mission_id=1, lead="default", lead_session="s1", model="", earlier=list(first))
 
-    assert {Path(one).parent.name for one in second.folders.values()} == {"Mission 1 (2)"}
+    assert {Path(one).parent.name for one in second.folders.values()} == {"Mission-1-2"}
     assert report.read_text(encoding="utf-8") == "the first round"

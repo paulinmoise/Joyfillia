@@ -121,7 +121,7 @@ def task_body(plan: Plan, task: PlannedTask, number: int, mission_id: int) -> st
             'Finish with kanban_complete: say what you found in the summary, and name every file you made in "artifacts". '
             "A file you do not name there is not handed on.",
             "The folder you start in is this Task's own: put every file you make there. "
-            "A file of an earlier Task is read where its hand-over names it.",
+            "You start in it, so no cd is needed. A file of an earlier Task is read where its hand-over names it.",
             "Nothing is sent outside the Company from a Task. If the work needs something sent, say so in your summary.",
         ]
     )
@@ -142,7 +142,7 @@ def review_brief(plan: Plan) -> str:
         "",
         "What each Task handed over is given to you with this Task.",
         "The folder you start in is this Review's own: put any file you make there. "
-        "The files of each Task are read where its hand-over names them.",
+        "You start in it, so no cd is needed. The files of each Task are read where its hand-over names them.",
         "Name every claim that has no source.",
         'Finish with kanban_complete. Put your verdict in its metadata, {"verdict": "pass"} or '
         '{"verdict": "changes"}, and begin the summary with the same word, PASS or CHANGES, '

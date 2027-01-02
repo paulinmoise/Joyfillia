@@ -145,10 +145,10 @@ def test_a_task_and_the_review_are_told_where_their_files_go_and_where_earlier_o
 
     told = kb.get_task(conn, ids[0]).body
     assert ("The folder you start in is this Task's own: put every file you make there. "
-            "A file of an earlier Task is read where its hand-over names it.") in told.splitlines()
+            "You start in it, so no cd is needed. A file of an earlier Task is read where its hand-over names it.") in told.splitlines()
     review = kb.get_task(conn, ids[-1]).body
     assert ("The folder you start in is this Review's own: put any file you make there. "
-            "The files of each Task are read where its hand-over names them.") in review.splitlines()
+            "You start in it, so no cd is needed. The files of each Task are read where its hand-over names them.") in review.splitlines()
     assert "Workspace" not in told + review
 
 

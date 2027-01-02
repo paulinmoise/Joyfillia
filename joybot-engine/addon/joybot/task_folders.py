@@ -1,10 +1,13 @@
 """The folder each Task of a Mission works in: where it is, its name, its making, and whether a folder is one of them
 (brief 406).
 
-`<home>/Joyfillia/Missions/Mission 5/1 Market and competitor report`, one folder for each Task of the Plan and the
+`<home>/Joyfillia/Missions/Mission-5/1-Market-and-competitor-report`, one folder for each Task of the Plan and the
 Review last: where a person finds the files their Agents made. It is outside the data folder, where no Agent may write
 and no folder gets the Low label. Every hand-over of a Plan makes a Mission folder of its own, never one that is there
-already: what stands there may be a link, or another Plan's files. So a Mission sent back gets `Mission 5 (2)`.
+already: what stands there may be a link, or another Plan's files. So a Mission sent back gets `Mission-5-2`.
+
+No name made here holds a space or any sign a shell splits or reads: the engine tells an Agent to start with
+`cd $HERMES_KANBAN_WORKSPACE`, without quotes, and a model writes `> $HERMES_KANBAN_WORKSPACE/report.md` the same way.
 
 A folder is made, judged and labelled the one way Joyfillia does it (`agent_folders.hold`). Only a Task's folder gets
 the label; `Missions` and the Mission's folder stay at the normal level, so a command at Low can make nothing beside a
@@ -47,16 +50,16 @@ def _not_made() -> NoTaskFolder:
 
 
 def _kept(char: str) -> bool:
-    """Letters with the marks that belong to them, digits, and the three signs `/folders/new` keeps too: no separator,
-    no dot, no drive, nothing a shell reads."""
-    return char.isalnum() or char in " -_" or unicodedata.category(char).startswith("M")
+    """Letters with the marks that belong to them, digits and `_`: no separator, no dot, no drive, nothing a shell
+    splits or reads."""
+    return char.isalnum() or char == "_" or unicodedata.category(char).startswith("M")
 
 
 def folder_name(number: int, title: str) -> str:
-    """`1 Market and competitor report`. It starts with the number, so it is never empty, never a name Windows keeps
+    """`1-Market-and-competitor-report`. It starts with the number, so it is never empty, never a name Windows keeps
     for a device, and never another Task's."""
-    plain = "".join(char if _kept(char) else " " for char in unicodedata.normalize("NFC", title))
-    return f"{number} {' '.join(plain.split())[:TITLE_MOST]}".strip()
+    words = "".join(char if _kept(char) else " " for char in unicodedata.normalize("NFC", title)).split()
+    return f"{number}-{'-'.join(words)[:TITLE_MOST]}".rstrip("-")
 
 
 def is_one(folder: Path, kanban_home: Path) -> bool:
@@ -91,7 +94,7 @@ def _new_mission_folder(mission_id: int, data_folder: str | Path) -> Path:
     """The Mission's folder, made by this call, as written. A name that is taken, by whatever stands there, is passed
     over for the next one."""
     for number in range(1, MOST_ROUNDS + 1):
-        folder = low.missions_place() / (f"Mission {mission_id}" if number == 1 else f"Mission {mission_id} ({number})")
+        folder = low.missions_place() / (f"Mission-{mission_id}" if number == 1 else f"Mission-{mission_id}-{number}")
         if os.path.lexists(folder):
             continue
         if hold(folder, data_folder=data_folder, new=True, label=False) is not None:

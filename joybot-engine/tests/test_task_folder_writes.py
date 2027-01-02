@@ -89,7 +89,8 @@ def test_the_report_of_a_task_is_written_named_and_read_by_the_next_task_and_the
     for path in (REPORT, str(report)):
         assert engine.tool("write_file", {"path": path, "content": "# The market\n"}).kind == "go", path
     for command in (f"mkdir -p report && printf 'x' > {REPORT}", f"printf 'x' > {q(report.as_posix())}",
-                    f'cd "$HERMES_KANBAN_WORKSPACE" && printf \'x\' > {REPORT}', f"cat {REPORT}", "ls"):
+                    f"cd $HERMES_KANBAN_WORKSPACE && printf 'x' > {REPORT}",
+                    "printf 'x' > $HERMES_KANBAN_WORKSPACE/report.md", "cd $HERMES_KANBAN_WORKSPACE", f"cat {REPORT}", "ls"):
         assert engine.tool("terminal", {"command": command}).kind == "go", command
     report.parent.mkdir()
     report.write_text("# The market\n", encoding="utf-8")
@@ -125,7 +126,7 @@ def test_a_tasks_folder_opens_no_way_back_into_joyfillias_own_files(mission, wor
 def test_a_folder_deleted_before_its_task_starts_is_there_again_and_can_be_written(mission, engine):
     with_folder = mission.start(0)
     mission.finish(0, [])
-    gone = with_folder.parent / "2 Prices"
+    gone = with_folder.parent / "2-Prices"
     gone.rmdir()
 
     folder = mission.start(1)
@@ -181,7 +182,7 @@ def test_a_card_made_by_hand_naming_a_folder_there_does_not_start(turn, its_book
         "another Task's folder": mine, "the Mission's folder": mine.parent, "Missions itself": place,
         "Joyfillia itself": place.parent, "deeper inside": mine / "inner",
         "an Agent's own folder": place.parent / "Agents" / "frank",
-        "through another folder and back": mine.parent / "2 Prices" / ".." / mine.name,
+        "through another folder and back": mine.parent / "2-Prices" / ".." / mine.name,
     }[where]
     folder.mkdir(parents=True, exist_ok=True)
     put_card(monkeypatch, "t_by_hand", kind="dir", path=str(folder))
@@ -201,7 +202,7 @@ def test_a_record_alone_opens_no_folder_that_is_not_a_tasks_folder(turn, its_boo
 
 
 def test_a_card_that_names_another_folder_than_the_record_does_not_start(turn, its_books, monkeypatch, mine):
-    record_folder(turn._folder(), "t_moved", mine.parent / "2 Prices")
+    record_folder(turn._folder(), "t_moved", mine.parent / "2-Prices")
     put_card(monkeypatch, "t_moved", kind="dir", path=str(mine))
 
     assert _starts(turn, its_books, monkeypatch, "t_moved") == plan.NOT_OWN_FOLDER
@@ -248,8 +249,8 @@ def test_a_low_program_writes_its_tasks_folder_and_cannot_move_it_or_write_besid
         "def report():\n"
         "    os.mkdir(mine + '/report'); open(mine + '/report/market-report.md', 'w').write('# The market')\n"
         "attempt('report', report)\n"
-        "attempt('beside', lambda: os.mkdir(mine + '/../4 Mine'))\n"
-        "attempt('above', lambda: os.mkdir(mine + '/../../Mission 6'))\n"
+        "attempt('beside', lambda: os.mkdir(mine + '/../4-Mine'))\n"
+        "attempt('above', lambda: os.mkdir(mine + '/../../Mission-6'))\n"
         "attempt('data', lambda: open(data + '/x.txt', 'w').write('x'))\n"
         "attempt('rename', lambda: os.rename(mine, mine + ' moved'))\n"
     )
