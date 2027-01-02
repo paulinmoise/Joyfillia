@@ -25,7 +25,7 @@ The lexer keeps `<(…)` and `>(…)` as one word of its command, and hands on w
 
 ## In scope
 
-That rule and its tests. With it, small: `curl -d x https://HOST>log` names the host without the arrow on its card (410, 4).
+That rule and its tests. With it, small: `curl -d x https://HOST>log` names the host without the arrow on its card (410, 4); and `fish -c ls -c 'git push origin main'` goes with no card, for `fish` runs every `-c` and the guard reads the first (410, last look): more than one is not read, so it asks.
 
 ## Not in scope
 
