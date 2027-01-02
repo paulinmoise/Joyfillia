@@ -1010,6 +1010,15 @@ def test_409_a_bar_behind_an_arrow_is_a_pipe_in_fish(tmp_path, line):
     assert handed.read(words, str(tmp_path)).untold == handed.NOT_LITERAL.format(program="fish")
 
 
+@pytest.mark.parametrize("line", [
+    "fish -c ls -c 'git push origin main'", "fish -C 'git push origin main' -c ls", "fish -c ls -C 'git push origin main'",
+    "fish -cls -c'git push origin main'", "fish --command=ls --command='git push origin main'", "fish -Pc ls --init-command='git push'",
+])
+def test_411_fish_runs_every_text_it_is_given_so_more_than_one_asks(line):
+    [words] = handed.commands(line)
+    assert handed.read(words).untold == handed.NOT_LITERAL.format(program="fish")
+
+
 def test_409_fish_runs_a_plain_text_as_before():
     [words] = handed.commands("fish -c 'ls > a.txt | cat'")
     assert handed.read(words).lines == ("ls > a.txt | cat",) and not handed.read(words).untold

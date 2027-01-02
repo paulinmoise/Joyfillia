@@ -641,6 +641,8 @@ def _powershell(name: str, given: list[str], here: str | None, files: bool) -> R
 _SH_LETTERS = frozenset("euxvnfliCaBhHmPT")
 """A shell's one-letter switches proved to change nothing of what runs: how it stops, what it prints, the files it
 loads that are the Owner's own (`-l`, `-i`). `-s` reads what it is fed; any other asks."""
+_FISH_RUNS = re.compile(r"-[A-Za-z]*[cC]|--(?:c|ini)")
+"""fish's switches that run the text they are given: `-c`, `--command`, `-C`, `--init-command`, and shorter."""
 _SH_LONG = frozenset({"--norc", "--noprofile", "--login", "--posix", "--noediting", "--verbose", "--restricted"})
 
 
@@ -1750,8 +1752,9 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
         return _powershell(name, given, here, files)
     if name in SHELLS:
         found = _unix_shell(given, here, files, name)
-        if name == "fish" and any(">|" in line for line in found.lines):
-            return Read(words=[], untold=NOT_LITERAL.format(program=name))  # there `>|` is a pipe (review 410)
+        # There `>|` is a pipe (review 410), and every `-c` and `-C` is run, not the first alone (brief 411).
+        if name == "fish" and (any(">|" in line for line in found.lines) or sum(map(bool, map(_FISH_RUNS.match, given))) > 1):
+            return Read(words=[], untold=NOT_LITERAL.format(program=name))
         return found
     if name in ("eval",):
         return _line(" ".join(given)) if given else Read(words=[], untold=IN_A_VARIABLE)

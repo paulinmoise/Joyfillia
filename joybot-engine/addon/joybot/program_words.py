@@ -329,7 +329,8 @@ def unarrowed(words: list[str]) -> list[str]:
 
 def verb_cut_off(words: list[str]) -> bool:
     """Whether a command ends in an arrow that names no file, with only switches behind its program: `git > >(tee log)
-    push`, where the lexer cuts at the bracket, so that the verb stands apart from its program."""
+    push`, where the lexer cuts at the bracket, so that the verb stands apart from its program. Asked only where bash's
+    reading cannot be made; where it can, `bash_names.bracketed` holds the command whole (brief 411)."""
     found = arrows(words[-1])[2] if words[1:] else []
     return bool(found) and found[-1].takes_next() and all(word.startswith("-") for word in unarrowed(words)[1:])
 

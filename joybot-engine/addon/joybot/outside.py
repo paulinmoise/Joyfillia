@@ -281,26 +281,24 @@ def _other(words: list[str]) -> Send | None:
             return None
         host = words[index].rsplit("@", 1)[-1].lower()
         return None if _is_local(host) else Send(kind="web", to=host)
+    plain = _plain(words[1:])
     if program == "aws":
-        plain = _plain(words[1:])
         to_bucket = plain[:1] == ["s3"] and len(plain) >= 4 and plain[1] in ("cp", "mv", "sync") and plain[-1].startswith("s3://")
         return Send(kind="web", to=_host(plain[-1])) if to_bucket else None
     if program == "rclone":
-        plain = _plain(words[1:])
         remote = roads.RCLONE_REMOTE.match(plain[-1]) if len(plain) >= 3 and plain[0] in roads.RCLONE_SENDS else None
         return Send(kind="web", to=remote.group(1)) if remote else None
-    if roads.PUBLISHERS.get(program) and _plain(words[1:])[:1] == [roads.PUBLISHERS[program]]:
+    if roads.PUBLISHERS.get(program) and plain[:1] == [roads.PUBLISHERS[program]]:
         return Send(kind="web", to="")
     if program in ("scp", "rsync", "sftp"):
-        for word in _plain(words[1:]):
-            found = _REMOTE_PATH.match(word)
-            if found:
+        for word in plain:
+            if found := _REMOTE_PATH.match(word):
                 return Send(kind="web", to=found.group(1).lower())
             if program == "sftp":
                 return Send(kind="web", to=word.rsplit("@", 1)[-1].lower())
         return None
     if program in roads.MAILERS:
-        to = _option(words, "-To", "-to") or next((word for word in _plain(words[1:]) if "@" in word), "")
+        to = _option(words, "-To", "-to") or next((word for word in plain if "@" in word), "")
         return Send(kind="email", to=to, subject=_option(words, "-s", "-Subject", "-subject"))
     return _road(words)
 
@@ -308,19 +306,21 @@ def _other(words: list[str]) -> Send | None:
 def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False, top: bool = True) -> Send | None:
     *each, other = program_words.fed(pieces := handed.pieces(command, top=top), given)  # `given`: what runs it feeds it
     lexed = [words for _, words in pieces]
-    renamed = [] if depth else list(map(program_words.bare, bash_names.renamed(command, lexed)))  # brief 343
+    renamed = [*map(program_words.bare, [] if depth else bash_names.renamed(command, lexed)), *bash_names.bracketed(command)]  # 343, 411
     inner = [[one for line in handed.read(words, here).lines for one in handed.commands(line)] if renamed else [] for words in lexed]
     judged = program_words.within(handed.as_bash(command).commands if renamed else (), lexed, inner)  # by its own input, below
     for words, fed in [*zip(lexed, each), *((words, other and tuple(words) not in judged) for words in renamed)]:
         read = handed.read(words, here)
         found = None
-        if read.untold and not read.from_file or program_words.verb_cut_off(read.words) and _program(read.words[0]) in roads.WITH_A_VERB:
+        cut = program_words.verb_cut_off(read.words) and _program(read.words[0]) in roads.WITH_A_VERB  # else `bracketed` holds it
+        if read.untold and not read.from_file or cut and handed.as_bash(command).why:
             found = Send(kind="tool", to="", subject="", body=UNREADABLE, command="")
         elif read.words and _program(read.words[0]) == "agentmail":
             found = _agentmail(read.words)
         elif read.words:
-            loose = program_words.unarrowed(read.words) or read.words  # no arrow is its last word
-            found = _handoff_send(read.words) or _web(read.words, read.proxied, fed) or _other(loose) or _other(read.words)
+            loose = program_words.unarrowed(read.words) or read.words  # no arrow is its last word, or in the name on its card
+            found = (_handoff_send(read.words) or _web(loose, read.proxied, fed) or _web(read.words, read.proxied, fed)
+                     or _other(loose) or _other(read.words))
         if found is None and depth < handed.MAX_DEPTH:  # what a shell or a program is handed to run is a command line of its own
             runner = _program(read.words[0]) if read.words else ""
             fed = fed or runner in roads.FEEDS or (runner in roads.UNQUOTES and any("<" in line for line in read.lines))

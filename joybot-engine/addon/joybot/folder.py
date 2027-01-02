@@ -44,7 +44,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
-from . import bash_reaches, bash_writes, handed, program_words
+from . import bash_names, bash_reaches, bash_writes, handed, program_words
 from . import outside as sends
 from .online import CREDITS_PROVIDER, CREDITS_TOKEN_ENV
 
@@ -765,9 +765,11 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
 def freed(text: str) -> list[str]:
     """The lines a command line hands on where an arrow hides a word (`handed.Read.hidden`), by the one lexer. The two
     readers that give plain words (`_both_readings`, `actions._lex`) split at the `&` of `npm &>log install x`, and cannot
-    tell an arrow in front (`>o rm f`) from a page's tag: they read these beside their own (brief 409)."""
+    tell an arrow in front (`>o rm f`) from a page's tag: they read these beside their own (brief 409). And each command
+    a bracket cuts in two, whole (`cp <(echo a) .git/config`, `bash_names.bracketed`, brief 411)."""
     commands = handed.commands(text) if "<" in text or ">" in text else []
-    return [line for words in commands if words and (read := handed.read(words, files=False)).hidden for line in read.lines]
+    lines = [line for words in commands if words and (read := handed.read(words, files=False)).hidden for line in read.lines]
+    return lines + [program_words.rewritten(words) for words in bash_names.bracketed(text)]
 
 
 def _command_text(args: Any) -> str:

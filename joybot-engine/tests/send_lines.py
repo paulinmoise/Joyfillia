@@ -260,18 +260,19 @@ LISTED = (  # one line of each program the lists of `send_roads.py` name, then w
     f"mail -s x me@{HOST}", "agentmail send x", "pip install x", "npm install -g x", "cp a.txt ../x", "cp a.txt .git/config", "rm -rf ../x",
     "git clean -fdx", "git commit -am x", "cp a.txt AGENTS.md", "git status", "git log -3 a.txt", "gh pr list", "make all", "cat a.txt", "ls -l",
 )
+BRACKETS = ("<(cat a.txt)", ">(tee log)", "> >(tee log)", "< <(cat a.txt)", "2> >(tee log)")
 SHAPES = ("2>&1", ">log", "> log", "2>/dev/null", "&>log", "<a.txt", "< a.txt", "<<<x", "'>log'", ">log 2>&1")
 
 
-def between() -> list[dict]:
+def between(shapes: tuple[str, ...] = SHAPES) -> list[dict]:
     """Each listed line with each arrow at each place among its words, apart from them and stuck to the word before
-    (brief 409), by itself and inside what hands it on."""
+    (brief 409; with `BRACKETS`, brief 411), by itself and inside what hands it on."""
     found = {}
     for line in LISTED:
         words = line.split()
-        for arrow in SHAPES:
+        for arrow in shapes:
             for at in range(len(words) + 1):
-                for apart in (" ", "") if at and arrow[0] in "<>&" else (" ",):
+                for apart in (" ", "") if at and arrow[0] in "<>&" and arrow not in BRACKETS else (" ",):
                     one = (" ".join(words[:at]) + apart + " ".join([arrow, *words[at:]])).strip()
                     for name in ("itself", "do", "bash -c", "sudo"):
                         if name != "bash -c" or "'" not in one:
@@ -282,7 +283,8 @@ def between() -> list[dict]:
 LONG = {"arrows":"x<" * 50_000, "arrows in quotes": "do xh " + "'<a' " * 20_000, "words": "xh " + "<a " * 33_000,
         "stuck": f"cat a | xh {HOST}" + "<a" * 50_000, "pipes": f"xh {HOST} | " * 7_000 + "cat", "addresses": "curl -d x " + "a.example " * 10_000,
         "socat": "socat - " + "!!".join(["EXEC:date,pty"] * 7_000), "commas": "socat - EXEC:" + "a," * 50_000,
-        "arrows behind every word": "git " + "a >b " * 20_000, "cut at a bracket": "git " + ">(a) " * 20_000}
+        "arrows behind every word": "git " + "a >b " * 20_000, "cut at a bracket": "git " + ">(a) " * 20_000,
+        "brackets to read": "diff " + "<(a) " * 20_000, "arrows to brackets": "scp " + "> >(a) " * 14_000 + f"u@{HOST}:x"}
 """Lines of about 100,000 characters, for the time each takes."""
 
 
@@ -400,7 +402,8 @@ def main() -> int:
     every = made(asked.each)
     sets = {"made": ("reader", every), "methods": ("reader", with_a_method()), "recorded": ("reader", recorded(out / "old" / "joybot-engine" / "tests")),
             "sample": ("hook", sampled(every, asked.sample)), "stuck": ("hook", stuck()), "stuck-read": ("reader", stuck()),
-            "between": ("reader", between()), "between-hook": ("hook", sampled(between(), asked.sample))}
+            "between": ("reader", between()), "between-hook": ("hook", sampled(between(), asked.sample)),
+            "brackets": ("reader", between(BRACKETS)), "brackets-hook": ("hook", sampled(between(BRACKETS), asked.sample))}
     weaker, report = 0, []
     for name, (level, lines) in sets.items():
         if asked.only and name not in asked.only:
