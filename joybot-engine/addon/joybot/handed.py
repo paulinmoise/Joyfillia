@@ -1749,7 +1749,10 @@ def _handed_on(words: list[str], here: str | None, files: bool, assigned: tuple[
     if name in _POWERSHELLS:
         return _powershell(name, given, here, files)
     if name in SHELLS:
-        return _unix_shell(given, here, files, name)
+        found = _unix_shell(given, here, files, name)
+        if name == "fish" and any(">|" in line for line in found.lines):
+            return Read(words=[], untold=NOT_LITERAL.format(program=name))  # there `>|` is a pipe (review 410)
+        return found
     if name in ("eval",):
         return _line(" ".join(given)) if given else Read(words=[], untold=IN_A_VARIABLE)
     if name in ("invoke-expression", "iex"):

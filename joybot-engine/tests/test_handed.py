@@ -1000,3 +1000,16 @@ def test_409_a_program_behind_a_bar_is_the_file_written(line, file):
     [words] = handed.commands(line)
     assert handed.read(words).words[0] == "cat" and handed._redirected(words) == [file]
     assert part("outside").classify("terminal", {"command": line}) is None
+
+
+@pytest.mark.parametrize("line", ["fish -c 'true >| git push origin main'", "fish -c 'true 2>| npm publish'", "fish run.fish"])
+def test_409_a_bar_behind_an_arrow_is_a_pipe_in_fish(tmp_path, line):
+    """There `>|` runs what stands behind it (review 410, last look), so a text with one is not read as bash's."""
+    (tmp_path / "run.fish").write_text("true >| git push origin main\n", encoding="utf-8")
+    [words] = handed.commands(line)
+    assert handed.read(words, str(tmp_path)).untold == handed.NOT_LITERAL.format(program="fish")
+
+
+def test_409_fish_runs_a_plain_text_as_before():
+    [words] = handed.commands("fish -c 'ls > a.txt | cat'")
+    assert handed.read(words).lines == ("ls > a.txt | cat",) and not handed.read(words).untold
