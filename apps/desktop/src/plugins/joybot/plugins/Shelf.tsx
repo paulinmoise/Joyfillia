@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react'
 
 import type { Workspace } from '../brain/api'
+import { visible } from '../brain/notes'
 import { plugins as text } from '../i18n/en/plugins'
 import { usePlace } from '../shell/place'
 import { useAllWorkspaces } from '../shell/workspaces'
@@ -100,7 +101,7 @@ export function Shelf() {
     void change(async () => {
       const copied = await pluginsApi.copy(plugin.id, target.id)
 
-      return words.copied(plugin.name, target.name, copied.path)
+      return words.copied(plugin.name, target.name, visible(copied.path))
     })
   }
 

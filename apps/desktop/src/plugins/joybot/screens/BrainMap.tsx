@@ -3,7 +3,7 @@ import { type KeyboardEvent, useMemo, useState } from 'react'
 
 import { brainApi, type NotePage, type Workspace } from '../brain/api'
 import { type Dot, LABEL, layoutMap, shownOnMap } from '../brain/map'
-import { FRONT_PAGE, linksOf, newest } from '../brain/notes'
+import { FRONT_PAGE, linksOf, newest, visible } from '../brain/notes'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
 import { Mascot } from '../ui/mascots/Mascot'
@@ -108,7 +108,7 @@ export function BrainMap({
 
         {layout.dots.map(dot => (
           <g
-            aria-label={dot.kind === 'company' ? text.openCompany : text.openPage(dot.name, dot.count)}
+            aria-label={dot.kind === 'company' ? text.openCompany : text.openPage(visible(dot.name), dot.count)}
             className="cursor-pointer outline-none focus-visible:[&>circle]:stroke-ink"
             key={dot.name}
             onBlur={() => setPointed(null)}
@@ -134,7 +134,7 @@ export function BrainMap({
               </foreignObject>
             )}
             <text className="fill-ink text-small" textAnchor="middle" x={dot.x} y={dot.y + dot.r + LABEL - 6}>
-              <tspan className="font-bold">{dot.name}</tspan>
+              <tspan className="font-bold">{visible(dot.name)}</tspan>
               {dot.kind !== 'front' && <tspan className="fill-ink-quiet">{` ${dot.count}`}</tspan>}
             </text>
           </g>

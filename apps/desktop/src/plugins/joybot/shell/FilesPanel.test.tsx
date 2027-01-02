@@ -66,6 +66,21 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('a name with a hidden sign', () => {
+  it('is drawn with the sign written out, and opened, starred and handed on by its true name', async () => {
+    api.files.mockResolvedValue({ folder: 'D:\\cakes', more: false, starred: [], files: [file('a\u200bb/invoice\u202egpj.txt')] })
+    const { container } = show()
+
+    expect(await screen.findByRole('button', { name: /^a\[U\+200B\]b/ })).toBeTruthy()
+    fireEvent.click(await fileButton('invoice[U+202E]gpj.txt'))
+    expect(await screen.findByRole('heading', { name: 'invoice[U+202E]gpj.txt' })).toBeTruthy()
+    expect(container.innerHTML).not.toMatch(/[\u200b\u202e]/)
+    expect(api.readFile).toHaveBeenCalledWith(4, 'a\u200bb/invoice\u202egpj.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the conversation' }))
+    expect(hermes.putInMessageBox).toHaveBeenCalledWith('a\u200bb/invoice\u202egpj.txt')
+  })
+})
+
 describe('the list of files', () => {
   it("shows the Workspace's folders and files, and marks a file the Agent changed in this conversation", async () => {
     show(['D:\\cakes\\site\\index.html'])

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { visible } from '../brain/notes'
 import { type SaidRow, type ShareAsk } from '../history'
 import { t } from '../i18n'
 import { Button } from '../ui/components/Button'
@@ -21,7 +22,7 @@ function What({ alone, row }: { alone: boolean; row: SaidRow }) {
   if (row.what === 'file' && row.path) {
     return (
       <>
-        <code className="font-mono text-small">{row.inside ? text.inside(row.path, row.inside) : row.path}</code>
+        <code className="font-mono text-small">{row.inside ? text.inside(visible(row.path), visible(row.inside)) : visible(row.path)}</code>
         {row.line > 0 && text.line(row.line, row.places - 1)}
       </>
     )
@@ -32,7 +33,7 @@ function What({ alone, row }: { alone: boolean; row: SaidRow }) {
       return text.branch
 
     case 'file':
-      return text.unnamed(row.folder)
+      return text.unnamed(visible(row.folder))
 
     case 'files':
       return text.files(row.files, !alone)
@@ -41,7 +42,7 @@ function What({ alone, row }: { alone: boolean; row: SaidRow }) {
       return text.saveLine
 
     case 'name':
-      return text.names(row.places, row.folder)
+      return text.names(row.places, visible(row.folder))
   }
 }
 

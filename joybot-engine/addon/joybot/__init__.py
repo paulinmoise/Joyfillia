@@ -320,7 +320,8 @@ class BrainProvider(MemoryProvider):
             found = store.search(
                 query or "", scope_for(self._agent, workspaces), limit=recall.RECALL_LIMIT, drop_common=True
             )
-            return recall.recall_block(found, _names(workspaces))
+            given = (recall.recall_block(found, _names(workspaces)), recall.unseen(self._agent, workspaces))
+            return "\n".join(part for part in given if part)
         except Exception as error:
             self._problem("recall", error)
             return ""

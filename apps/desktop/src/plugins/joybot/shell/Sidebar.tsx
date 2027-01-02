@@ -7,6 +7,7 @@ import { dollars, spentLabel } from '../books/model'
 import { useApprovalReminders } from '../books/reminders'
 import { useApprovals, useSpend } from '../books/useBooks'
 import type { Workspace } from '../brain/api'
+import { visible } from '../brain/notes'
 import { useHomeFolder } from '../brain/useBrain'
 import { useDraftTitle } from '../chat/GuidedSession'
 import { onTerminalAsked } from '../chat/thread'
@@ -556,7 +557,8 @@ export default function JoySidebar() {
           id: `file-${found.path}`,
           kind: 'goto' as const,
           icon: <IconFile size={17} />,
-          label: found.path,
+          label: visible(found.path),
+          sought: found.path,
           hint: text.quick.file(filesPlace.name),
           run: () => {
             setPlace(filesPlace.id)
@@ -836,7 +838,7 @@ export default function JoySidebar() {
           </Glass>
         </>
       )}
-      {quick && <QuickActions actions={actions} files={fileActions} onClose={() => setQuick(false)} />}
+      {quick && <QuickActions actions={actions} files={fileActions} onClose={() => setQuick(false)} speaking={speaking} />}
       {making && (
         <NewWorkspaceDialog
           onClose={() => setMaking(null)}

@@ -170,6 +170,14 @@ def test_a_run_s_unpriced_call_is_never_free(root, mutoni, in_run):
     assert ask()["action"] == "block"
 
 
+def test_a_run_on_a_free_model_stops_somewhere_too(root, mutoni, in_run):
+    for number in range(9):
+        spend(root, cost=0.0, call=f"f{number}")
+    assert ask() is None
+    spend(root, cost=0.0, call="f9")
+    assert ask()["action"] == "block"
+
+
 def test_outside_a_loop_s_run_the_loop_budget_does_not_count(root, mutoni, monkeypatch):
     monkeypatch.setattr(loops, "current_run", lambda session_id: None)
     monkeypatch.setattr(guard, "_unattended", lambda: False)

@@ -12,6 +12,8 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .folder import NOTES, NOTES_BESIDE, NOTES_MARK
+
 MOST_FILES = 2000
 """A list is cut here. A folder with more says so."""
 MOST_TEXT = 300_000
@@ -40,19 +42,29 @@ def _inside(folder: str, path: object) -> Path:
     return whole
 
 
+def _is_notes_mark(path: Path) -> bool:
+    """Whether `path`, from the Workspace's folder, is Joyfillia's own "this folder holds my notes" file:
+    directly in a notes folder (`folder.py`, `NOTES_MARK`). The folder's name in any case, as Windows reads it."""
+    notes = {NOTES.casefold(), NOTES_BESIDE.casefold()}
+    return len(path.parts) == 2 and path.parts[0].casefold() in notes and path.name == NOTES_MARK
+
+
 def list_files(folder: str) -> dict:
     """Every file in the folder and below it, by its path from the folder, newest change first.
-    Hidden folders and tools' own folders are left out. Cut at MOST_FILES."""
+    Hidden folders, tools' own folders and
+    Joyfillia's mark of a notes folder are left out. Cut at MOST_FILES."""
     base = Path(folder)
     found: list[dict] = []
     more = False
     for here, folders, files in os.walk(base):
         folders[:] = sorted(name for name in folders if not name.startswith(".") and name not in _SKIPPED)
         for name in sorted(files):
+            whole = Path(here) / name
+            if _is_notes_mark(whole.relative_to(base)):
+                continue
             if len(found) >= MOST_FILES:
                 more = True
                 break
-            whole = Path(here) / name
             try:
                 about = whole.stat()
             except OSError:

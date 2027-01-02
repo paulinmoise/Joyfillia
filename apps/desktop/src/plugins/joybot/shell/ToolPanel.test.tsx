@@ -145,6 +145,13 @@ describe('the preview', () => {
     expect(screen.getByTestId('page').textContent).toBe('index')
   })
 
+  it('writes out the hidden signs in the name of a previewed file', () => {
+    hermes.useToolTabs.mockReturnValue([page('index'), page('bill', 'invoice\u202egpj.txt')])
+    show('preview')
+
+    expect(screen.getByRole('tab', { name: 'invoice[U+202E]gpj.txt' })).toBeTruthy()
+  })
+
   it('offers no list of pages for one page', () => {
     hermes.useToolTabs.mockReturnValue([page('index')])
     show('preview')
