@@ -80,3 +80,11 @@ Output:
 - Not run, yours at the join: typecheck, full lint, every screen test. Not run: the real app.
 
 ## Verification
+
+The orchestrator, 2 January 2027, `VERSION` 194 on the Owner's computer, real app.
+
+- With Con on screen, Quick actions offers "with Con", and a saved prompt opened a new Session with Con.
+- A file named with a hidden direction sign stands in Files as `invoice[U+202E]gpj.txt`, in the list and as the title.
+- `brain` holds 8 files and Files shows 7: Joyfillia's mark is left out.
+- "Saved prompts are in their Workspace." shows at Home only when a search finds nothing: by its test, not seen on the app. The words for the engine's wait lines: by their tests, no wait came.
+- `test_files.py` 16 passed; the screens' tests as in brief 403.

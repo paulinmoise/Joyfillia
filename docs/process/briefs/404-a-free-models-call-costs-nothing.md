@@ -29,6 +29,24 @@ The harm would be a paid call written as free: a Budget that does not hold. So: 
 
 ## Review
 
-(The reviewer: what you tried to make a paid call read as free, and a verdict.)
+Sonnet 5.6, high, 2 January 2027, `3a6dac26097`. From reading alone, nothing run. **Verdict: merge with should-fix (1, 2).**
+No paid call found that reads as free on the road the brief describes (OpenRouter): $0 needs both main prices said as zero, and any other price above $0 keeps "unknown", `request` and the higher tiers included.
+1. **Decide before the merge: a free model loses the brake of a Loop and of a Mission.** Both count each call with no price as a run at $0.05 (`loops.py:395`, `mission_books.py:711`). Written $0, a free call counts as nothing: a Loop's Budget per run ($0.50 unless set) is never reached, against `loop_reached`'s own "a Loop never runs with no limit". To keep it, both queries count `cost_usd IS NULL OR cost_usd = 0`. I did not check what else bounds a run.
+2. `addon/joybot/VERSION` is not raised (rule 28).
+Small, all in what the engine gives, and as on `main` for a call that reads no cache:
+- A cache price of "-1" (varies) is dropped before the rule sees it: $0. The brief's accepted gap.
+- Fees the engine never reads (`image`, `web_search`, `internal_reasoning`) are not seen.
+- A provider other than OpenRouter or a custom one is looked up by the bare name, which the list gives to the first `vendor/name` it holds: a paid model may read another's $0.
+- A provider's own "unknown" (`get_usage_cost`) is overruled by the list. None in the repository has one.
+Time: the second look comes from memory or the disk cache. Only where the first fetch failed with no cache at all does it try the network again (up to 5 s to connect, 10 to read). An old list is used when a fetch fails, as the engine itself does.
+Nothing else that reads "unknown" loses a warning it needs: Home, Settings, the sidebar and Missions' cost lines stop counting these calls, which is the goal.
+
+**What became of it:** 1 is mended (both brakes count a call with no price or at $0 as $0.05), 2 done at the join. A second look at the last ten lines (the import, and where Stella hears of unseen notes): merge.
 
 ## Verification
+
+The orchestrator, 2 January 2027, `VERSION` 194 on the Owner's computer.
+
+- `test_guard.py`, run on the joined branch, failed once: a price the engine knows had come to depend on a second name of the engine's. Mended (`89df43dbbca`): 77 passed. `test_plan_usage.py` 21, `test_loop_budget.py` 23, `test_mission_budget.py` 33, its API 20, `test_budget.py` 36, `test_books.py` 85 passed.
+- On the real app, free model: a call and its helper are written as 0.0, and Home's "88 calls today have no known price" stayed at 88.
+- Stella's sentence did not work at first. The engine keeps a conversation's standing instructions as they were at its first message, and her chat on Home never ends. The sentence now goes with each question and names the Workspaces. The same question three times: "Our notes say nothing" (before), then an offer to ask, of the wrong Workspace, then the right one.
