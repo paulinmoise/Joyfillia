@@ -26,6 +26,12 @@ One rule in the one place that owns it: a command's words are its words, and all
 
 That rule, its tests, and what review 399 left small beside it: `git<a.txt push` is carded to `<a.txt`; `folder._read_commands` and `actions._commands_of` miss `>o rm f`; `>o cp a ../x`.
 
+Added 2 January 2027, 15:40, found by the builder and by 399's last look, all on `main` too:
+
+- `aws s3 cp a s3://bucket/a >log` and `rclone copy a remote:x >log` go with no card: their rows read the last word, which is the arrow. Every row and reader that takes the last word is looked at for the same.
+- `bitsadmin`, `Start-BitsTransfer` and `certutil` to `https://localhost:x@evil.example/u` go with no card: what stands before the `@` is taken for the host. `aria2c`'s row names the wrong host for the same reason. A login in front of this computer keeps asking.
+- Two pins under "Constraints" were wrong: `npm >log test` and `python >out a.py` ask on `main`, and go on asking.
+
 ## Not in scope
 
 The engine's folders. New programs or verbs on the lists. `VERSION`.
