@@ -1494,6 +1494,8 @@ def _commands_of(text: str, depth: int, here: str | None = None) -> tuple[folder
         if depth < handed.MAX_DEPTH:
             for line in handed.read(piece.words, here).lines:
                 found += _commands(line, depth + 1, here)
+    for line in folder_rules.freed(text):
+        found += _commands(line, depth + 1, here)
     return tuple(found)
 
 

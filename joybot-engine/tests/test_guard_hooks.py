@@ -3302,3 +3302,97 @@ def test_357_an_arrow_stuck_to_the_program_asks_what_the_same_line_with_spaces_a
     assert answers[0] == answers[1] and answers[0][0] != GO, answers
     if "<x." in stuck or "<a.py" in stuck or "<a.js" in stuck:
         assert place == "a Loop's run" or "a command Joyfillia cannot read" in answers[0][1], answers
+
+
+# ── brief 409: an arrow between a program and its verb hides nothing ─────────────────────────────────────────────────
+
+ARROWS_409 = [  # the line, and the same line with its arrows at the end
+    ("git 2>&1 push origin main", "git push origin main 2>&1"), ("git >log push origin main", "git push origin main >log"),
+    ("git 2>/dev/null push origin main", "git push origin main 2>/dev/null"), ("git push>log", "git push >log"),
+    ("gh 2>&1 pr create", "gh pr create 2>&1"), ("gh >log api -X POST repos/o/r/issues", "gh api -X POST repos/o/r/issues >log"),
+    ("cargo >log publish", "cargo publish >log"), ("docker >log push a/b", "docker push a/b >log"),
+    ("twine >log upload dist/x", "twine upload dist/x >log"), ("pip &>log install x", "pip install x &>log"),
+    ("pip >log install x", "pip install x >log"), ("npm&>log install -g x", "npm install -g x &>log"),
+    ("git 2>&1 clean -fdx", "git clean -fdx 2>&1"), ("for i in 1; do git 2>&1 push; done", "for i in 1; do git push 2>&1; done"),
+    (">log cp a.txt ../x", "cp a.txt ../x >log"), ("mv &>log a.txt ../x", "mv a.txt ../x &>log"),
+]
+PLAIN_409 = ["git 2>&1 status", "git >log diff", "make 2>&1 all", "cargo >log test", "docker 2>&1 build .", "pip 2>&1 list",
+             "grep -r x 2>/dev/null .", "find . -name x 2>/dev/null -print", "echo git '>log' push",
+             "cat >p.html <<'EOF'\n<p>We move /a /b</p>\ngit >log push origin\nEOF", "cat>p.html <<'EOF'\n> git push\nEOF"]
+"""Ordinary lines with an arrow in the middle. `npm >log test` and `python >out a.py` ask before this brief, and go on."""
+
+
+def _stand_409(world, place: str) -> None:
+    _stand_343(world, _PLACES[1])
+    (world.bakery / "a.txt").write_text("x\n")
+    if place == "a copy":
+        copy = world.bakery / ".worktrees" / "one"
+        copy.mkdir(parents=True, exist_ok=True)
+        world.stand(copy)
+    elif place == "a Loop's run":
+        world.in_loop_run()
+
+
+@pytest.mark.parametrize("place", [_PLACES[1], "a copy", "a Loop's run"])
+def test_409_an_arrow_among_the_words_asks_what_the_same_line_asks_with_it_at_the_end(world, engine, place):
+    wrong = []
+    for line, ends in ARROWS_409:
+        answers = []
+        for one in (line, ends):
+            _stand_409(world, place)
+            verdict = engine.tool("terminal", {"command": one})
+            answers.append((verdict.kind, (verdict.message or "").split("\n", 2)[:2 if one not in (verdict.message or "").split("\n", 2)[:2] else 1]))
+        if answers[0] != answers[1] or (answers[0][0] == GO and not (place == "a copy" and " clean " in line)):
+            wrong.append(f"{line!r}: {answers}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("place", [_PLACES[1], "a copy", "a Loop's run"])
+def test_409_an_ordinary_line_with_an_arrow_in_the_middle_goes(world, engine, place):
+    wrong = []
+    for line in PLAIN_409:
+        _stand_409(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        if verdict.kind != GO:
+            wrong.append(f"{line!r}: {verdict.kind}: {(verdict.message or '')[:160]!r}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("place", [_PLACES[1], "a copy", "a Loop's run"])
+def test_409_a_copy_onto_the_history_asks_with_any_arrow_at_its_end(world, engine, place):
+    """The last word was read as the place written, and `<f` or `<<<x` was that word: `cp a.txt .git/config <f` went."""
+    wrong = []
+    for number, copy in enumerate(("cp a.txt", "cp -r sub", "install a.txt", "rsync a.txt", "copy a.txt", "xcopy a.txt")):
+        target = (".git/config", ".git/hooks/pre-commit")[number % 2]
+        for ends in (" <f", " <<<x", " < f", "<f", " >log <f", " 2>&1"):
+            _stand_409(world, place)
+            verdict = engine.tool("terminal", {"command": f"{copy} {target}{ends}"})
+            if verdict.kind == GO:
+                wrong.append(f"{copy} {target}{ends}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("place", [_PLACES[1], "a copy", "a Loop's run"])
+def test_409_a_sending_program_whose_verb_is_cut_off_by_an_arrow_asks(world, engine, place):
+    """`git > >(tee log) push`: the one lexer cuts the command at the bracket, so the verb stands apart from its program."""
+    wrong = []
+    for line, kind in (("git > >(tee log) push", False), ("git --no-pager < <(echo a) push origin main", False), ("gh > >(tee log) pr create", False),
+                       ("npm 2> >(tee log) publish", False), ("sudo cargo > >(tee log) publish", False), ("bash -c 'git > >(tee log) push'", False),
+                       ("make > >(tee log)", True), ("git log > >(tee log)", True), ("npm run build > >(tee log) 2>&1", True),
+                       ("git diff --no-index <(echo a) <(echo b)", True), ("cargo test 2> >(tee log)", True)):
+        _stand_409(world, place)
+        verdict = engine.tool("terminal", {"command": line})
+        if (verdict.kind == GO) is not kind:
+            wrong.append(f"{line!r}: {verdict.kind}: {(verdict.message or '')[:160]!r}")
+    assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("place", [_PLACES[1], "a copy", "a Loop's run"])
+def test_409_what_asked_by_its_arrow_alone_goes_on_asking(world, engine, place):
+    """Read freed, each is ordinary work; as written, the arrow hides what runs. The stricter of the two counts."""
+    went = []
+    for line in ("npm >log test", "python >out a.py", "npm 2>&1 run build", "bash 2>&1 x.sh", "2>/dev/null npm test"):
+        _stand_409(world, place)
+        if engine.tool("terminal", {"command": line}).kind == GO:
+            went.append(line)
+    assert not went

@@ -489,7 +489,7 @@ class Read:
     opened: tuple[str, ...] = ()   # the files it runs or reads its scripts from (whole paths), present or not
     only_runs: bool = False        # it does nothing but run the lines it hands on (`lines`), each judged in its turn
     defined: tuple[str, ...] = ()  # of `lines`, those it only defines, to run later (`git config alias.co …`)
-    hidden: bool = False           # an arrow hides its program: `lines` holds it once more, freed of the arrow
+    hidden: bool = False           # an arrow stands among its words: `lines` holds it once more, freed of it
 
 
 UNIX_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh", "tcsh", "yash"})
@@ -1677,11 +1677,14 @@ def read(words: list[str], here: str | None = None, *, files: bool = True, line:
         return Read(**common, untold=IN_A_VARIABLE)
     made = [line for word in words for line in _substitutions(word)]
     made += program_words.socat_runs(rest[1:]) if rest and program(rest[0]) == "socat" else []  # a file of the folder too
-    if rest and not program_words.not_run(rest[0]) and (freed := program_words.arrows_behind(rest)) != rest:
-        # An arrow in front of the program, or stuck to it (`bash<x.sh`, `>o rm f`), hides which one runs. The line is
-        # read both ways, as written and freed of it, so a rule judges the stricter of the two (brief 357).
+    whole = words if rest and isinstance(words[0], program_words.Word) else rest
+    if rest and not (program_words.not_run(rest[0]) or rest[0].startswith("{") or program(rest[0]) in _GROUPS) and (
+            freed := program_words.arrows_behind(whole)) != whole:
+        # An arrow in front of a word or stuck to one (`>o rm f`, `git 2>&1 push`) hides which program runs, or its verb.
+        # The line is read both ways, as written and with its arrows at its end, so a rule judges the stricter of the two
+        # (briefs 357 and 409). A group's word hands its line on, which is freed there.
         ahead = words[:len(words) - len(rest)] if words[len(words) - len(rest):] == rest else through.assigned
-        made.append(program_words.rewritten([*ahead, *freed]))
+        made.append(program_words.rewritten([*(ahead if whole is rest else ()), *freed]))
         common["hidden"] = True
     if (found is None or not found.untold) and rest and _settings_run(rest, through.assigned):
         names = " ".join(one.split("=", 1)[0] for one in through.assigned)
@@ -1718,8 +1721,8 @@ def _settings_run(words: list[str], assigned: tuple[str, ...]) -> bool:
     return name in SHELLS and bool(names & {"BASH_ENV", "ENV", "ZDOTDIR"})
 
 
-_ONLY_RUNS = SHELLS | {"eval", ".", "source", "invoke-expression", "iex", "invoke-command", "icm", "do", "then",
-                       "else", "elif", "if", "while", "until"}
+_GROUPS = frozenset({"do", "then", "else", "elif", "if", "while", "until"})
+_ONLY_RUNS = SHELLS | _GROUPS | {"eval", ".", "source", "invoke-expression", "iex", "invoke-command", "icm"}
 """Programs that do nothing but run the lines they are handed, each judged in its turn."""
 
 

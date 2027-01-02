@@ -1659,3 +1659,24 @@ def test_335_a_line_bash_reads_otherwise_reads_nothing(line):
 @pytest.mark.parametrize("line", ["less F", "cat F | wc -l", "rg x . 2>/dev/null"])
 def test_335_a_line_bash_reads_as_the_reader_does_still_reads(line):
     assert all(folder.reading(folder_words(line), line)), line
+
+
+@pytest.mark.parametrize(("line", "runs"), [
+    (">o rm f", ["rm", "f"]), (">o cp a ../x", ["cp", "a", "../x"]), ("pip &>log install x", ["pip", "install", "x"]),
+    ("npm&>log install -g x", ["npm", "install", "-g", "x"]), ("cp a .git/config<f", ["cp", "a", ".git/config"]),
+])
+def test_409_both_readers_hold_a_command_freed_of_its_arrows(line, runs):
+    for reader in (folder, part("actions")):
+        found = [one.words[:len(runs)] for one in reader._commands(line)]
+        assert runs in found, reader.__name__
+
+
+def test_409_a_page_in_a_here_document_is_still_text():
+    line = "cat > p.html <<'EOF'\n<p>We move /a /b</p>\n>o rm f\nEOF"
+    assert not [one.words for reader in (folder, part("actions")) for one in reader._commands(line) if one.words[:1] in (["rm"], ["We"], ["move"])]
+
+
+@pytest.mark.parametrize("ends", [["<f"], ["<<<x"], ["<", "f"], ["<f", "<<<x"]])
+def test_409_a_copys_target_is_no_arrow(ends):
+    assert ".git/config" in folder._copy_targets("cp", ["a", ".git/config", *ends])
+    assert folder._copy_targets("cp", ["a", "'<f'"]) == ["'<f'"]

@@ -122,7 +122,7 @@ from . import folder as folder_rules
 from . import handed
 from . import library as library_rules
 from . import low as low_rules
-from . import system
+from . import program_words, system
 from . import tool_lines as lines
 from . import vault as vault_rules
 from . import witness as witness_rules
@@ -2123,10 +2123,6 @@ def _from_third(loose: list[str]) -> list[str]:
     return loose[2:]  # `rclone copy from to`, `docker cp from to`, `bitsadmin /transfer job url to`
 
 
-def _last_of_two(loose: list[str]) -> list[str]:
-    return loose[-1:] if len(loose) > 1 else []
-
-
 def _set(*names: str) -> frozenset[str]:
     return frozenset(names)
 
@@ -2169,7 +2165,7 @@ _WRITERS: dict[str, _Writer] = {
     "split": _Writer(values=_short("lbnCat"), loose=_rest, here=True),  # `split in prefix`, else `xaa` here
     "csplit": _Writer(files=_set("-f", "--prefix"), values=_short("bn"), here=True),
     "uniq": _Writer(values=_short("fsw"), loose=_rest), "xxd": _Writer(values=_short("cglso"), loose=_rest),
-    "convert": _Writer(loose=_last_of_two, clusters=False), "magick": _Writer(loose=_last_of_two, clusters=False),
+    "convert": _Writer(loose=program_words.last_of_two, clusters=False), "magick": _Writer(loose=program_words.last_of_two, clusters=False),
     "cmake": _Writer(folders=_set("-B", "--build"), clusters=False),
     "cargo": _Writer(folders=_set("--target-dir"), here=_set("build", "new", "init")),
     "tsc": _Writer(files=_set("--outFile", "--outfile"), folders=_set("--outDir", "--outdir")),
@@ -2206,7 +2202,7 @@ _WRITERS: dict[str, _Writer] = {
     "start-transcript": _Writer(files=_set("-path", "-literalpath", "-outputdirectory"), loose=_every),
     "start-bitstransfer": _Writer(files=_set("-destination"), loose=_rest),
     "compress-archive": _Writer(files=_set("-destinationpath"), loose=_rest),
-    "replace": _Writer(loose=_rest), "certutil": _Writer(loose=_last_of_two, clusters=False),
+    "replace": _Writer(loose=_rest), "certutil": _Writer(loose=program_words.last_of_two, clusters=False),
     "bitsadmin": _Writer(loose=_from_third),
 }
 """The writers' list (brief 209). By family, a family the shape already reads needs no line: an output option, a
