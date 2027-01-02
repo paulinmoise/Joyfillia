@@ -11,6 +11,7 @@ import { goTo, missionPath, openAgentChat, useAgents } from '../hermes'
 import { needsYou } from '../home'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
+import { WIDE_COLUMN } from '../ui/components/columns'
 import { CountBadge } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
@@ -335,7 +336,7 @@ function ItemDetail({ item, missing, onRead, who }: { item: InboxItem; missing: 
   return (
     <Glass
       aria-labelledby={headingId}
-      className="flex min-w-[340px] flex-1 basis-0 flex-col gap-4 px-6 pt-[22px] pb-5"
+      className={cn('flex flex-col gap-4 px-6 pt-[22px] pb-5', WIDE_COLUMN)}
       level="hero"
       role="region"
     >

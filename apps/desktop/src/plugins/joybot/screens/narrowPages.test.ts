@@ -19,3 +19,12 @@ describe('the Brain in a narrow window', () => {
     expect(source('BrainNotes.tsx')).not.toMatch(/ w-\[(260|328)px\]/)
   })
 })
+
+describe('a page whose columns wrap', () => {
+  const pages: string[] = ['Inbox.tsx']
+
+  it.each(pages)('%s never holds a column wider than the page', file => {
+    expect(source(file)).toContain('WIDE_COLUMN')
+    expect(source(file)).not.toContain('min-w-[340px]')
+  })
+})
