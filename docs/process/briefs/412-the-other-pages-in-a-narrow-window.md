@@ -1,0 +1,64 @@
+# 412: the other pages in a narrow window
+
+You are a worker. Your rules are `.claude/agents/builder.md` and "Rules for every thread" in `CLAUDE.md`. This file is the whole job.
+
+- **Tier:** 1: layout only
+- **Way of working:** turn-based
+- **Runs on:** Sonnet 5.6 (`claude-sonnet-5-6`), medium, local, own worktree (no cloud credits)
+- **Base:** `origin/joint-2027-01-02-night` (`VERSION` 195; it goes to `main` after tonight's whole suite)
+- **Approach first:** five lines under "Approach" (which pages, what each does when narrow), push, and go on unless the orchestrator answers
+
+## Goal
+
+In a window put in half or a third of the screen every page can be read and every button pressed. 403 did it for Home, the side and the bar; the others still keep columns side by side.
+
+Today's problem: under about 500 px the Library has no room for a card, so "Add" cannot be pressed; with a preview open at 640 px the conversation is 100 px wide. The next change: a new page gets its narrow shape from the one pattern, not from a number of its own.
+
+## Read first
+
+- Brief 403's Report and Verification, `ui/shell.css` (top), Home's page (`@container`, 760 px), `shell/narrow.ts`
+- Known issues, "Seen on the real app with 194"
+- The pages: `screens/Library.tsx`, `Brain.tsx`, `BrainCards.tsx`, the Roadmap, the Inbox, Loops, Settings (AI accounts, Team, Budgets), a Mission's page, New Mission
+
+## The shape
+
+1. **Pages with a list and a detail beside it** (Library, Brain, Inbox, whatever you find): when the page's own width has no room for both, the detail stands under the list, or over it with a way back where the list is long. The same way on every page. A width of the page, not of the window (`@container`), as Home has it.
+2. **Rows and chips** wrap; nothing runs off the edge; no page scrolls sideways. A table or a map that must be wide scrolls inside itself.
+3. **The preview beside a conversation:** when the conversation would be under 360 px, the preview covers it, and closing it brings the conversation back. If the fold already has a state for that (397, 403), use it.
+4. Name what the engine's own screens do that we do not own, and leave them.
+
+## In scope
+
+The files those need and their tests.
+
+## Not in scope
+
+Anything at or above 1360 px: nothing may look different there. The locked drawings. `electron/`. The add-on, the engine's folders. Words on screen.
+
+## Constraints
+
+Tests first, one commit for each page. No new dependency. No JavaScript measuring where CSS can do it. [The code standard](../../engineering/code-standard.md), parts 1 to 4. **The whole suite runs on this computer tonight (from about 18:00 to 23:00): write and commit, run no tests and install nothing until the orchestrator says so.** Never start the app.
+
+## Skills to load
+
+`mattpocock-skills:tdd`
+
+## Done when
+
+- From `apps/desktop`: types 0; lint no error and no new warning; `pnpm exec vitest run --project ui src/plugins/joybot` passes.
+- The engine's `git diff --stat v0.23.1` prints nothing.
+- On the real app, by the orchestrator: each page at 1690, 1298, 900, 640, 500 and 400: nothing runs off, every button can be reached.
+
+## Stop and report if
+
+- the same error or failed check comes a second time
+- a page needs another design, not another width
+- something outside the scope must be touched
+
+## Approach
+
+## Report
+
+(25 lines at most.)
+
+## Verification
