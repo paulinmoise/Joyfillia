@@ -419,9 +419,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 403 | [A narrow window keeps its side and its bar](briefs/403-a-narrow-window-keeps-its-side-and-its-bar.md) | Sonnet 5.6, medium | local, own worktree | thr_c3g6k6uh2w | two of three parts written 2 January; the bar in two rows by a ruling of the day; written and read 2 January (`51123c7125d`); joins 404 and 405 for one run |
 | 404 | [A free model's call costs nothing](briefs/404-a-free-models-call-costs-nothing.md) | the orchestrator; review Sonnet 5.6, high | local | thr_agmm6262a3, review thr_wkjaa8acqm | built 2 January on `free-calls-cost-nothing`, reviewed (merge; its three notes mended, `77b78ce62c9`); waits for the computer |
 | 405 | [Five small things from the walk of stage 4](briefs/405-five-small-things-from-the-walk.md) | Sonnet 5.6, medium | local, own worktree | thr_a4kycjwi5i | written and read 2 January (`e31c3d498a6`); joined with 403 and 404 on `joint-2027-01-02` as 194, waits for the computer |
-| 406 | [A Mission's Task can write its files](briefs/406-a-missions-task-can-write-its-files.md) | Opus 5.6, high | local, own worktree (Windows paths and labels) | thr_ymzycgn6nv | approach approved 2 January (slices 1, 2 and 4; slice 3 becomes 407); writing; tier 3 |
+| 406 | [A Mission's Task can write its files](briefs/406-a-missions-task-can-write-its-files.md) | Opus 5.6, high | local, own worktree (Windows paths and labels) | thr_ymzycgn6nv | slices 1, 2 and 4 written and read by the orchestrator 2 January (`8749cd87927`); names without spaces to come; small runs; tier 3 |
 | 407 | Only the Agent at work on a Task writes in its folder | Opus 5.6, high (406's builder) | local | | planned: slice 3 of 406's approach, after 406 is merged; tier 3 |
-| 408 | [Review of 406](briefs/408-review-of-406.md) | Sonnet 5.6, high | local, own worktree | | briefed 2 January; starts when 406 is pushed |
+| 408 | [Review of 406](briefs/408-review-of-406.md) | Sonnet 5.6, high | local, own worktree | thr_kvcuxk5f8z | reading since 2 January |
 
 ## Scheduled jobs
 
