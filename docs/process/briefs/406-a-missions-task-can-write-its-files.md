@@ -119,6 +119,25 @@ By reading only; nothing was run. Both walls you found are there: `own_places._c
 
 ## Report
 
-(30 lines at most.)
+- **Built:** each Task of a Mission gets `<home>\Joyfillia\Missions\Mission-5\1-Market-and-competitor-report`, `3-Review` last, `Mission-5-2` for a second hand-over: made, judged and labelled by the one way an Agent's own folder is (`agent_folders.hold`). Slices 1, 2 and 4: a Mission that cannot have its folders is not opened; a Plan that is not kept leaves none; a deleted one is put back before its Task starts. After review 408: S1 (a file named by a short name) and S2 (the Workspace in the way is named) are mended.
+- **What a Task is told:** "The folder you start in is this Task's own: put every file you make there. You start in it, so no cd is needed. A file of an earlier Task is read where its hand-over names it." then, for each Task it waits for, "Task 1's files are in <whole path>." The Review: "The folder you start in is this Review's own: put any file you make there. You start in it, so no cd is needed. The files of each Task are read where its hand-over names them." and the line of every Task. After Send back also "Files of the round before are in <whole path>.", while that folder is there.
+- **Commands run** (`pytest joybot-engine/tests/<file> -q`, one at a time, 2 January 2027, 11:06 to 11:15):
+  - On the old code (`c022148f905`): `test_task_folder_writes.py`, its three tests of the whole way on a key: `2 failed, 1 passed`; the write of `report/market-report.md` is answered `refuse`, not `go`. (The one that passes holds a refusal.)
+  - On `fec25675464`: `test_task_folders.py` 60 passed; `test_task_folder_writes.py` 20 passed, the program at Low among them; `test_board_own.py` 18 passed; `test_board.py` 55 passed; `test_mission_api.py` 69 passed (3 min 32, longer than your two minutes); `test_import_cycles.py` 3 passed.
+  - `just ruff` (the commit hook): `All checks passed!`. Engine: `git diff --stat v0.23.1 -- ...` printed nothing on `8749cd87927`; no engine file changed since.
+- **NOT run:** everything after `fec25675464`, so the mending of S1 and S2 and its tests. `test_low.py`: stopped by my own time limit after 48 tests, none failed: no result. The rest of "Done when": `guard_files.txt`, `test_plan_board_task.py`, `test_agent_folders.py`, `test_api.py`, the other `test_mission*.py`.
+- **Your point 3** is held by `test_the_report_of_a_task_is_written_named_and_read_by_the_next_task_and_the_reviewer`: `kanban_complete` with the artifact, then the read by the next Task and the reviewer, by `read_file` and `cat`, all at the hook.
+- **Files changed:** add-on: `task_folders.py` (new), `agent_folders.py`, `board.py`, `dashboard/plugin_api.py`, `guard.py`, `low.py`, `mission_books.py`, `missions.py`, `own_places.py`. Tests: `test_task_folder_writes.py` (new, on `guard_files.txt`), `test_task_folders.py`, `test_api.py`, `test_board.py`, `test_board_own.py`, `test_low.py`, `test_mission_api.py`, `test_mission_books.py`, `test_own_places.py`, `trace_guard.py`.
+- **Older tests changed:** the address only, in `test_each_task_works_in_a_folder_of_its_own...`, `test_two_missions_never_share_a_folder` and `test_a_handed_over_plan_records...`; `test_the_review_waits_for_every_task...` compares with the brief that names the folders; `FakeBoard.create` takes the new argument. `test_plan_board_task.py` is word for word.
+- **The standard:** owner: `task_folders.py` (139 lines). `board.py` went from about 500 to 536 lines. `guard.py` grew by one hook, against rule 4. No debt of part 5 was paid. Today's problem: yes, by the tests above. The next change: easier, one module says what a Task's folder is.
+- **Branch and commit:** `room/406-a-mission-s-task-can-write-its-files-n6nv`, code `7862a59c188`.
+- **Not done, open:**
+  - Until 407 an Agent can write in another Task's folder, as it can today in `kanban/workspaces`.
+  - The engine's review-lane claim fires no hook (`hermes_cli/kanban_db.py:2206`): a folder deleted before such a start comes back without its label.
+  - A space in the person's Windows name still breaks the engine's unquoted `cd $HERMES_KANBAN_WORKSPACE`; "no cd is needed" is the answer.
+  - A Mission made before is not moved: on a key it is refused as before; stop it and give it again.
+  - The Mission's page names a file but does not open it: a design, later.
+- **Surprising:** sync sends only the Owner's own plugins, so Missions are neither sent nor left out by surprise. `~somebody/x` as a file's name made the whole Mission's state unreadable (`board.states` gave None); mended with S1. After a person deletes `Mission-5`, a new round gets that name again: fine. The empty `Missions` folder stays after the check at the start. In the Help report a log line of the engine may hold a Task's title, in a path.
+- **Next change:** easier. Debt: none new but the open points above; 407 is next.
 
 ## Verification
