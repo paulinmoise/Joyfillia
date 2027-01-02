@@ -3,6 +3,7 @@ import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react'
 
 import type { JoyAgent } from '../agents'
 import type { Workspace } from '../brain/api'
+import { visible } from '../brain/notes'
 import { sendPicture, useAgentWork, useToolTabs, wantTerminal } from '../hermes'
 import { t } from '../i18n'
 import { plugins as pluginWords } from '../i18n/en/plugins'
@@ -80,7 +81,8 @@ export function ToolPanel({
   const sheet = useRef<HTMLElement>(null)
   const work = useAgentWork()
   const tabs = useToolTabs()
-  const pages = tabs.filter(tab => tab.web)
+  // A previewed file's name is its tab's label: drawn with its hidden signs.
+  const pages = tabs.filter(tab => tab.web).map(tab => ({ ...tab, label: visible(tab.label) }))
   const [pageId, setPageId] = useState<null | string>(null)
   const [pictured, setPictured] = useState<'failed' | 'sent' | null>(null)
   // One page, or every page side by side (phase 10). The board's title press picks the one page.

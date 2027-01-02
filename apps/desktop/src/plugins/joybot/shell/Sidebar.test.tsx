@@ -947,6 +947,18 @@ describe('JoySidebar', () => {
   })
 
   describe('quick actions', () => {
+    it('offers a file by its name with the hidden signs written out', () => {
+      hermes.useCurrentPath.mockReturnValue('/s-1')
+      hermes.useOpenConversationId.mockReturnValue('s-1')
+      hermes.useConversationRows.mockReturnValue([{ id: 's-1', title: 'Landing page', profile: 'frank', cwd: 'D:\\menya' }])
+      hermes.useWorkspaceFiles.mockReturnValue([{ path: 'invoice\u202egpj.txt', size: 1, changedAt: '2027-01-02T00:00:00Z' }])
+      render(<JoySidebar />)
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+      fireEvent.change(screen.getByRole('textbox', { name: 'What do you want to do?' }), { target: { value: 'invoice' } })
+
+      expect(screen.getByRole('option', { name: /invoice\[U\+202E\]gpj\.txt/ })).toBeTruthy()
+    })
+
     it("is told the Agent of the Session on screen, for the saved prompts", () => {
       hermes.useCurrentPath.mockReturnValue('/s-1')
       hermes.useOpenConversationId.mockReturnValue('s-1')

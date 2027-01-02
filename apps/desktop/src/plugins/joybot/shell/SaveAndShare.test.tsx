@@ -75,6 +75,12 @@ afterEach(() => {
 })
 
 describe('what no save takes in', () => {
+  it('writes out the hidden signs of what it names', async () => {
+    api.changes.mockResolvedValue({ history: true, changes: [], ownHistory: ['a\u202epp'] })
+    show()
+    expect(await screen.findByText('Not in your saves: a[U+202E]pp. It has a history of its own.')).toBeTruthy()
+  })
+
   it('names a folder with a history of its own, and a file it may not look at, under the save box', async () => {
     api.changes.mockResolvedValue({ history: true, changes: [], ownHistory: ['app'], notLookedAt: ['prices.md'] })
     show()

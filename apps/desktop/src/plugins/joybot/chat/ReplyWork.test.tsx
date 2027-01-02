@@ -42,6 +42,14 @@ const DONE = [
   ])
 ]
 
+describe('a running call on a file with a hidden sign', () => {
+  it('names the file with the sign written out', () => {
+    const running = message('m', [call('write_file', { path: 'invoice\u202egpj.txt' })], { completedAt: undefined })
+
+    expect(replyWork([running], ['m']).now).toBe('write invoice[U+202E]gpj.txt')
+  })
+})
+
 afterEach(() => {
   cleanup()
   setSpeakers({})

@@ -2,6 +2,7 @@ import { useQuery } from '@hermes/plugin-sdk'
 import { type FormEvent, useEffect, useState } from 'react'
 
 import { brainApi, type FileRead, type FileVersion, type Workspace } from '../brain/api'
+import { visible } from '../brain/notes'
 import { changedToday, fileRows, matchingFiles, newFilePath, sizeLabel } from '../files'
 import { openAsPage, putInMessageBox } from '../hermes'
 import { historyApi, whenLabel } from '../history'
@@ -204,7 +205,7 @@ export function FilesPanel({
                 <li key={row.path}>
                   <button
                     aria-expanded={!folded.has(row.path)}
-                    aria-label={text.folder(row.name, row.count)}
+                    aria-label={text.folder(visible(row.name), row.count)}
                     className="flex h-9 w-full items-center gap-2 rounded-row pr-2 text-left text-body font-bold hover:bg-ink/6"
                     onClick={() => setFolded(now => new Set(now.has(row.path) ? [...now].filter(path => path !== row.path) : [...now, row.path]))}
                     style={{ paddingLeft: 8 + row.depth * 16 }}
@@ -212,7 +213,7 @@ export function FilesPanel({
                   >
                     <IconChevronDown className={cn('shrink-0 text-ink-quiet', folded.has(row.path) && !typed.trim() && '-rotate-90')} size={12} />
                     <IconFolder className="shrink-0" size={15} />
-                    <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{visible(row.name)}</span>
                     <span className="shrink-0 text-small font-semibold text-ink-quiet">{row.count}</span>
                   </button>
                 </li>
@@ -221,7 +222,7 @@ export function FilesPanel({
                   <button
                     aria-current={chosen === row.path ? 'true' : undefined}
                     aria-label={
-                      mine.has(`${folder}/${spelled(row.path)}`) ? text.changedNow(row.name) : starred.has(row.path) ? text.isStarred(row.name) : row.name
+                      mine.has(`${folder}/${spelled(row.path)}`) ? text.changedNow(visible(row.name)) : starred.has(row.path) ? text.isStarred(visible(row.name)) : visible(row.name)
                     }
                     className={cn(
                       'flex h-9 w-full items-center gap-2 rounded-row pr-2.5 text-left text-body',
@@ -232,7 +233,7 @@ export function FilesPanel({
                     type="button"
                   >
                     {/\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i.test(row.name) ? <IconPicture className="shrink-0" size={15} /> : <IconFile className="shrink-0" size={15} />}
-                    <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{visible(row.name)}</span>
                     {starred.has(row.path) && <IconStar className="shrink-0" filled size={13} />}
                     {mine.has(`${folder}/${spelled(row.path)}`) && <span aria-hidden className="size-2 shrink-0 rounded-full bg-info" />}
                   </button>
@@ -369,9 +370,10 @@ function FileView({
       .finally(() => setSaving(false))
   }
 
-  const name = fileName(path)
+  // As it is drawn: what is opened, saved and sent keeps `path`.
+  const name = visible(fileName(path))
   const whole = `${(workspace.folder ?? '').replace(/[\\/]+$/, '')}/${path}`
-  const page = /\.(html?|svg|png|jpe?g|gif|webp|pdf)$/i.test(name)
+  const page = /\.(html?|svg|png|jpe?g|gif|webp|pdf)$/i.test(path)
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">

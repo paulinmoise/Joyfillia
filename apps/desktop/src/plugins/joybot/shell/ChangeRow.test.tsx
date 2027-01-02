@@ -18,6 +18,15 @@ const row = (change: FolderChange) => {
 }
 
 describe('one change since the last save', () => {
+  it('writes out the hidden signs of the file’s name, its place and its earlier name', () => {
+    const shown = row({ path: 'a\u200bb/invoice\u202egpj.txt', was: 'old\u202e.txt', kind: 'renamed' })
+
+    expect(shown.textContent).toContain('invoice[U+202E]gpj.txt')
+    expect(shown.textContent).toContain('a[U+200B]b/')
+    expect(shown.textContent).toContain('old[U+202E].txt')
+    expect(shown.textContent).not.toMatch(/[\u200b\u202e]/)
+  })
+
   it('says the Agent’s sentence, with the real file, its kind and who made it', () => {
     const shown = row({ path: 'site/index.html', kind: 'changed', said: { sentence: 'The order button is bigger and pink', by: 'Frank' } })
 

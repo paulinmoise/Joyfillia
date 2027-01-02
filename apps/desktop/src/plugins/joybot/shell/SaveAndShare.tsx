@@ -337,5 +337,5 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
 
 /** What the next save does not take in, by name; nothing when there is none. */
 function NotInSaves({ names, words }: { names?: string[]; words: (names: string, one: boolean) => string }) {
-  return names ? <p className="text-small text-ink-soft">{words(t.copies.firstOf(names), names.length === 1)}</p> : null
+  return names ? <p className="text-small text-ink-soft">{words(t.copies.firstOf(names.map(one => visible(one))), names.length === 1)}</p> : null
 }

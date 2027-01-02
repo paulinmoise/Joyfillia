@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { refusal } from '../brain/api'
+import { visible } from '../brain/notes'
 import { sizeLabel } from '../files'
 import { share } from '../i18n/en/share'
 import { SectionLabel } from '../ui/components/Badge'
@@ -21,7 +22,7 @@ const failed = (failure: unknown) => refusal(failure) ?? text.failed
 
 /** "Looks like a key, in `config.js`, line 12": the add-on's sentence without its full stop, then where. */
 function FindingRow({ finding, onWaive, onOpenFile, busy }: { finding: Finding; onWaive: () => void; onOpenFile?: (path: string) => void; busy: boolean }) {
-  const where = finding.inside ? `${finding.path} (${finding.inside})` : finding.path
+  const where = visible(finding.inside ? `${finding.path} (${finding.inside})` : finding.path)
 
   return (
     <li className="flex items-center gap-3 border-t border-line py-3 first:border-t-0">
@@ -182,8 +183,8 @@ function LiveTab({ previewPort, title }: { previewPort: null | number; title: st
           <span className="font-mono text-small font-bold">{shows ?? (reading ? text.liveReading : null)}</span>
         </div>
         {path && (
-          <p className="mt-1 truncate text-right font-mono text-small text-ink-soft" title={path}>
-            {path}
+          <p className="mt-1 truncate text-right font-mono text-small text-ink-soft" title={visible(path)}>
+            {visible(path)}
           </p>
         )}
       </div>

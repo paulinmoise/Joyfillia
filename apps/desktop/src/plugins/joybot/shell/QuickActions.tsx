@@ -25,6 +25,8 @@ export interface QuickAction {
   kind: 'do' | 'goto' | 'prompt'
   icon: ReactNode
   label: string
+  /** What typing is matched against, when `label` is not drawn as it is spelled (a file's hidden signs). */
+  sought?: string
   /** A few words on where it leads. */
   hint?: string
   run: () => void
@@ -37,7 +39,7 @@ export function matching(actions: readonly QuickAction[], typed: string): QuickA
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
 
   return actions.filter(action => {
-    const where = `${action.label} ${action.hint ?? ''}`.toLowerCase()
+    const where = `${action.sought ?? action.label} ${action.hint ?? ''}`.toLowerCase()
 
     return words.every(word => where.includes(word))
   })

@@ -106,6 +106,13 @@ describe('quick actions', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('finds a row by what it is sought by, when its label is drawn another way', () => {
+    const drawn = { ...action('f', 'goto', 'in[U+202E]voice'), sought: 'in\u202evoice' }
+
+    expect(matching([drawn], 'in\u202evo').map(found => found.id)).toEqual(['f'])
+    expect(matching([drawn], 'U+202E')).toEqual([])
+  })
+
   it('says at Home where saved prompts are, and does not say it in a Workspace', () => {
     render(<QuickActions actions={make()} onClose={onClose} />)
     expect(screen.queryByText('Saved prompts are in their Workspace.')).toBeNull()

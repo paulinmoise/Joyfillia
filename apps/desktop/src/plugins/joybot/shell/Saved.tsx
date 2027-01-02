@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { visible } from '../brain/notes'
 import { type FolderSave, historyApi, type LookBack, whenLabel } from '../history'
 import { t } from '../i18n'
 import { cn } from '../ui/cn'
@@ -100,8 +101,8 @@ export function Saved({ busy, older, press, saves, workspaceId }: { busy: boolea
           <Refused why={asking.refused} />
           <p className="text-body">{text.bringSave.what(asking.look.files)}</p>
           <p className="text-body">{text.bringSave.then(asking.look.files)}</p>
-          {asking.look.letIn && <p className="text-body wrap-anywhere">{text.bringSave.letIn(asking.look.letIn.names, asking.look.letIn.count)}</p>}
-          {asking.look.own.length > 0 && <p className="text-body wrap-anywhere">{text.bringSave.own(asking.look.own)}</p>}
+          {asking.look.letIn && <p className="text-body wrap-anywhere">{text.bringSave.letIn(asking.look.letIn.names.map(one => visible(one)), asking.look.letIn.count)}</p>}
+          {asking.look.own.length > 0 && <p className="text-body wrap-anywhere">{text.bringSave.own(asking.look.own.map(one => visible(one)))}</p>}
           <div className="flex justify-end gap-2">
             <Button onClick={() => setAsking(null)} variant="outline">
               {text.bringSave.no}
