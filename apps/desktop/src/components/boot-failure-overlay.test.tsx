@@ -104,6 +104,21 @@ describe('BootFailureOverlay', () => {
     expect(recoverySurface.contains(globalThis.document.activeElement)).toBe(true)
   })
 
+  // Brief 402: started with Windows rights that pass every folder lock, nothing on this page can mend the start.
+  it('says how to start Joyfillia, and offers no Retry or Repair, when no safe folder could be made', () => {
+    $desktopBoot.set({ ...$desktopBoot.get(), error: 'no folder the engine could be started in safely' })
+    render(<BootFailureOverlay />)
+
+    expect(
+      screen.getByText(
+        'Joyfillia was started by a program with special Windows rights and cannot run safely that way. Close it and start it from the Start menu.'
+      )
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /retry|repair/i })).toBeNull()
+    expect(screen.queryByText(/recovery steps/i)).toBeNull()
+    expect(screen.getByRole('button', { name: /open logs/i })).toBeTruthy()
+  })
+
   it('swaps to the in-place gateway settings view (no route nav) and back', async () => {
     render(<BootFailureOverlay />)
 

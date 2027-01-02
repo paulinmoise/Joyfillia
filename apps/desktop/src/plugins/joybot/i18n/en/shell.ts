@@ -309,6 +309,7 @@ export const shell = {
     newName: 'Name of the Session',
     saveName: 'Save the name',
     failed: "That didn't work. Try again.",
+    notClosed: 'This Session could not be closed. Try again.',
     /** The new Session's page, before its first message. */
     question: 'What should we make?',
     lead: (agent: string) => `Say it in your own words. ${agent} works inside this Workspace’s folder and shows you every step.`,
@@ -416,9 +417,15 @@ export const shell = {
     merged: (workspace: string) => `Your work is now in ${workspace}’s folder.`,
     thrownAway: (workspace: string) => `The copy was thrown away. ${workspace}’s folder stays as it is.`
   },
+  /** The page of a start that failed (components/boot-failure-overlay.tsx). */
+  startPage: {
+    specialRights:
+      'Joyfillia was started by a program with special Windows rights and cannot run safely that way. Close it and start it from the Start menu.'
+  },
   /** A Session that Joyfillia closes for the person (landing.ts). `line` says what had just happened. */
   landing: {
-    notClosed: (line: string) => `${line} This Session could not be closed. Close it from the list.`
+    notClosed: (line: string) => `${line} This Session could not be closed. Close it from the list.`,
+    closed: 'Closed. You find it under Closed in the list.'
   },
   /** What the empty message box says. */
   box: {

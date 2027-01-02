@@ -155,7 +155,8 @@ function mergeTileTranscript(
 }
 
 interface SessionTileDelegateParams {
-  archiveSession: (storedSessionId: string) => Promise<unknown>
+  // JOYBOT: brief 402, `quiet` for a caller that says what happened itself.
+  archiveSession: (storedSessionId: string, options?: { quiet?: boolean }) => Promise<unknown>
   branchLoadedSession: ReturnType<typeof useSessionActions>['branchLoadedSession']
   branchStoredSession: (storedSessionId: string) => Promise<unknown>
   executeSlashCommand: ReturnType<typeof usePromptActions>['executeSlashCommand']
@@ -238,8 +239,8 @@ export function useSessionTileDelegate({
     }
 
     setSessionTileDelegate({
-      archiveSession: async storedSessionId => {
-        await archiveSession(storedSessionId)
+      archiveSession: async (storedSessionId, options) => {
+        await archiveSession(storedSessionId, options) // JOYBOT: brief 402
       },
       branchSession: async storedSessionId => {
         await branchStoredSession(storedSessionId)

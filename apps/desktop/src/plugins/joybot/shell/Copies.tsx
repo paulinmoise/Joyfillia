@@ -1,11 +1,13 @@
 import { useQuery } from '@hermes/plugin-sdk'
 import { type ReactNode, useState } from 'react'
 
+import type { Workspace } from '../brain/api'
 import { AgentFace } from '../face'
 import { sizeLabel } from '../files'
-import { closeSession, openSession, reopenSession, useAgents, useConversationRows } from '../hermes'
+import { onScreen, openSession, reopenSession, useAgents, useConversationRows } from '../hermes'
 import { NoAnswer, whenLabel } from '../history'
 import { t } from '../i18n'
+import { closeAndSay } from '../landing'
 import type { ConversationRow } from '../sessions'
 import { size as largeSize } from '../settings/Help'
 import { Tag } from '../ui/components/Badge'
@@ -30,7 +32,9 @@ type Act = (what: string, work: () => Promise<null | string | void>, ours?: stri
  * folder does not, its age and size, its Session, and "Throw it away" after a question; and the copies the engine's
  * tidy-up put away, to bring back. A folder with no copy shows nothing.
  */
-export function Copies({ workspaceId }: { workspaceId: number }) {
+export function Copies({ workspace }: { workspace: Workspace }) {
+  const workspaceId = workspace.id
+
   const list = useQuery({
     queryKey: ['joybot', 'history', 'copies', workspaceId],
     queryFn: () => copiesList.read(workspaceId),
@@ -76,7 +80,7 @@ export function Copies({ workspaceId }: { workspaceId: number }) {
       {read && count > 0 && (
         <>
           <p className="text-small">{text.note}</p>
-          <Rows act={act} doing={doing} read={read} workspaceId={workspaceId} />
+          <Rows act={act} doing={doing} read={read} workspace={workspace} />
         </>
       )}
     </section>
@@ -146,7 +150,8 @@ function useOwners(read: CopiesRead): (whose: Whose) => Owner {
   }
 }
 
-function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | string; read: CopiesRead; workspaceId: number }) {
+function Rows({ act, doing, read, workspace }: { act: Act; doing: null | string; read: CopiesRead; workspace: Workspace }) {
+  const workspaceId = workspace.id
   const ownerOf = useOwners(read)
   const [asking, setAsking] = useState<FolderCopy | null>(null)
   const now = new Date()
@@ -176,10 +181,15 @@ function Rows({ act, doing, read, workspaceId }: { act: Act; doing: null | strin
 
       // Its own Session has nowhere to work now, so it is closed, as on its strip. A worker's Session here is its Boss's.
       if (copy.whose?.kind === 'session' && session && !session.closed) {
-        return closeSession(session.row.id).then(
-          () => null,
-          () => text.notClosed
-        )
+        const done = await closeAndSay({
+          conversationId: session.row.id,
+          agentId: agentOf(session.row),
+          folder: workspace.folder ?? '',
+          onScreen: Boolean(workspace.folder) && onScreen(session.row.id),
+          line: t.shell.onACopy.thrownAway(workspace.name)
+        })
+
+        return done ? null : text.notClosed
       }
     })
   }

@@ -295,7 +295,7 @@ export function SaveAndShare({ onBack, workspace }: { onBack: () => void; worksp
               workspaceId={workspace.id}
             />
 
-            <Copies key={workspace.id} workspaceId={workspace.id} />
+            <Copies key={workspace.id} workspace={workspace} />
 
             <Saved
               busy={busy}

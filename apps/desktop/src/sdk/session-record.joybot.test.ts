@@ -15,6 +15,7 @@ vi.mock('@/api/sessions', async importOriginal => ({
 
 import { host } from '@/sdk'
 import { _resetSessionOwnerHintsForTests, setSessionOwnerHint } from '@/store/session'
+import { type SessionTileDelegate, setSessionTileDelegate } from '@/store/session-states'
 
 describe('host.sessionRecord', () => {
   it("reads one stored chat's record by its id, in the profile named", async () => {
@@ -46,5 +47,17 @@ describe('host.archiveSessionIn', () => {
 
     api.setSessionArchived.mockRejectedValueOnce(new Error('400: refused'))
     await expect(host.archiveSessionIn('local-5a922a', 'frank')).rejects.toThrow('refused')
+  })
+})
+
+// Brief 402: a Session closed from Joyfillia's screens is said in Joyfillia's words, never also as "Archived".
+describe('host.archiveSession', () => {
+  it("asks the app's archive to show no message of its own", async () => {
+    const archiveSession = vi.fn(async () => {})
+    setSessionTileDelegate({ archiveSession } as unknown as SessionTileDelegate)
+
+    await host.archiveSession('local-5a922a')
+
+    expect(archiveSession).toHaveBeenCalledWith('local-5a922a', { quiet: true })
   })
 })
