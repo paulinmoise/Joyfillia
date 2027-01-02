@@ -419,6 +419,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 403 | [A narrow window keeps its side and its bar](briefs/403-a-narrow-window-keeps-its-side-and-its-bar.md) | Sonnet 5.6, medium | local, own worktree | thr_c3g6k6uh2w | two of three parts written 2 January; the bar in two rows by a ruling of the day; its full run waits for the computer |
 | 404 | [A free model's call costs nothing](briefs/404-a-free-models-call-costs-nothing.md) | the orchestrator; review Sonnet 5.6, high | local | thr_agmm6262a3, review thr_wkjaa8acqm | built 2 January on `free-calls-cost-nothing`; waits for its review and the computer |
 | 405 | [Five small things from the walk of stage 4](briefs/405-five-small-things-from-the-walk.md) | Sonnet 5.6, medium | local, own worktree | thr_a4kycjwi5i | running since 2 January; writes first, runs when the computer is free |
+| 406 | [A Mission's Task can write its files](briefs/406-a-missions-task-can-write-its-files.md) | Opus 5.6, high | local, own worktree (Windows paths and labels) | | briefed 2 January; approach first; tier 3 |
 
 ## Scheduled jobs
 

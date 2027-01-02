@@ -1348,3 +1348,8 @@ Nothing here loses work in everyday use; where it could, it says so.
 ## Our other pages in a window under 640 px (2 January 2027, by reading, brief 403; open, owner: the orchestrator)
 
 - The Brain runs off (a fixed column of 328 px); the Roadmap's five columns squeeze into each other; the Library's second column (280 px) squeezes the first; Settings and the Inbox wrap well at 600 and run off near 450; the rows of Loops get crowded. Not seen on the app yet.
+
+## On `main` since 24 November 2026: a Mission's Task cannot write a file (found 2 January 2027 on the real app; open, owner: brief 406)
+
+- **An Agent on a key at work on a Mission's Task is refused every write in its own Task's folder** ("that is Joyfillia's own settings or plugins"): the folder stands in the data folder, and the guard's list of places an Agent may write (brief 183) does not name it. The Task is given back, the Mission can only be stopped. A team's workers ("Split this into workers") are not touched: they work in copies of the Workspace's folder. Research, the Plan, the board and the words on screen all worked. Until 406 is in, a Mission whose Tasks write files does not finish.
+- **Why no test saw it:** the tests of the guard and the tests of the board each pass alone; none took a Task's own folder from the board to the guard.
