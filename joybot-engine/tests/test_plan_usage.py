@@ -70,6 +70,33 @@ def test_a_free_model_costs_nothing_and_is_not_on_a_plan(hermes_says):
     assert guard.on_plan(*CODEX) is False
 
 
+LISTED = ("prompt", "completion", "input_cache_read", "input_cache_write", "request")
+
+
+@pytest.mark.parametrize("prices,cost", [
+    (("0", "0", None, None, None), 0.0),        # a free model: its list names no price for the cache
+    (("0", "0", "0", None, "0"), 0.0),
+    (("0", "0", None, "0.000001", None), None),  # another price above $0: not free, so not known
+    (("0", "0.000002", None, None, None), None),
+    (("0.000001", "0", None, None, None), None),
+    (("0", None, None, None, None), None),       # a price that is not said is never $0
+    ((None, None, None, None, "0"), None),
+    (("0", "0", None, None, "-1"), None),        # the engine's "it varies"
+    (("-1", "-1", "-1", None, None), None),
+])
+def test_a_call_that_reads_the_cache_costs_nothing_only_on_a_free_model(monkeypatch, prices, cost):
+    import agent.usage_pricing as pricing
+
+    listed = {"pricing": {name: price for name, price in zip(LISTED, prices) if price is not None}}
+    monkeypatch.setattr(pricing, "fetch_model_metadata", lambda *args, **kwargs: {"z/free": listed})
+    used = {"input_tokens": 16, "output_tokens": 13, "cache_read_tokens": 256, "cache_write_tokens": 9}
+
+    call = ("z/free", "openrouter", "https://openrouter.ai/api/v1", used)
+    assert guard.price(*call) == cost
+    assert guard.price("z/other", *call[1:]) is None
+    assert guard.on_plan(*call) is False
+
+
 def test_an_estimate_that_fails_is_neither_priced_nor_on_a_plan(monkeypatch):
     import agent.usage_pricing as pricing
 

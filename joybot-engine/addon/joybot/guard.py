@@ -307,16 +307,31 @@ def price(model: str, provider: str, base_url: str, usage: Mapping | None) -> fl
         return None
     try:
         # The one import Hermes does not publish for add-ons (Plan 3, decision 10).
-        from agent.usage_pricing import CanonicalUsage, estimate_usage_cost
+        from agent.usage_pricing import CanonicalUsage, estimate_usage_cost, get_pricing_entry
 
         tokens = {name: usage.get(name) if isinstance(usage.get(name), int) else 0 for name in _TOKENS}
         estimate = estimate_usage_cost(model, CanonicalUsage(**tokens), provider=provider, base_url=base_url)
         # A call on a subscription plan comes back as "$0, included". It has no amount of its own.
-        if estimate.amount_usd is None or getattr(estimate, "status", "") == _ON_PLAN:
+        if getattr(estimate, "status", "") == _ON_PLAN:
             return None
+        if estimate.amount_usd is None:
+            return 0.0 if _is_free(get_pricing_entry(model, provider=provider, base_url=base_url)) else None
         return float(estimate.amount_usd)
     except Exception:
         return None
+
+
+_RATES = ("input", "output", "cache_read", "cache_write")
+
+
+def _is_free(entry: Any) -> bool:
+    """Whether the price list says that model costs nothing: $0 for words in and for words out, and no other price
+    above $0. Hermes calls a free model's call unknown as soon as it reads from the cache, whose price such a list
+    leaves out; the Owner was then told of calls that no Budget counts."""
+    if entry is None or entry.source == "none" or entry.input_cost_per_million is None or entry.output_cost_per_million is None:
+        return False
+    rates = [getattr(entry, f"{rate}_cost_per_million{above}") for rate in _RATES for above in ("", "_above")]
+    return not any([*rates, entry.request_cost])
 
 
 _ON_PLAN = "included"
