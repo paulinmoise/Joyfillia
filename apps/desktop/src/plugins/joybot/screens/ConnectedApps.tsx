@@ -4,6 +4,8 @@ import { type AppCall, appsApi, type CatalogApp, type ConnectedApp, type Level, 
 import { useAgents } from '../hermes'
 import { apps as text } from '../i18n/en/apps'
 import { shown } from '../settings/vault'
+import { cn } from '../ui/cn'
+import { WIDE_COLUMN } from '../ui/components/columns'
 import { Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
@@ -107,7 +109,7 @@ export function ConnectedApps() {
   return (
     <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
       <div className="flex min-h-0 flex-1 flex-wrap items-start gap-3.5">
-        <div className="flex min-w-[340px] flex-1 basis-0 flex-col gap-3.5">
+        <div className={cn('flex flex-col gap-3.5', WIDE_COLUMN)}>
           <Card hero note={text.yours.note} title={text.yours.title}>
             {found === null ? (
               <p className="text-body text-ink-soft" role="status">
