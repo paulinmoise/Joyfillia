@@ -6,6 +6,8 @@ import { saidWhy } from '../missions/api'
 import type { ChatPlan, Plans, Program, ThinksOn } from '../plans/api'
 import { plansApi } from '../plans/api'
 import { usePlans } from '../plans/usePlans'
+import { cn } from '../ui/cn'
+import { WIDE_COLUMN } from '../ui/components/columns'
 import { Tag, type TagTone } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Toggle } from '../ui/components/Controls'
@@ -80,7 +82,7 @@ export function AiAccounts() {
         </p>
       ) : (
         <div className="flex min-h-0 flex-1 flex-wrap items-start gap-3.5">
-          <div className="flex min-w-[340px] flex-1 basis-0 flex-col gap-3.5">
+          <div className={cn('flex flex-col gap-3.5', WIDE_COLUMN)}>
           <Card hero note={text.plan.note} title={text.plan.title}>
             <ChatRow busy={busy} change={change} plan={plans.chat} />
             <ClaudeRow busy={busy} change={change} program={plans.claude} />
