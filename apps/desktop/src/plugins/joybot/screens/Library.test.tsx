@@ -87,6 +87,17 @@ afterEach(() => {
 })
 
 describe("the Library's page", () => {
+  it('has a way back from an item to the list, for a page with no room for both', () => {
+    render(<Library />)
+
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+
+    fireEvent.click(screen.getByText('A shop page'))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+  })
+
   it('shows the shelf in sections, with Added on what the Workspace has', () => {
     render(<Library />)
 

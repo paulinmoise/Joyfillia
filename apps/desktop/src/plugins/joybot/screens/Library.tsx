@@ -6,6 +6,7 @@ import { startGuided } from '../chat/GuidedSession'
 import { startSession, useAgents } from '../hermes'
 import { t } from '../i18n'
 import { library as text } from '../i18n/en/library'
+import { share as shareText } from '../i18n/en/share'
 import { AddQuestion } from '../library/AddQuestion'
 import {
   guidedOf,
@@ -30,8 +31,9 @@ import { useAllWorkspaces } from '../shell/workspaces'
 import { cn } from '../ui/cn'
 import { Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
+import { Split } from '../ui/components/columns'
 import { Glass } from '../ui/components/Glass'
-import { IconSearch } from '../ui/components/icons'
+import { IconClose, IconSearch } from '../ui/components/icons'
 
 export function Library() {
   const place = usePlace()
@@ -157,7 +159,7 @@ export function Library() {
             {chip === 'all' ? text.all : text.kinds[chip]}
           </button>
         ))}
-        <span className="ml-auto flex items-center gap-2 text-body text-ink-soft">
+        <span className="ml-auto flex flex-wrap items-center justify-end gap-2 text-body text-ink-soft">
           {inPlace === null && (
             <label className="flex items-center gap-2">
               <span className="font-semibold">{text.chooseWorkspace}</span>
@@ -224,8 +226,9 @@ export function Library() {
       ) : items.length === 0 ? (
         <Notice>{text.empty}</Notice>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(280px,380px)] gap-3.5">
-          <Glass className="min-h-0 overflow-auto p-4">
+        <Split>
+          {/* With no room for both, the item pressed stands in the list's place until it is closed. */}
+          <Glass className={cn('min-w-0 p-4 @[760px]:min-h-0 @[760px]:flex-1 @[760px]:overflow-auto', chosen && '@max-[760px]:hidden')}>
             {shown.length === 0 ? (
               <p className="px-1 text-body-lg text-ink-soft" role="status">
                 {text.nothingMatches}
@@ -234,7 +237,7 @@ export function Library() {
               sectionsOf(shown).map(section => (
                 <section className="mb-5" key={section.kind}>
                   <h2 className="mb-2 px-1 text-caption font-bold tracking-[0.12em] text-ink-quiet uppercase">{text.kinds[section.kind]}</h2>
-                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(210px,100%),1fr))] gap-3">
                     {section.items.map(item => (
                       <Card
                         added={isAdded(added, item)}
@@ -258,7 +261,17 @@ export function Library() {
             )}
           </Glass>
 
-          <Glass className="flex min-h-0 flex-col overflow-auto p-5">
+          <Glass className={cn('flex flex-col p-5 @[760px]:min-h-0 @[760px]:w-[380px] @[760px]:overflow-auto', !chosen && '@max-[760px]:hidden')}>
+            {chosen && (
+              <button
+                aria-label={shareText.close}
+                className="flex size-10 shrink-0 items-center justify-center self-end rounded-full hover:bg-ink/6 @[760px]:hidden"
+                onClick={() => setChosenId(null)}
+                type="button"
+              >
+                <IconClose size={16} />
+              </button>
+            )}
             {chosen ? (
               <ItemPage
                 added={isAdded(added, chosen)}
@@ -280,7 +293,7 @@ export function Library() {
               <p className="text-body-lg text-ink-soft">{text.detail.choose}</p>
             )}
           </Glass>
-        </div>
+        </Split>
       )}
     </Frame>
   )
