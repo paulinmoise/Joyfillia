@@ -33,6 +33,19 @@ def test_the_list_holds_every_file_by_its_path_from_the_folder_and_skips_what_to
     assert page["size"] == len("<h1>Cakes</h1>") and page["changed_at"].endswith("Z")
 
 
+def test_joyfillias_mark_of_a_notes_folder_is_not_listed_and_nothing_else_is_hidden(cakes):
+    for at in ("brain", "Brain notes", "site", "site/brain"):
+        (cakes / at).mkdir(exist_ok=True)
+        (cakes / at / ".joyfillia-notes").write_text("", encoding="utf-8")
+    (cakes / ".joyfillia-notes").write_text("", encoding="utf-8")
+    (cakes / "brain" / ".other").write_text("", encoding="utf-8")
+
+    listed = [found["path"] for found in files.list_files(str(cakes))["files"]]
+
+    assert "brain/.joyfillia-notes" not in listed and "Brain notes/.joyfillia-notes" not in listed
+    assert {".joyfillia-notes", "brain/.other", "site/.joyfillia-notes", "site/brain/.joyfillia-notes"} <= set(listed)
+
+
 def test_a_list_too_long_is_cut_and_says_so(cakes, monkeypatch):
     monkeypatch.setattr(files, "MOST_FILES", 2)
 
