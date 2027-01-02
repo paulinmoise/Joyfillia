@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react'
 
 import { faceOf, type JoyAgent } from '../agents'
 import { dollars } from '../books/model'
+import { visible } from '../brain/notes'
 import { useNow } from '../clock'
 import { decideMission, goTo, openAgentChat, useAgents, useMissionId } from '../hermes'
 import { t } from '../i18n'
@@ -292,9 +293,9 @@ function Files({ paths }: { paths: string[] }) {
   return (
     <span className="flex flex-wrap gap-1.5">
       {paths.map(path => (
-        <span className="inline-flex items-center gap-1.5 rounded-chip bg-ink/6 px-2 py-1 text-small font-semibold break-all" key={path} title={path}>
+        <span className="inline-flex items-center gap-1.5 rounded-chip bg-ink/6 px-2 py-1 text-small font-semibold break-all" key={path} title={visible(path)}>
           <IconDoc className="text-ink-quiet" size={14} />
-          {fileName(path)}
+          {visible(fileName(path))}
         </span>
       ))}
     </span>

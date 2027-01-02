@@ -3,7 +3,7 @@ import { type ReactNode, useState } from 'react'
 
 import { brainApi, type Memory, type NotePage, refusal, type Workspace } from '../brain/api'
 import { dayLabel, whoRecorded } from '../brain/model'
-import { FRONT_PAGE, noteFile, notePath, sections, updatedLabel } from '../brain/notes'
+import { FRONT_PAGE, noteFile, notePath, sections, updatedLabel, visible } from '../brain/notes'
 import { showFolder } from '../hermes'
 import { t } from '../i18n'
 import { askForFile } from '../shell/filesDoor'
@@ -119,7 +119,7 @@ function PageList({ pages, chosen, onChoose }: { pages: NotePage[]; chosen: null
         type="button"
       >
         <IconFile size={16} />
-        <span className={cn('min-w-0 flex-1 truncate text-body-lg', chosen === page.name ? 'font-bold' : 'font-semibold')}>{page.name}</span>
+        <span className={cn('min-w-0 flex-1 truncate text-body-lg', chosen === page.name ? 'font-bold' : 'font-semibold')}>{visible(page.name)}</span>
         {page.name !== FRONT_PAGE && <span className="shrink-0 text-small text-ink-quiet">{page.count}</span>}
       </button>
     </li>
@@ -186,9 +186,9 @@ function PageView({
   }
 
   return (
-    <section aria-label={page} className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={visible(page)} className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 pb-4">
-        <h2 className="font-display text-page font-semibold tracking-display">{page}</h2>
+        <h2 className="font-display text-page font-semibold tracking-display">{visible(page)}</h2>
         <p className="text-body text-ink-soft">{text.notes.written(workspace.name, updatedLabel(memories, now))}</p>
       </header>
 
@@ -211,7 +211,7 @@ function PageView({
                       onClick={() => onChoose(other.name)}
                       type="button"
                     >
-                      {other.name}
+                      {visible(other.name)}
                     </button>
                     <span className="min-w-0 truncate text-body text-ink-soft">{other.first}</span>
                   </li>
@@ -332,7 +332,7 @@ function MoveToPage({
         <div className="flex flex-wrap items-center gap-2">
           {others.map(other => (
             <Button disabled={busy} key={other.name} onClick={() => move(other.name)} variant="outline">
-              {text.memory.moveTo(other.name)}
+              {text.memory.moveTo(visible(other.name))}
             </Button>
           ))}
           {!naming && (

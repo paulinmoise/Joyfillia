@@ -8,6 +8,7 @@ import { coerceGatewayText, coerceThinkingText } from '@/lib/chat-runtime'
 import { playCompletionSound } from '@/lib/completion-sound'
 import { parseErrorSurface } from '@/lib/error-surface'
 import { triggerHaptic } from '@/lib/haptics'
+import { waitWords } from '@/plugins/joybot/chat/waitWords'
 import { billingCtaLabel, clearBillingBlock, runBillingRecovery, setBillingBlock } from '@/store/billing-block'
 import { clearSettledClarifyRequest } from '@/store/clarify'
 import { setSessionCompacting } from '@/store/compaction'
@@ -294,7 +295,8 @@ export function handleMessageStreamEvent(ctx: GatewayEventContext): boolean {
     // emits them after prolonged silence, so name that wait in the existing
     // bottom-of-thread status row instead of leaving only an unlabeled timer.
     if (sessionId) {
-      setSessionProviderWait(sessionId, providerWaitText(coerceGatewayText(payload?.text)))
+      // JOYBOT: the engine's wait lines name the provider, its retry cycles and Esc; the person reads ours.
+      setSessionProviderWait(sessionId, waitWords(providerWaitText(coerceGatewayText(payload?.text))))
     }
 
     return true

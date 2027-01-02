@@ -25,6 +25,8 @@ export interface QuickAction {
   kind: 'do' | 'goto' | 'prompt'
   icon: ReactNode
   label: string
+  /** What typing is matched against, when `label` is not drawn as it is spelled (a file's hidden signs). */
+  sought?: string
   /** A few words on where it leads. */
   hint?: string
   run: () => void
@@ -37,7 +39,7 @@ export function matching(actions: readonly QuickAction[], typed: string): QuickA
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
 
   return actions.filter(action => {
-    const where = `${action.label} ${action.hint ?? ''}`.toLowerCase()
+    const where = `${action.sought ?? action.label} ${action.hint ?? ''}`.toLowerCase()
 
     return words.every(word => where.includes(word))
   })
@@ -100,15 +102,19 @@ export const MOST_FILES = 8
 export function QuickActions({
   actions,
   files = [],
-  onClose
+  onClose,
+  speaking = null
 }: {
   actions: readonly QuickAction[]
   files?: readonly QuickAction[]
   onClose: () => void
+  /** The Agent of the Session on screen, if one is: a saved prompt starts with it. */
+  speaking?: null | string
 }) {
+  const atHome = usePlace() === 'home'
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
-  const prompts = usePromptActions()
+  const prompts = usePromptActions(speaking)
   const guided = useGuidedActions()
   const managing = useManagePromptsActions(prompts)
   const [panel, setPanel] = useState<QuickAction['panel']>()
@@ -195,7 +201,12 @@ export function QuickActions({
           {section('do', text.do)}
           {section('prompt', t.prompts.quick.title)}
           {section('goto', text.goTo)}
-          {shown.length === 0 && <p className="px-2.5 py-4 text-body text-ink-soft">{text.none}</p>}
+          {shown.length === 0 && (
+            <div className="px-2.5 py-4 text-body text-ink-soft">
+              <p>{text.none}</p>
+              {atHome && <p>{text.promptsInWorkspace}</p>}
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 justify-between gap-4 border-t border-ink/10 px-2.5 pt-2.5 pb-0.5 text-small text-ink-quiet">
           <span>{text.keys}</span>
