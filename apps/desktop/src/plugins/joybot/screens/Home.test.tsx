@@ -171,6 +171,18 @@ afterEach(() => {
 })
 
 describe('Home', () => {
+  // Brief 403: in a narrow window the three columns ran into each other.
+  it('stands its three columns one under the other when the page has no room for them, "Needs you" first', () => {
+    const { container } = render(<Home />)
+    const row = screen.getByRole('heading', { name: 'Needs you' }).closest('section')!.parentElement!.parentElement!
+
+    expect([...row.querySelectorAll('h2')].map(heading => heading.textContent)).toEqual(['Needs you', 'Workspaces', 'Missions'])
+    // Measured on the page's own width: one column until there is room for three, then a row.
+    expect((container.firstElementChild as HTMLElement).classList.contains('@container')).toBe(true)
+    expect(row.classList.contains('flex-col')).toBe(true)
+    expect(row.classList.contains('@[760px]:flex-row')).toBe(true)
+  })
+
   it('greets the Owner and sums up the day', () => {
     render(<Home />)
 
