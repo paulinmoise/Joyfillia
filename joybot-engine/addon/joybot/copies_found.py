@@ -11,17 +11,21 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 
 from . import copies_archive as _archive
 from . import copies_size as _size
 from .history import _AN_ID, _run, _text, one_call
+from .system import is_link
 
 COPIES = ".worktrees"
 """The hidden folder, inside a Workspace's folder, where the engine and Joyfillia keep copies."""
 BRANCH = "joyfillia/"
 """Every copy's branch starts with this; only those copies are Joyfillia's."""
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+_MOST_SAID = 4096
+"""The bytes of a file of git's that holds one path, at most."""
 
 
 def _same(one: object, other: object) -> bool:
@@ -182,3 +186,51 @@ def _admin(folder: str, where: str) -> Path | None:
     if not _same(top, where) or not _same(common, Path(folder) / ".git"):
         return None
     return admin
+
+
+# ── told by what the files say, with no git ──────────────────────────────────
+
+
+def name_each_other(folder: str, name: str) -> bool:
+    """Whether the copy of that name and its place in the folder's own history name each other, and the place that history.
+    For trust alone, where `_admin` would start two gits for each copy at every start of an Agent: `_admin` is for work
+    with git in a copy, which a setting of git's could lead elsewhere, while the engine finds a skill beside the nearest
+    `.git` and asks git nothing. False for anything that is not exactly as git writes it, and for a link on the way."""
+    history, copy = Path(folder) / ".git", Path(folder) / COPIES / name
+    head, _, said = (_said(copy / ".git") or "").partition("gitdir: ")
+    if head or not said:
+        return False
+    place = history / "worktrees" / os.path.basename(os.path.normpath(said))
+    if not all(_a_plain_folder(one) for one in (copy.parent, copy, history, place.parent, place)):
+        return False
+    back = _said(place / "gitdir") or ""  # a whole path, as `_admin` takes it: trust is never given where work would not be
+    return (_leads_to(copy, said, place) and os.path.isabs(back) and _leads_to(place, back, copy / ".git")
+            and _leads_to(place, _said(place / "commondir"), history))
+
+
+def _a_plain_folder(path: Path) -> bool:
+    return not is_link(path) and path.is_dir()
+
+
+def _said(file: Path) -> str | None:
+    """The one line of a small plain file, without its end. None for a link, for what is no file or too long, and for
+    what is no plain text."""
+    try:
+        if is_link(file) or not stat.S_ISREG(os.lstat(file).st_mode):
+            return None
+        with open(file, "rb") as opened:
+            whole = opened.read(_MOST_SAID + 1)
+        line = whole.decode("utf-8").rstrip("\r\n")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return line if len(whole) <= _MOST_SAID and not any(sign < " " or sign == "\x7f" for sign in line) else None
+
+
+def _leads_to(at: Path, said: str | None, wanted: Path) -> bool:
+    """Whether the path said in the folder `at` is spelled as `wanted`: one that leads there by a link, or by another name
+    of it, is not how git wrote it. Compared as text, never followed: the folder is whole already (`history._folder`)."""
+    return bool(said) and _spelled(os.path.join(at, said)) == _spelled(wanted)
+
+
+def _spelled(path: str | Path) -> str:
+    return os.path.normcase(os.path.normpath(path))

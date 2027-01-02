@@ -199,9 +199,10 @@ def copies(folder: object, *, sizes_within: float | None = None) -> dict:
 @_history.one_call()
 def standing(folder: object, names: Collection[str]) -> list[str]:
     """Where those of these copies stand that git lists as the folder's own and that still belong to its history. Read
-    only: for who asks whether a folder among the copies is one (`library_trust`), not for work in it."""
+    only: for who asks whether a folder among the copies is one (`library_trust`), not for work in it
+    (`copies_found.name_each_other` says why the two are not checked alike)."""
     whole = _main_folder(folder)
-    return [one["path"] for one in _listed(whole) if one["name"] in names and _admin(whole, one["path"]) is not None]
+    return [one["path"] for one in _listed(whole) if one["name"] in names and _found.name_each_other(whole, one["name"])]
 
 
 @_history.one_call()

@@ -7,6 +7,7 @@ Against real git and the engine's own finding of a folder's skills, on temporary
 from __future__ import annotations
 
 import importlib
+import os
 import shutil
 import subprocess
 import threading
@@ -169,13 +170,94 @@ def test_a_folder_that_only_stands_where_copies_do_is_not_trusted(lib, home, cop
     assert trusted(home, "frank") == [as_trusted(workspace_folder), as_trusted(copy)]
 
 
+def _written(file: Path, words: bytes) -> None:
+    """In place of a file that Windows may hide, as git hides a copy's own: a hidden one is not written over."""
+    file.unlink()
+    file.write_bytes(words)
+
+
 def test_a_copy_git_lists_whose_own_file_points_elsewhere_by_now_is_not_trusted(lib, home, copy, workspace_folder):
     """git's list goes by the folder's history alone; which history the copy itself names is asked too."""
     other = a_worker_s(workspace_folder, name="mission-1-2")
-    shutil.copy(other / ".git", copy / ".git")
+    _written(copy / ".git", (other / ".git").read_bytes())
     assert str(copy.resolve()) in [str(Path(one["path"]).resolve()) for one in copies._listed(str(workspace_folder))]
     lib.trust(home)
     assert trusted(home, "frank") == [as_trusted(workspace_folder), as_trusted(other)]
+
+
+def _place(copy: Path) -> Path:
+    """Where the folder's history keeps what it knows of a copy."""
+    return Path((copy / ".git").read_text(encoding="utf-8").removeprefix("gitdir: ").strip())
+
+
+def _moved_and_linked_back(place: Path, to: Path) -> None:
+    shutil.move(place, to)
+    if to.is_dir():
+        _made_link(place, to)
+    else:
+        os.symlink(to, place)
+
+
+@pytest.mark.parametrize("what", [
+    "its file names another folder's history", "its place does not point back", "its place names another history",
+    "its place names a history by a way out", "a folder in place of its file", "its file is missing",
+    "its place says nothing of the history", "its file is too long", "its place's word is too long",
+    "its file is no plain text", "its place's word is no plain text", "its file is a link", "its place is a link",
+    "the places are a link", "its place's word is a link", "its file leads through a link",
+])
+def test_a_copy_and_its_place_that_do_not_name_each_other_are_not_trusted(
+        lib, home, copy, workspace_folder, tmp_path, what):
+    """The copy git made, with one thing changed: git's own list may hold it still."""
+    garden_folder = a_folder(tmp_path / "Garden")
+    place, elsewhere = _place(copy), tmp_path / "elsewhere"
+    if what == "its file names another folder's history":
+        _written(copy / ".git", (a_worker_s(garden_folder, name=copy.name) / ".git").read_bytes())
+    elif what == "its place does not point back":
+        (place / "gitdir").write_text(f"{(tmp_path / 'other' / '.git').as_posix()}\n", encoding="utf-8")
+    elif what == "its place names another history":
+        (place / "commondir").write_text(f"{(garden_folder / '.git').as_posix()}\n", encoding="utf-8")
+    elif what == "its place names a history by a way out":
+        (place / "commondir").write_text("../../../../Garden/.git\n", encoding="utf-8")
+    elif what == "a folder in place of its file":
+        (copy / ".git").unlink()
+        git(copy, "init", "-q")
+    elif what == "its file is missing":
+        (copy / ".git").unlink()
+    elif what == "its place says nothing of the history":
+        (place / "commondir").unlink()
+    elif what == "its file is too long":
+        _written(copy / ".git", (copy / ".git").read_bytes() + b"\n" * 5000)
+    elif what == "its place's word is too long":
+        (place / "commondir").write_bytes((place / "commondir").read_bytes() + b"\n" * 5000)
+    elif what == "its file is no plain text":
+        _written(copy / ".git", (copy / ".git").read_bytes().rstrip() + b"\x00\n")
+    elif what == "its place's word is no plain text":
+        (place / "commondir").write_bytes(b"../..\xff\n")
+    elif what == "its file is a link":
+        _moved_and_linked_back(copy / ".git", elsewhere)
+    elif what == "its place is a link":
+        _moved_and_linked_back(place, elsewhere)
+    elif what == "the places are a link":
+        _moved_and_linked_back(place.parent, elsewhere)
+    elif what == "its place's word is a link":
+        _moved_and_linked_back(place / "commondir", elsewhere)
+    else:
+        _made_link(elsewhere, place.parent)
+        _written(copy / ".git", f"gitdir: {(elsewhere / place.name).as_posix()}\n".encode())
+    lib.trust(home)
+    assert trusted(home, "frank") == [as_trusted(workspace_folder)]
+
+
+def test_a_copy_joyfillia_would_not_work_in_is_not_trusted_either(lib, home, copy, workspace_folder):
+    """The two name each other by the way there, not by a whole path, as git writes it when it is set to
+    (`worktree.useRelativePaths`): the full check takes none such, and trust is never wider than it."""
+    place = _place(copy)
+    assert copies._admin(str(workspace_folder), str(copy)) is not None
+    _written(copy / ".git", f"gitdir: ../../.git/worktrees/{place.name}\n".encode())
+    (place / "gitdir").write_text(f"../../../.worktrees/{copy.name}/.git\n", encoding="utf-8")
+    assert copies._admin(str(workspace_folder), str(copy)) is None
+    lib.trust(home)
+    assert trusted(home, "frank") == [as_trusted(workspace_folder)]
 
 
 def test_a_copy_moved_and_linked_back_is_not_trusted(lib, home, copy, workspace_folder, tmp_path):
@@ -249,6 +331,19 @@ def test_a_folder_with_no_sound_copy_starts_no_git(lib, home, copy, workspace_fo
     monkeypatch.setattr(history, "_start_and_wait", lambda command, *_, **__: started.append(command))
     lib.trust(home)
     assert started == [] and trusted(home, "frank") == [as_trusted(workspace_folder)]
+
+
+def test_more_copies_start_no_more_git(lib, home, copy, workspace_folder, monkeypatch):
+    """Two for each copy made a start with seven of them wait for 18 (measured 2 January 2027)."""
+    started, start = [], history._start_and_wait
+    monkeypatch.setattr(history, "_start_and_wait", lambda command, *args, **more: started.append(command) or start(command, *args, **more))
+    lib.trust(home)
+    with_one = len(started)
+    more = [a_worker_s(workspace_folder, name=f"mission-1-{number}") for number in (2, 3)]
+    started.clear()
+    lib.trust(home)
+    assert set(trusted(home, "frank")) >= {as_trusted(one) for one in (copy, *more)}
+    assert 0 < len(started) == with_one
 
 
 @slow

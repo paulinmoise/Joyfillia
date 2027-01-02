@@ -83,10 +83,10 @@ def test_an_item_that_brings_no_skill_is_added_with_no_question(lib, shelf_folde
 
 
 def test_a_kit_whose_skill_the_person_has_already_asks_nothing(lib, workspace_folder):
-    """That skill is left as it is, so nothing here would use a history."""
+    """That skill is left as it is, like the page the folder has, so nothing here would use a history."""
     (workspace_folder / ".agents" / "skills" / "plain").mkdir(parents=True)
     (workspace_folder / ".agents" / "skills" / "plain" / "SKILL.md").write_text("mine\n", encoding="utf-8")
-    assert lib.add(BAKERY, "shop").skipped == [".agents/skills/plain"]
+    assert lib.add(BAKERY, "shop").skipped == [".agents/skills/plain", "site/index.html"]
     assert not (workspace_folder / ".git").exists()
 
 
