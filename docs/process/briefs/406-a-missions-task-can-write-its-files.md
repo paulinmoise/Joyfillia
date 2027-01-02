@@ -73,6 +73,50 @@ Tests first. Every new road that lets a write go has a test for its refusals too
 
 ## Approach
 
+By reading only; nothing was run. Both walls you found are there: `own_places._classify` answers `OWN`, and `low._away_from_own` refuses the label. Two more things fail in the old place: `kanban_complete` may not name a file there (`own_places.sent_kind`), and a command at Low cannot read there. I take your shape. Two points differ from it, marked **(differs)**.
+
+**Please rule on three things**
+1. `guard._own_task_folder` (brief 025) asks for the folder recorded for that very Task, the same real path, no link, and "right inside `joyfillia-tasks`". The first three stay. The last becomes "a Task's place in `Missions`, or right inside the old folder". I read this as the same wall at a new address; your stop rule makes it your call.
+2. Slice 3 (only the Task's own Agent writes there) can be its own brief. Slices 1, 2 and 4 alone mend the fault; until slice 3, any Agent could write in any Task's folder.
+3. The three new sentences below need the Owner's yes.
+
+**Where.** `<home>/Joyfillia/Missions/Mission 5/1 Market and competitor report`; the Review's folder comes last (`3 Review`).
+- The name is the number, then the Task's title cut to letters, digits, spaces, `-` and `_` (the rule of `/folders/new`), 40 long. The title is a model's text: no dot, slash, `$`, quote or device name can come from it.
+- **(differs)** Every hand-over makes a new Mission folder, and a taken name gives `Mission 5 (2)`. Two data folders on one computer both have a Mission 5, and a folder already there is never trusted. So a Mission that is sent back gets a second folder. If the Plan is not kept, the empty folders just made are removed.
+
+**Who owns it.** `agent_folders.py` keeps the one way to make a folder (no link on the way, real place, labelled while held open). I lift that part of `ensure` into a function in the same file, so its tests stay as they are. A new `task_folders.py` owns the names, the making, and "is this a Task's folder of ours". `low.missions_place()` is worked out from `agents_place()`, so the tests' throwaway home covers it.
+
+**Your questions**
+- **Who may write (differs from today's `kanban/workspaces`): only the Agent at work on that very Task,** by the record (`mission_books.task_folder`). "Every Agent" costs no code, but one Task could change another's report before the Review, unseen. How: `own_places.workspace_verdict` already refuses an Agent that changes a Workspace it is not a Member of, and lets it read and copy from there. `Missions` becomes one more such place, minus the Task's own folder, in its own words. It holds in conversations too. Limit: it does not stop a program the Agent writes, since every Task's folder has the Low label.
+- **Who may read:** every Agent, as any folder outside the data folder. The next Task and the reviewer get the path as today, from the engine's hand-over text: the earlier Task's summary and its `artifacts` (`hermes_cli/kanban_db_context.py`, `_ctx_parent_results`). `board._offered` feeds the screen only.
+- **What holds a write in its own folder:** `write_file`, whole or relative: nothing (`folder.outside` is silent outside a Workspace; a relative path starts at the engine's `TERMINAL_CWD`, the Task's folder). A command: Low, and the folder is now labelled. `execute_code`: stays off for Agents on a key (`low.SHUT_TOOLS`). The plan: its sandbox stands in the card's folder, as now.
+- **The Workspace's folder:** a Task is not told where it is. A Member at work on a Task can read it, but not change it: from outside the Workspace a change asks the Owner (`own_places._ASKED`), and in a Task a question is a refusal. Other Agents are refused. Unchanged.
+- **Missions made before:** nothing is moved. Their folders still count for the plan and for `board._keep_copies`. On a key they are refused as today: stop the Mission and give it again. One sent back gets new folders.
+- **Who must know `Missions`:** `low.by_agents_place`, and through it `own_places.by_agents_folders`, `_existing_folder` and `label_low`: no Workspace may be it, hold it or lie in it. If a Workspace already sits at `<home>/Joyfillia/Missions`, a Mission does not start, and says so. By a search, the app's main process does not name `Agents` or `Missions`. Sync I have not read through; I do in slice 4. The Help report may now carry a Task's title, where a path in the engine's log had a number; the Owner sees that text before copying it.
+- **When it cannot be made:** `POST /missions` first makes, labels and removes one empty folder there. If that fails, no Mission is opened and the New Mission dialog shows the words. The hand-over checks again and tells the Boss the true reason, not "the task board cannot be reached".
+- **Deleted in between:** the engine would make it again without the label. `guard.on_task_moved` runs at the claim, before that, and puts the recorded folder back, labelled.
+
+**New sentences**
+1. New Mission: "Joyfillia could not make the folder for this Mission's work in {place}, so the Mission was not started."
+2. Choosing a Workspace's folder: "Missions keep their work in that folder. Choose another."
+3. To an Agent: "JoyBot: {path} belongs to a Mission's Task, and only the Agent at work on that Task changes it. Read it if you need it, and write in your own folder."
+
+**Slices, each test first**
+1. `low.py`, `agent_folders.py`, `task_folders.py`: make, name, label. Refusals: a link or junction at each step, a taken name, device names, short names, `..`.
+2. `board.py`, `mission_books.py`, `guard._own_task_folder`: new Tasks go there. The whole-way test of "Done when", seen failing first. Refusals: a card made by hand, another Task's folder on the plan.
+3. `own_places.py`, `guard._workspace_places`: who may write. Refusals: another Task's folder by `write_file`, a climb, a command, a short name, a link.
+4. `dashboard/plugin_api.py`, `guard.on_task_moved`: the check at the start, the Workspace rule's words, the folder put back.
+
+**Tests that change, and why:** only the old address and names: `test_board_own.py` (`test_each_task_works_in_a_folder_of_its_own…`, `test_two_missions_never_share_a_folder`) and `test_task_folders.py:138`. `test_plan_board_task.py` stays word for word and proves the old address; the new address gets its own copies of its refusals. New: `test_task_folder_writes.py`, added to `guard_files.txt`.
+
+**Threat note.** Who: an Agent led astray by a page it read, or a program at Low. What: a link planted so that the label or a write lands elsewhere; a title used as a path; one Task changing another's report; a card made by hand. `Missions` and each `Mission n` get no label, so a program at Low can add or swap nothing there, only inside a Task's folder. A link inside one is judged by where it leads; the swap between check and write stays open, as `own_places` says today.
+
+**Risk.** Slice 3 touches a reader that every command passes: a Task standing in its own folder must not get new "cannot tell" refusals. `test_guard_ordinary_work.py` and `test_handed_ordinary.py` guard that, with new rows run from a Task's folder.
+
+**Found beside the job.** The Mission page shows a file's name but does not open it (`Mission.tsx`, `Files`), and the path behind it is the board's hidden copy. Until a button is designed, the person opens the file in the folder itself. Left for later: putting an accepted Mission's files into the Workspace's folder.
+
+**The two questions.** Today's problem: yes. The next change: easier, because a Task's folder gets one module that names, makes and recognises it.
+
 ## Report
 
 (30 lines at most.)
