@@ -177,6 +177,11 @@ GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 GH_ACTIONS = {"create", "comment", "merge", "close", "reopen", "edit", "delete", "upload", "review", "set", "run",
               "rerun", "cancel", "enable", "disable", "sync", "fork"}
 GH_API_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
+GH_API_TAKES = frozenset({*GH_API_FIELDS, "-X", "--method", "-H", "-q", "-t", "-p"})
+"""`gh api`'s switches with a value, as far as one may be stuck to it (`-XPOST`, `-Fq=@file`)."""
+GH_API_SENDS = re.compile(r"--input |(?:-F|--field) .*=@|(?:-X|--method) (?:(?i:POST|PUT|PATCH|DELETE)$|.*[$`])")
+"""A switch and its value that send whatever else is written: a body, a field read from a file, a method that writes or is filled in.
+Beside a method that reads, a field written out is a search (`-X GET -f q=word`)."""
 MAILERS = {"mail", "mailx", "sendmail", "mutt", "send-mailmessage"}
 SSH_VALUE_FLAGS = set("-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w -B".split())
 PUBLISHERS = {"npm": "publish", "pnpm": "publish", "yarn": "publish", "bun": "publish", "cargo": "publish",

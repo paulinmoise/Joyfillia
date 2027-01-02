@@ -145,6 +145,13 @@ def test_curl_to_this_pc_without_a_detour_is_still_left_alone():
     ("gh api repos/acme/site/issues -f title=Hello", "github.com"),
     ("gh api -X POST repos/acme/site/dispatches", "github.com"),
     ("gh api --method DELETE repos/acme/site/issues/4", "github.com"),
+    # brief 357: what is read from a file goes whatever the method; a switch with its value stuck to it is that switch
+    *((f"gh api {rest}", "github.com") for rest in (
+        "repos/a/b --method GET --input .env", "-X GET repos/a/b --input -", "-X GET repos/a/b --input=.env", "-X $M repos/a/b --input .env",
+        "-X GET repos/a/b -F q=@.env", "-X GET repos/a/b -Fq=@.env", "--method=GET repos/a/b --field q=@.env",
+        "-XGET repos/a/b --field=q=@.env", "-X GET repos/a/b -f a=b -F 'q[]=@-'", "-X GET repos/a/b -iFq=@.env",
+        "-X $M repos/a/b -f title=x", "--method=$(cat m) repos/a/b", "-XDELETE repos/a/b", "-XPOST repos/a/b", "-iXPATCH repos/a/b", "-X=DELETE repos/a/b", "repos/a/b -fq=x", "repos/a/b -Fq=@.env",
+        "-XGET repos/a/b -f q=word")),  # the last asked before, and goes on asking
     ("gh secret set DEPLOY_KEY < key.txt", "github.com"),
     ("gh workflow run deploy.yml", "github.com"),
     ("aws s3 cp customers.csv s3://acme-bucket/customers.csv", "acme-bucket"),
@@ -307,6 +314,9 @@ def test_other_programs_that_send_are_a_send(command, to):
     "nc -l 9000",
     "gh api repos/acme/site/issues",
     "gh api -X GET repos/acme/site/issues",
+    "gh api -X GET search/code -f q=word", "gh api --method GET search/code -F per_page=5", "gh api -X GET search/code -f q=@me",
+    "gh api --method=GET search/code -Fper_page=5 -fq=word", "gh api repos/a/b -q.[].Full", "gh api -XGET repos/a/b",
+    "gh api repos/a/b -H 'Accept: x' -t '{{.Xname}}' --jq '.a=@text'", "gh api -i repos/a/b --paginate",
     "gh workflow list",
     "gh secret list",
     "aws s3 ls s3://acme-bucket",

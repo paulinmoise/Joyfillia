@@ -64,6 +64,12 @@ def has_switch(words: list[str], names: Collection[str], takes: Collection[str],
     return False
 
 
+def switches(words: list[str], taking: Collection[str]) -> list[tuple[str, str]]:
+    """Each switch among the words and its value, stuck to it or the next word."""
+    return [(name, (after if value is None else value).removeprefix("=")) for word, after in itertools.pairwise([*words, ""])
+            if word.startswith("-") for name, value in [stuck(word, taking)]]
+
+
 def setting(given: str, taking: Collection[str]) -> tuple[str, str]:
     """`name=value` handed to a switch of settings, as the switch of `taking` of that name and its value: wget takes
     `http_proxy`, `HTTP-Proxy` and `httpproxy` for one."""

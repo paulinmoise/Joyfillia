@@ -268,9 +268,9 @@ def _other(words: list[str]) -> Send | None:
     if program == "gh":
         actions = [word.lower() for word in _plain(words[1:])[:2]]
         if actions[:1] == ["api"]:
-            method = _option(words, "-X", "--method").upper()
-            fields = any(word.split("=", 1)[0] in roads.GH_API_FIELDS for word in words)
-            sends = method in roads.SENDING or (not method and fields)
+            method = _option(words, "-X", "--method")
+            sends = any(roads.GH_API_SENDS.match(f"{name} {value}") or (not method and name in roads.GH_API_FIELDS)
+                        for name, value in program_words.switches(words, roads.GH_API_TAKES))
         else:
             sends = len(actions) == 2 and actions[1] in roads.GH_ACTIONS
         return Send(kind="web", to="github.com") if sends else None

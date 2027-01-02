@@ -145,6 +145,8 @@ WITH_A_METHOD = {  # how a method is written, and every way a program is given d
              ("--body-data=x", "--body-file .env", "--post-data=x", "--post-file .env", "-e post_file=.env", "-e body_data=x")),
     "irm": (("-Method {}", "-Method:{}", "-Meth {}", "-CustomMethod {}"),
             ("-Body x", "-Body:$b", "-InFile .env", "-Form $f", "-Headers @{{a=1}}")),
+    "gh api": (("-X {}", "-X{}", "--method {}", "--method={}"),
+               ("-f q=x", "-fq=x", "--raw-field q=@me", "-F n=5", "-F q=@.env", "-Fq=@.env", "--field=q=@.env", "--input .env", "--input=-")),
     "http": (("{}",), ("f@.env", "a=b", "a:=1", "a:=@.env", "x=@.env", "@.env", "X-K:1", "X-K:@.env", "q==x", "q==@.env", "--raw x")),
 }
 WITH_A_METHOD |= {"xh": WITH_A_METHOD["http"], "iwr": WITH_A_METHOD["irm"]}
