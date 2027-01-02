@@ -936,6 +936,19 @@ def test_356_a_start_that_is_not_the_plain_one_or_is_followed_by_a_write_asks(tm
     assert handed.reading(line, _356_folder(tmp_path, line))[0], line
 
 
+@pytest.mark.parametrize("line", [">log bash made.sh", "2>&1 bash made.sh | tail -5", ">log sudo bash made.sh",
+                                  ">log bash -c 'bash made.sh'", ">log npm run build", "do >log bash made.sh"])
+def test_357_a_line_read_as_written_is_not_held_against_the_same_line_freed_of_its_arrow(tmp_path, line):
+    """Review 399, 20: `>log npm test` is read both ways, and the one whose program is hidden may write anything. What
+    comes after it, and what its own line writes before it runs a file, still ask."""
+    here = _356_folder(tmp_path, line)
+    (tmp_path / "package.json").write_text('{"scripts": {"build": "echo ok"}}', encoding="utf-8")
+    assert handed.reading(line, here) == ("", ""), line
+    for written in (f"{line}; >log cp a.txt made.sh; bash made.sh", "cat<a.txt made.sh; bash made.sh",
+                    ">log bash -c 'cp a.txt made.sh; bash made.sh'", "echo x | >log cp a.txt made.sh | bash made.sh"):
+        assert handed.reading(written, here)[0], written
+
+
 @pytest.mark.parametrize("line", ["bash made.sh && start .", "bash made.sh && start notepad", "npm run build && start .",
                                   "bash made.sh; Start-Process notepad"])
 def test_356_a_start_holds_nothing_against_what_was_done_before_it(tmp_path, line):

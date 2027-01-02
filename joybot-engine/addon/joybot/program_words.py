@@ -229,6 +229,11 @@ def not_run(word: str) -> bool:
     return isinstance(word, Word) and word.place in (OURS, TEXT)
 
 
+def run(words: list[str]) -> list[str]:
+    """The words without those bash runs not (`not_run`)."""
+    return [word for word in words if not not_run(word)]
+
+
 def _with_its_quotes(word: str) -> str:
     """A word that holds a `"`, as it stands: its spaces and its `>` show, as they always did. A `<` that stood in
     quotes and would now stand outside them gets its own (`'</dev/null""'`, review 399, finding 12)."""
@@ -407,6 +412,16 @@ def within(bashed: Iterable, lexed: Iterable[list[str]], inner: Iterable[list[li
     told = collections.Counter(one for words, lines in zip(lexed, inner) if words[:1] and words[0] in _SHOWN
                                for one in {tuple(unarrowed(line)) for line in lines})
     return {words for words, times in collections.Counter(one.words for one in bashed).items() if times <= told[words]}
+
+
+def bash_reads(words: list[str], line: str) -> bool:
+    """Whether bash reads `line`, which its command `words` hands on, so a `#` there begins a comment: the text `bash -c`
+    is given, or a group's words written back (`do …`, `{ …`), whose own comment ends it. Not where another `#` is left:
+    it may have lost its quotes."""
+    if words[0] in ("bash", "sh"):
+        return line in words
+    comment = " ".join(spelled(word) for word in words if not_run(word))
+    return words[0] in _SHOWN and "#" not in line.removesuffix(comment)
 
 
 def xargs_hole(words: list[str]) -> str | None:

@@ -3250,6 +3250,25 @@ MUST_GO_357 = [
 """The approach's must-go lines: a download, a lookup, a request with no body, and a request to this PC."""
 
 
+AN_ARROW_FIRST_357 = [">log npm test", "2>&1 npm run build", ">log python a.py",
+                      "npm test >log", "{ curl -d x http://localhost:3000 # seed\n}", "gh api -XGET search/issues -fq=repo:o/r"]
+
+
+@pytest.mark.parametrize("place", ["a Workspace with no instruction file", "a Loop's run"])
+def test_357_an_arrow_in_front_of_a_script_is_no_change_to_it(world, engine, place):
+    """Review 399, 20: the line read as written, its program hidden, was held against the same line read freed."""
+    wrong = []
+    for line in AN_ARROW_FIRST_357:
+        _stand_350(world, place)
+        folder = world.out if place == "a Loop's run" else world.bakery
+        (folder / "package.json").write_text('{"scripts": {"test": "vitest", "build": "vite build"}}')
+        (folder / "a.py").write_text("print(1)\n")
+        verdict = engine.tool("terminal", {"command": line})
+        if verdict.kind != GO:
+            wrong.append(f"{line!r}: {verdict.kind}: {(verdict.message or '')[:160]!r}")
+    assert not wrong, "\n".join(wrong)
+
+
 @pytest.mark.parametrize("place", _PLACES)
 def test_357_a_request_that_is_fed_nothing_a_download_and_this_pc_go(world, engine, place):
     _343_keys(world)

@@ -489,6 +489,7 @@ class Read:
     opened: tuple[str, ...] = ()   # the files it runs or reads its scripts from (whole paths), present or not
     only_runs: bool = False        # it does nothing but run the lines it hands on (`lines`), each judged in its turn
     defined: tuple[str, ...] = ()  # of `lines`, those it only defines, to run later (`git config alias.co …`)
+    hidden: bool = False           # an arrow hides its program: `lines` holds it once more, freed of the arrow
 
 
 UNIX_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh", "tcsh", "yash"})
@@ -1681,6 +1682,7 @@ def read(words: list[str], here: str | None = None, *, files: bool = True, line:
         # read both ways, as written and freed of it, so a rule judges the stricter of the two (brief 357).
         ahead = words[:len(words) - len(rest)] if words[len(words) - len(rest):] == rest else through.assigned
         made.append(program_words.rewritten([*ahead, *freed]))
+        common["hidden"] = True
     if (found is None or not found.untold) and rest and _settings_run(rest, through.assigned):
         names = " ".join(one.split("=", 1)[0] for one in through.assigned)
         found = Read(words=[], untold=NOT_OPENED.format(name=names), from_file=True)
@@ -2143,7 +2145,8 @@ class _Seen:
     why: str = ""
     part: str = ""                                   # the command of the line where it could not be read
     reads: int = 0                                   # how many commands were read for it, handed-on ones included
-    written: tuple[tuple[str, str | None, int], ...] = ()  # (word, folder, number) each command may change
+    written: tuple[tuple[str, str | None, int, int], ...] = ()  # (word, folder, number, last) each command may change;
+    # `last`: of the commands it is not held against, which are itself and, where an arrow hides it, itself read freed
     opened: tuple[tuple[str, str, int, bool], ...] = ()    # (file, the command of the line that runs it, number, whether
     # a `start` runs it, which returns at once: what comes after may reach the file first (brief 356, review 366))
 
@@ -2174,8 +2177,8 @@ def reading(text: str, here: str | None = None, *, files: bool = True, depth: in
         for path, part, number, at_once in seen.opened:
             # A file run after the line may have written it asks (review 199, round 2); a command's own writes and
             # what runs after it, in turn, are not held against it.
-            if any(other != number and (other < number or together or at_once) and _touched_file(word, folder, path)
-                   for word, folder, other in seen.written):
+            if any(not other <= number <= last and (other < number or together or at_once) and _touched_file(word, folder, path)
+                   for word, folder, other, last in seen.written):
                 return CHANGED.format(name=os.path.basename(path)), part
         return "", ""
     except (_Slow, RecursionError):
@@ -2206,7 +2209,6 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         number = budget.commands
         at_once = any(program(first) in ("start", "start-process", "saps") for first in (*words[:1], *found.words[:1])
                       ) and "wait" not in {word.lower().lstrip("/-") for word in words[1:]}
-        written += [(word, at, number) for word in _written(found, words)]
         opened += [(path, shown, number, at_once) for path in found.opened]
         if not found.untold and found.fed and found.words and _fed_writer(program(found.words[0])):
             why, part = FED, shown  # `… | xargs cp x`: words it cannot see, given to a program that writes
@@ -2240,6 +2242,8 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
             if inner.why:
                 why, part = inner.why, shown
                 break
+        last = budget.commands if found.hidden else number
+        written += [(word, at, number, last) for word in _written(found, words)]
         if why:
             break
     seen = _Seen(why, part, reads, tuple(written), tuple(opened))

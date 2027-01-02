@@ -60,7 +60,7 @@ ROADS: dict[str, tuple[Road, ...]] = {
              value=r"(?i)(?!(?:download|0)$)")),
     **dict.fromkeys(("awk", "gawk"), (Road(ALWAYS, host=INET, unless=r"(?s).*/inet[46]?/\w+/[^/\s]*/0/"),)),
     "aria2c": (Road(MADE, saved=("-d", "--dir", "-o", "--out", "-l", "--log")),
-               Road(ALWAYS, form=("-i", "--input-file"), host=r"(?!)", blind=True,
+               Road(ALWAYS, form=("-i", "--input-file"), host=r"://(?!localhost|127\.0\.0\.1|0\.0\.0\.0|\[)([^/:?#\s]+)", blind=True,
                     takes=tuple(f"-{one}" for one in "adjklmostuxMOTU"))),
     "nmap": (Road(MADE, saved=("-oN", "-oX", "-oG", "-oA", "-oS")),),
     "getent": (Road(MADE, form=("hosts", "ahosts", "ahostsv4", "ahostsv6")),),
@@ -177,8 +177,10 @@ GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 GH_ACTIONS = {"create", "comment", "merge", "close", "reopen", "edit", "delete", "upload", "review", "set", "run",
               "rerun", "cancel", "enable", "disable", "sync", "fork"}
 GH_API_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
-GH_API_TAKES = frozenset({*GH_API_FIELDS, "-X", "--method", "-H", "-q", "-t", "-p"})
-"""`gh api`'s switches with a value, as far as one may be stuck to it (`-XPOST`, `-Fq=@file`)."""
+GH_API = Switches(values=(*GH_API_FIELDS, "-H", "--header", "-q", "--jq", "-t", "--template", "-p", "--preview", "--hostname",
+                          "--cache"), method=("-X", "--method"))
+GH_API_TAKES = frozenset({*GH_API.values, *GH_API.method})
+"""`gh api`'s switches with a value, which may be stuck to a short one (`-XPOST`, `-Fq=@file`)."""
 GH_API_SENDS = re.compile(r"--input |(?:-F|--field) .*=@|(?:-X|--method) (?:(?i:POST|PUT|PATCH|DELETE)$|.*[$`])")
 """A switch and its value that send whatever else is written: a body, a field read from a file, a method that writes or is filled in.
 Beside a method that reads, a field written out is a search (`-X GET -f q=word`)."""
