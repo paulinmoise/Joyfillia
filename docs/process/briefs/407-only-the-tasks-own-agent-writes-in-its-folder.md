@@ -45,6 +45,27 @@ What a program at Low writes inside another Task's folder (the label is the same
 
 ## Approach
 
+(2 January 2027. By reading only, on `842d2487c6a`; nothing was run.) Slice 3 of 406 stands. What 406's building and this reading changed in it:
+
+1. **The owner stays `own_places`, with a kind of place of its own, not the Workspace's.** Used as it is, `workspace_verdict` would add refusals the brief forbids: a reviewer that names an earlier Task's file in `kanban_complete(artifacts=…)`, and a picture of another Task handed to a tool that only reads it, are both judged there as a write. So `Missions` gets its own kind: reading and copying from it go, a tool whose line says what its fields open is judged by that line alone, and the refusal is always sentence 3.
+2. **The guard hands in the Task's own folder; `own_places` only asks `low.missions_place()`** (`task_folders` and the store would close an import loop). The guard gives the recorded folder of the running Task (`mission_books.task_folder`) only if it is in `Missions` and no link; that folder is then no part of the rule, so a Task in it is judged as today. A conversation, an accepted Mission and a team's worker have none. Whether the recorded folder may be used becomes one function in `guard.py`, which the plan's check (`_own_task_folder`) uses too.
+3. **Asked apart from the Workspaces, and "cannot tell" raises nothing here.** In the same list, every line the reader cannot place would bring a new card, also in a Company with one Workspace. So: a second reading, only when `Missions` is there. The cost: a command is read once more (I measure it), and a write whose place cannot be told is held only by today's check on Joyfillia's own files.
+4. **The Owner's word (point 2): there is no such way today.** A Workspace an Agent is no Member of is a plain refusal with no card; the one exception is the Chief of Staff in a watched Session that started in that Workspace (`access.works_in`), and `Missions` is no Workspace. So nothing goes before the rule, and an Agent asked to improve a finished report writes a new file in its own folder.
+5. **A folder that became a link (point 4):** with no own folder handed in, every write through it is refused, wherever it leads. At the start of the turn, on a key and on the plan alike, the Task is stopped in words. Nothing is removed or mended by itself. A Task made before 406, or by hand, is not stopped by this on a key.
+6. **Git Bash paths (point 3):** `handed._bash_drive`, made public, used first in `board._file_named`. `_offered` still lists only what is in the Company's folders, `_keep_copies` only what is in the Task's own.
+
+**Slices, each test first:** (a) the rule and its roads, in `test_task_folder_writes.py`, with the ordinary rows from a Task's folder run on the old code first; (b) the link; (c) Git Bash paths; (d) the four unheld rules: `MOST_ROUNDS` and the early stop in `test_task_folders.py`, the recorded folder's link in `test_task_folder_writes.py`, the name that leads out in `test_board_own.py`. For each I break the rule once and see its test fail.
+
+**Files:** `own_places.py`, `guard.py`, `handed.py`, `board.py`, `plan.py` or `task_folders.py` for the sentence, the tests. No new file, no dependency.
+
+**Risks:** a folder above `Missions`: deleting or moving it, or unpacking into it from elsewhere, is refused as for a Workspace, one file put into it goes. A connector's tool that Joyfillia has no line for is refused another Task's file, since it may write it; its Agent copies the file into its own folder first.
+
+**To decide:**
+- The new sentence of 5: "JoyBot: this Task's folder, {path}, has become a link to another folder, so the Task was not started and nothing was written. Remove the link, then start the work again from the Mission." I recommend it. I have not seen where the Mission's page shows it: today that page shows one of its fixed lines for a Task that failed. Words on that page would be a new design.
+- "Cannot tell" goes (3)? I recommend yes: the other answer puts a card on ordinary lines of every Agent.
+
+**The two questions.** Today's problem: yes, except a program at Low and a place that cannot be told (known issues). The next change: easier, since a place with its own words and one way out of it is then a kind in the list, not a Workspace that is none.
+
 ## Report
 
 (30 lines at most.)
