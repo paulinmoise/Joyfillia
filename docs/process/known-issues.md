@@ -1336,3 +1336,10 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **An Agent that saves a line it was given copies Joyfillia's mark into the Memory's words.** Harmless to Agents since 193; the person still reads the copied mark in the Brain and in the note. The cause is at the saving end (`brain_remember`).
 - **While the model's company is busy the Session shows the engine's sentence,** "Provider temporarily unavailable — retrying automatically in 5s (cycle 1/5); press Esc to stop". It should be in our words ("The model is busy. Trying again in 5 seconds."). Small brief.
 - **The test app needs the development bundle:** after `desk190.ps1` (it ends with the release build) start it with `restart-here.ps1`, not `again.ps1`, or there is no port to test through.
+
+## Found on the walk of stage 4 (2 January 2027, the real app, test data; open, owner: brief 405)
+
+- **A prompt chosen in Quick actions starts a Session with the Workspace's first member,** though the person stands in a Session with another Agent (`prompts/usePromptActions.tsx`).
+- **Files draws a name with a hidden sign as it pretends to be:** `invoice`, U+202E, `gpj.txt` shows as "invoicetxt.jpg". The cards already draw `[U+202E]`.
+- **Joyfillia's own mark `.joyfillia-notes` is listed in Files.**
+- **At Home, Quick actions finds no saved prompt and does not say why** (they belong to a Workspace).
