@@ -1,3 +1,4 @@
+import { firstSave } from './firstSave'
 import { shell } from './shell'
 
 const them = (n: number) => (n === 1 ? 'it' : 'them')
@@ -111,7 +112,18 @@ export const library = {
     trustFailed: (agents: string[]) =>
       `The skill is in the folder, but ${list(agents) || 'Agents'} will not use it until the next conversation, when Joyfillia tries again. Nothing is lost.`,
     failed: "That didn't work. Try again.",
-    needsFolder: 'This Workspace has no folder to add to.'
+    needsFolder: 'This Workspace has no folder to add to.',
+    /** Its folder kept no history, and now does (`history` below). */
+    history: 'Joyfillia keeps this folder’s history from now on. The files in it were saved first.'
+  },
+  /** Asked before an item that brings a skill goes into a folder that keeps no history (brief 400). */
+  history: {
+    title: firstSave.title,
+    note: (name: string) => `Agents find a skill only in a folder that keeps its history. ${firstSave.note(`Adding ${name}`)}`,
+    yes: 'Keep a history and add it',
+    no: 'Don’t add it',
+    noAnswer:
+      'No answer came. The files may still be being saved: look at the Library again in a moment before you press again.'
   },
   /** Taking an item off a Workspace, and its question. */
   remove: {

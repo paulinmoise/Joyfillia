@@ -332,3 +332,78 @@ describe('send back 1 (review 133)', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('the questions before a store item is added (brief 400)', () => {
+  const PACK = {
+    kind: 'design-pack',
+    item: { ...KIT, kind: 'design-pack', maker_name: 'Mutoni', sha256: SHA, versions: [{ version: 1 }] },
+    staged: TOKEN,
+    adds: {
+      id: 'calm-paper',
+      kind: 'design-pack',
+      name: 'Calm paper',
+      line: 'Calm.',
+      adds: ['.agents/skills/calm/SKILL.md'],
+      skills: [],
+      prompts: []
+    },
+    follows: [{ path: '.agents/skills/calm/SKILL.md', text: 'Be calm.' }]
+  }
+
+  const asks = (detail: Record<string, unknown>) => {
+    throw new Error(`409: ${JSON.stringify(detail)}`)
+  }
+
+  const looking = async (answersInTurn: (() => unknown)[]) => {
+    const sent: unknown[] = []
+    answers['/online/store/look'] = PACK
+
+    answers['/online/store/add'] = (body: unknown) => {
+      sent.push(body)
+
+      return answersInTurn[sent.length - 1]()
+    }
+
+    render(<StoreShelf query="" target={BAKERY} />)
+    await open('Market stall')
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Add to Bakery' }))
+
+    return sent
+  }
+
+  const BODY = { staged: TOKEN, workspace_id: 1 }
+  const done = () => ({ added: { item_id: 'calm-paper', history: true }, trust: { changed: [], failed: [] } })
+
+  it('says what is saved before the folder is given a history, and adds on the one yes', async () => {
+    const sent = await looking([() => asks({ detail: 'No history.', seen: null, asks: 'history' }), done])
+    const question = await screen.findByRole('group', { name: 'This folder has no history yet.' })
+
+    expect(within(question).getByText(/Adding Market stall keeps one from now on, and first saves the files in it/)).toBeTruthy()
+    expect(question.contains(document.activeElement)).toBe(true)
+    expect(sent).toEqual([BODY])
+    fireEvent.click(within(question).getByRole('button', { name: 'Keep a history and add it' }))
+
+    expect(await screen.findByText('Market stall was added to Bakery.')).toBeTruthy()
+    expect(screen.getByText(/keeps this folder’s history from now on/)).toBeTruthy()
+    expect(sent).toEqual([BODY, { ...BODY, first_save: true }])
+  })
+
+  it('adds nothing on Escape', async () => {
+    const sent = await looking([() => asks({ detail: 'No history.', seen: null, asks: 'history' })])
+    await screen.findByRole('group', { name: 'This folder has no history yet.' })
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' })
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent).toHaveLength(1)
+  })
+
+  it('brings back what the question showed of a changed design pack, so it is not asked for ever', async () => {
+    const sent = await looking([() => asks({ detail: 'Its skill was changed, and the changes go too.', seen: 'abc' }), done])
+    expect(await screen.findByText('Its skill was changed, and the changes go too.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Bakery' }))
+
+    expect(await screen.findByText('Market stall was added to Bakery.')).toBeTruthy()
+    expect(sent[1]).toEqual({ ...BODY, replace: true, seen: 'abc' })
+  })
+})

@@ -3,6 +3,7 @@
 // and hands its list of messages in; like `conversations`, this file imports nothing from the app.
 import { useSyncExternalStore } from 'react'
 
+import { visible } from '../brain/notes'
 import { callResult, pathsChanged, plainCommand, runsCommand } from '../work'
 
 /** Hermes's live list of the messages on screen: read it, and be told when it changes. */
@@ -67,7 +68,7 @@ function doing(toolName: string, args: Fields): string {
     return 'write a file'
   }
 
-  const path = words(args.path).trim()
+  const path = visible(words(args.path).trim())
 
   if (toolName === 'write_file' || toolName === 'patch') {
     return path ? `write ${path}` : 'write a file'

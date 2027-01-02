@@ -1326,6 +1326,7 @@ export const host = {
   },
 
   /** JOYBOT: archive a stored chat: the app's own archive, with its list and tile clean-up.
+   *  It shows no message, of success or failure: the caller says it in Joyfillia's words (brief 402).
    *  Rejects while the app has not finished starting. */
   archiveSession: async (storedSessionId: string): Promise<void> => {
     const actions = sessionTileDelegate()
@@ -1334,7 +1335,7 @@ export const host = {
       throw new Error('the app is still starting')
     }
 
-    await actions.archiveSession(storedSessionId)
+    await actions.archiveSession(storedSessionId, { quiet: true })
   },
 
   /** JOYBOT: what each stored chat is doing, by its id, as the app's own list of chats paints

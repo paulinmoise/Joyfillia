@@ -63,6 +63,17 @@ describe('an older save', () => {
     expect(screen.queryByText(/did not leave out/)).toBeNull()
   })
 
+  it('writes out the hidden signs of the files the question names', async () => {
+    api.lookBack.mockResolvedValue({ files: 4, letIn: { names: ['k\u202eey'], count: 1 }, own: ['a\u202epp'], seen: 'c' })
+    render(part())
+    fireEvent.click(button('Bring it back: Three cakes'))
+
+    const question = await screen.findByRole('dialog')
+    expect(question.textContent).toContain('k[U+202E]ey')
+    expect(question.textContent).toContain('a[U+202E]pp')
+    expect(question.textContent).not.toContain('\u202e')
+  })
+
   it('comes back after one question that says how many files change and that the newer saves stay', async () => {
     api.lookBack.mockResolvedValue({ files: 4, own: ['app'], seen: 'c' })
     const { rerender } = render(part())

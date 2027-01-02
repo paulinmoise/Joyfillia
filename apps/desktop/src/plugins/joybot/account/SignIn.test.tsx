@@ -74,6 +74,8 @@ describe('Sign in', () => {
     const again = () => screen.getByRole('button', { name: /Send it again/ }) as HTMLButtonElement
     expect(again().disabled).toBe(true)
     expect(again().textContent).toBe(text.againIn(AGAIN_AFTER_S))
+    // The countdown starts in an effect: let it start before the clock moves, or a busy computer fails this.
+    await act(async () => {})
     act(() => {
       vi.advanceTimersByTime(AGAIN_AFTER_S * 1000)
     })

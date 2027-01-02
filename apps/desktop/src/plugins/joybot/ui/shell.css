@@ -18,7 +18,7 @@
 /* Every other part that touches the top of the window leaves room for the bar:
    12px of paper, the bar's 54px, 12px of paper. Its tabs are not shown; the paper is. */
 :root[data-hermes-theme='joybot'] [data-tree-group][data-window-top]:not([data-tree-group='grp-sessions']) > [data-panel-header] {
-  height: 78px !important;
+  height: var(--joy-head) !important;
   background-color: var(--color-canvas);
   background-image: var(--canvas-paper-image);
   background-size: var(--canvas-paper-size);
@@ -30,9 +30,11 @@
   display: none;
 }
 
-/* How wide the left side is; the bar starts 24px after it. */
+/* How wide the left side is; the bar starts 24px after it. And how much of the window's top the
+   bar takes: 12px of paper, the bar, 12px of paper. The panel starts 12px under it. */
 :root {
   --joy-left: 348px;
+  --joy-head: 78px;
 }
 
 /* A window too narrow for the full layout: the list folds away and only the rail stays
@@ -46,6 +48,145 @@
     flex-basis: 102px !important;
     min-width: 102px !important;
     max-width: 102px !important;
+  }
+}
+
+/* The narrow bar (shell/Bar.tsx, brief 403). In the order the room runs out: the title is cut,
+   "Search" becomes its picture, then "Inbox" its number. Every button keeps its name. */
+@media (max-width: 1359px) {
+  [data-joy-bar] {
+    container: joy-bar / inline-size;
+  }
+}
+
+/* One row still, with a Session's tools in it and no room for the word "Search". */
+@media (min-width: 1000px) and (max-width: 1359px) {
+  @container joy-bar (max-width: 599px) {
+    [data-joy-bar]:has([data-joy-bar-tools]) [data-joy-word='search'] {
+      display: none;
+    }
+
+    [data-joy-bar]:has([data-joy-bar-tools]) [aria-keyshortcuts] {
+      width: 40px;
+      justify-content: center;
+      padding: 0;
+    }
+  }
+}
+
+/* One row cannot hold the face, a readable piece of the title and every button: the face and the
+   title stand beside the window buttons, and the buttons in a row of their own under them. */
+@media (max-width: 999px) {
+  :root {
+    --joy-head: 118px;
+  }
+
+  [data-joy-bar] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 40px 40px;
+    align-content: center;
+    gap: 2px 0;
+    padding: 0 8px;
+  }
+
+  [data-joy-bar-name] {
+    container: joy-name / inline-size;
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    /* The window's own buttons stand over the end of this row. */
+    margin: 0 142px 0 6px;
+  }
+
+  [data-joy-bar-list] {
+    grid-area: 2 / 1;
+    align-self: center;
+    margin-right: 6px;
+  }
+
+  [data-joy-bar-buttons] {
+    display: flex;
+    grid-area: 2 / 2;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  /* A page's own controls (the Roadmap's, the Library's) scroll where they do not fit. */
+  [data-joy-bar-slot] {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  @container joy-name (max-width: 249px) {
+    [data-joy-bar-note] {
+      display: none;
+    }
+  }
+
+  @container joy-bar (max-width: 519px) {
+    [data-joy-word='search'] {
+      display: none;
+    }
+
+    [data-joy-bar] [aria-keyshortcuts] {
+      width: 40px;
+      justify-content: center;
+      padding: 0;
+    }
+  }
+
+  @container joy-bar (max-width: 449px) {
+    [data-joy-word='inbox'] {
+      display: none;
+    }
+
+    [data-joy-inbox-icon] {
+      display: block;
+    }
+  }
+
+  @container joy-bar (max-width: 399px) {
+    [data-joy-word='tool'] {
+      display: none;
+    }
+
+    [data-joy-bar] [data-joy-bar-button]:has([data-joy-word='tool']) {
+      width: 40px;
+      padding: 0;
+    }
+  }
+
+  /* The narrowest windows: smaller buttons, closer together, so all of them stay. */
+  @container joy-bar (max-width: 319px) {
+    [data-joy-bar] [data-joy-bar-button],
+    [data-joy-bar] [data-joy-bar-button]:has([data-joy-word='tool']) {
+      width: 32px;
+      min-width: 0;
+      height: 32px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    [data-joy-bar-list] {
+      width: 32px;
+      height: 32px;
+      margin-right: 3px;
+    }
+
+    [data-joy-bar-buttons] {
+      gap: 3px;
+    }
+
+    [data-joy-bar-tools] {
+      gap: 2px;
+    }
   }
 }
 
@@ -97,7 +238,7 @@
   display: none;
 }
 
-/* Stage 6, phase 11: comments on a page. The engine's own comment mode is driven from the panel's header and its
+/* Stage 6, phase 11: comments on a page. The engine's own comment mode is driven from the panel's foot and its
    strip (shell/Comments.tsx), so its own toggle (both labels), its "Commenting" pill and its "Add N comments" are
    not shown; Annotate stays hidden above, in the board's frames too. Its card for a new comment is drawn as the
    kit's card, white with ink, 260 px wide (styles only: its words and its pins inside the page are the engine's). */

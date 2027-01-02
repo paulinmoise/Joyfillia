@@ -1,7 +1,8 @@
 // The part "Copies" of Save and share (brief 365): every copy of the folder, whose it is, what it holds, and its two ways out.
+import { host } from '@hermes/plugin-sdk'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 
 import type * as BrainApi from '../brain/api'
 
@@ -13,7 +14,10 @@ const engine = vi.hoisted(() => ({
   storedConversation: vi.fn(),
   openSession: vi.fn(),
   reopenSession: vi.fn(),
-  closeSession: vi.fn()
+  closeSession: vi.fn(),
+  startSession: vi.fn(),
+  goHome: vi.fn(),
+  onScreen: vi.fn()
 }))
 
 vi.mock('../brain/api', async original => ({ ...(await original<typeof BrainApi>()), call }))
@@ -40,7 +44,7 @@ let answer: { copies: Record<string, unknown>[]; archived?: Record<string, unkno
 const show = () =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Copies workspaceId={4} />
+      <Copies workspace={{ id: 4, name: 'MenyaAI', folder: 'D:\\Work\\MenyaAI', memberIds: [], readerIds: [], memoryCount: 0, tint: null }} />
     </QueryClientProvider>
   )
 
@@ -53,6 +57,8 @@ const row = async (title: string) => {
 
   return within(found)
 }
+
+let notify: MockInstance
 
 const doors = () => call.mock.calls.map(([door]) => door as string).filter(door => door !== LIST)
 
@@ -68,6 +74,7 @@ beforeEach(() => {
   engine.openSession.mockResolvedValue(undefined)
   engine.reopenSession.mockResolvedValue(undefined)
   engine.closeSession.mockResolvedValue(undefined)
+  notify = vi.spyOn(host, 'notify')
 })
 
 afterEach(() => {
@@ -248,6 +255,19 @@ describe('throwing away', () => {
     await waitFor(() => expect(screen.queryByText('Birthday page')).toBeNull())
     expect(doors()).toEqual(['/sessions/copies/throw-away'])
     expect(engine.closeSession).toHaveBeenCalledWith('c-1')
+    // One message, in Joyfillia's words (brief 402).
+    await waitFor(() => expect(notify.mock.calls).toEqual([[{ kind: 'success', message: 'Closed. You find it under Closed in the list.' }]]))
+  })
+
+  it('lands in a new Session in the folder when the copy thrown away was of the Session on screen', async () => {
+    engine.onScreen.mockImplementation((id: string) => id === 'c-1')
+    show()
+    fireEvent.click((await row('Birthday page')).getByText('Throw it away'))
+    fireEvent.click(await screen.findByText('Yes, throw it away'))
+
+    const line = 'The copy was thrown away. MenyaAI’s folder stays as it is.'
+    await waitFor(() => expect(notify.mock.calls).toEqual([[{ kind: 'success', message: line, persistent: true }]]))
+    expect(engine.startSession).toHaveBeenCalledWith('frank', 'D:\\Work\\MenyaAI')
   })
 
   it("leaves the Boss's Session open when a worker's copy goes", async () => {

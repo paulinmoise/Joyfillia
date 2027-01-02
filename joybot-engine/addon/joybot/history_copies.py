@@ -35,7 +35,7 @@ import sys
 import tempfile
 import threading
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -194,6 +194,15 @@ def copies(folder: object, *, sizes_within: float | None = None) -> dict:
     sizes = {} if sizes_within is None else _size.sizes([one["path"] for one in found], sizes_within)
     found = [{**one, "size": sizes.get(one["path"])} for one in found]
     return {"copies": found, **({"archived": archived} if archived else {})}
+
+
+@_history.one_call()
+def standing(folder: object, names: Collection[str]) -> list[str]:
+    """Where those of these copies stand that git lists as the folder's own and that still belong to its history. Read
+    only: for who asks whether a folder among the copies is one (`library_trust`), not for work in it
+    (`copies_found.name_each_other` says why the two are not checked alike)."""
+    whole = _main_folder(folder)
+    return [one["path"] for one in _listed(whole) if one["name"] in names and _found.name_each_other(whole, one["name"])]
 
 
 @_history.one_call()
@@ -414,6 +423,29 @@ def _at_stake(folder: str, one: dict, look: Callable[[str], Held] | None = None)
         return replace(held, untold=True)
 
 
+def _leads(where: str) -> bytes | None:
+    """What a copy's `.git` file says; None where it cannot be read."""
+    with suppress(OSError):
+        return Path(where, ".git").read_bytes()
+    return None
+
+
+def _stand_again(folder: str, one: dict, aside: str, leads: bytes | None, *, with_its_work: bool) -> None:
+    """A copy whose removal stopped half-way is moved back from `aside` and is a copy again. `leads`: what its `.git` file
+    said (`_leads`), written back first when it is gone: without it git, started there, finds the Workspace's own history
+    and would write over the Workspace's files. What was deleted comes back as its last save has it: a file left missing
+    would be a deletion, which a later merge takes into the Workspace. `with_its_work`: what still stands stays as it is."""
+    if leads is not None:
+        with suppress(OSError), open(Path(aside, ".git"), "xb") as opened:
+            opened.write(leads)
+    if not _writes._move(aside, one["path"]):
+        return
+    admin = _admin(folder, one["path"])
+    if admin is not None and _same(admin, one["admin"]):
+        back = ("checkout-index", "--all", "--quiet") if with_its_work else ("read-tree", "--reset", "-u", "HEAD")
+        _run(one["path"], *back, slow=True, check=False)
+
+
 def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> Held | None:
     """Remove a copy, then its place in the history, then its branch: never unregistered before its
     folder is gone. The folder is first moved aside, which Windows refuses while a file in it is in
@@ -423,14 +455,14 @@ def _remove(folder: str, one: dict, *, with_its_work: bool = False) -> Held | No
     at_stake = None if with_its_work else _at_stake(folder, one)
     if at_stake:
         return at_stake
+    leads = _leads(where)
     aside = os.path.join(os.path.dirname(where), f".{one['name']}.removing")
     if os.path.lexists(aside) or not _writes._move(where, aside, tries=1):
         return Held(in_use=True)
     try:
         system.remove_tree(aside)  # git keeps its saves read-only, which Windows deletes only when told to
     except OSError:
-        if _writes._move(aside, where) and not with_its_work:
-            _run(where, "read-tree", "--reset", "-u", "HEAD", slow=True, check=False)  # what was deleted, back
+        _stand_again(folder, one, aside, leads, with_its_work=with_its_work)
         return Held(in_use=True)
     admin = Path(one["admin"])
     if _same(admin.parent, Path(folder) / ".git" / "worktrees"):
