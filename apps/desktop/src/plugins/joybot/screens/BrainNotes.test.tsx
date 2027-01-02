@@ -188,7 +188,8 @@ describe('Notes', () => {
     const pages = await screen.findByRole('navigation', { name: 'Pages' })
     expect(within(pages).getByText('Pri[U+202E]ces 2')).toBeTruthy()
     fireEvent.click(switchButton('Map'))
-    expect(await screen.findByRole('button', { name: /Pri\[U\+202E\]ces 2/ })).toBeTruthy()
+    // The list's row stays beside the map, so the page is named twice: there and on its dot.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Pri\[U\+202E\]ces 2/ })).toHaveLength(2))
     expect(container.innerHTML).not.toContain('\u202e')
   })
 
