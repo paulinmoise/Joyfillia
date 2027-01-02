@@ -87,6 +87,28 @@ Worker, 2 January 2027, Opus 5.6. Base 357 (`9e6792b5d00`) with `main` merged. *
 
 ## Report
 
-(30 lines at most.)
+Worker, 2 January 2027, Opus 5.6. Code `0bbc349ac76`. **The long files and the comparison are not run yet: they wait for the orchestrator's word.**
+
+**What is built.** `handed.read` hands a command on once more with all its arrows behind its words, wherever they stood; the rules judge both readings and the stricter counts. `npm&>log` is `npm`. The names on the cards come from words without arrows.
+
+**Otherwise than in the approach.** No `handed.marked`: `folder.freed(text)` gives `folder` and `actions` the lines the one lexer frees, beside their own. Their lexers go on splitting at `&>`, because joined there `cd x &>log del b` in `cmd` would lose its delete. Nothing is taken away, only added.
+
+**`git > >(tee log) push`: taken**, no line in the lexer: a program with a verb (git, gh, aws, rclone, the publishers) with only switches before an arrow cut at a bracket asks as unreadable. `make > >(tee log)`, `git log > >(tee log)` and `cargo test 2> >(tee log)` go. Left: a switch with a value before it (`git -C sub > >(tee log) push`).
+
+**The address.** What stands before an `@` is no host, in the three rows that read an address (aria2c, bitsadmin and Start-BitsTransfer, certutil). The last two let `https://localhost:x@HOST/` go with no card, on `main` too. `https://u:p@localhost/` asks with no address.
+
+**The last word, swept over 145 copy, link and send lines with five endings.** An arrow as last word was the target in two places, both on `main` too: `aws s3 cp` and `rclone copy` (`>log`, `2>&1`), and `folder._copy_targets` (`<f`, `<<<x`): `cp a .git/config <f` went, with `cp`, `install`, `rsync`, `copy` and `xcopy`. Both mended; `own_places`' rows share the helper. `scp`, `sftp`, `ln`, `mv`, `uniq`, `xxd`, archives and links were right.
+
+**Expectations changed.** The brief's pins `npm >log test` and `python >out a.py` were wrong: they ask on `main` and go on asking, with `npm 2>&1 run build`, `bash 2>&1 x.sh`, `2>/dev/null npm test`; pinned so. In 357's own tests: `rm< x f` is freed to `rm f < x`, `cat>n.md <<'EOF'` keeps its text last, and `wc -l<a.txt` and `echo a>b` are now read twice.
+
+**Run today** (red first, each): `test_outside_ways_around` and `test_outside` 735 passed; `test_folder` 662 passed; `test_actions` 3 failed, 429 passed: an empty command broke `handed.read`, mended, those tests 38 passed, the whole file not run again; `test_handed` (357, 399, 409) 191 passed; `test_guard_hooks` (409) passed. Ruff 0, through the hook. The engine's diff prints nothing. `outside.py` 924 lines, `handed.py` 2,256 (3 more).
+
+**Probes against `main` 193**, from the new set of 13,965 lines (an arrow at each place among the words of 52 lines). Reader, 7,000 lines: 382 newly ask, 0 go that asked; the only sends that still go have `'>log'` in quotes. 127 (`npm`, `pnpm`, `yarn`, `bun publish`) ask as "cannot read" where they asked as a send: the card the same line without an arrow has on `main`. Hook, 120 lines, five places: 0 go that asked; 1 (`npm< a.txt install -g x`) the same change of card.
+
+**Time.** 100,000 characters with an arrow after every word: 13 s, `main` 4 s; it grows with the length, not its square.
+
+**Left open:** `cat<< EOF` and `cat<<\\EOF` leave their text unmarked (review 399, 15).
+
+**The two questions.** Today: an arrow hides no verb, no target and no address. Next: a new rule reads words by place and need not know of arrows.
 
 ## Verification
