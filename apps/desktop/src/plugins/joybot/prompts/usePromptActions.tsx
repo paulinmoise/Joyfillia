@@ -12,8 +12,10 @@ import { useWorkspaceOfPlace, useWorkspacePrompts } from './usePrompts'
  * The saved prompts of the Workspace the list shows, as rows for quick actions. Choosing one starts
  * a new Session in that Workspace with the prompt's words in its message box, and sends nothing.
  * A Workspace with no folder has no Sessions, so it offers none.
+ * The Session starts with `speaking`, the Agent of the Session on screen, when it is a member of the
+ * Workspace; else with the Workspace's first member.
  */
-export function usePromptActions(): QuickAction[] {
+export function usePromptActions(speaking: null | string = null): QuickAction[] {
   const place = usePlace()
   const workspace = useWorkspaceOfPlace(place)
   const folder = workspace?.folder
@@ -30,10 +32,11 @@ export function usePromptActions(): QuickAction[] {
             hint: quickHint(prompt.words),
             run: () => {
               setPlace(workspace.id)
-              startSession(workspace.memberIds[0] ?? 'default', folder, prompt.words)
+              const member = speaking !== null && workspace.memberIds.includes(speaking)
+              startSession(member ? speaking : (workspace.memberIds[0] ?? 'default'), folder, prompt.words)
             }
           }))
         : [],
-    [folder, workspace, prompts]
+    [folder, workspace, prompts, speaking]
   )
 }

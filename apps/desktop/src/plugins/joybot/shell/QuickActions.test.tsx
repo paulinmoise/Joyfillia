@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setPlace } from './place'
 import { matching, type QuickAction, QuickActions } from './QuickActions'
 
 const action = (id: string, kind: QuickAction['kind'], label: string, hint?: string): QuickAction => ({
@@ -103,6 +104,25 @@ describe('quick actions', () => {
     expect(screen.getByText('Nothing by that name.')).toBeTruthy()
     fireEvent.keyDown(field(), { key: 'Enter' })
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('finds a row by what it is sought by, when its label is drawn another way', () => {
+    const drawn = { ...action('f', 'goto', 'in[U+202E]voice'), sought: 'in\u202evoice' }
+
+    expect(matching([drawn], 'in\u202evo').map(found => found.id)).toEqual(['f'])
+    expect(matching([drawn], 'U+202E')).toEqual([])
+  })
+
+  it('says at Home where saved prompts are, and does not say it in a Workspace', () => {
+    render(<QuickActions actions={make()} onClose={onClose} />)
+    expect(screen.queryByText('Saved prompts are in their Workspace.')).toBeNull()
+    fireEvent.change(field(), { target: { value: 'zzz' } })
+    expect(screen.getByText('Saved prompts are in their Workspace.')).toBeTruthy()
+
+    act(() => setPlace(3))
+    expect(screen.getByText('Nothing by that name.')).toBeTruthy()
+    expect(screen.queryByText('Saved prompts are in their Workspace.')).toBeNull()
+    act(() => setPlace('home'))
   })
 
   it('opens a row that is clicked', () => {

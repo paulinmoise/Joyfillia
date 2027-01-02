@@ -158,6 +158,8 @@ function useTitle(
 /**
  * The one bar over the work: what is open, and the yellow button for what waits on the Owner.
  * It is fixed to the window, beside the left side, and the window is moved by dragging it.
+ * In a narrow window it is two rows, and words give way to pictures: ui/shell.css says when,
+ * by the `data-joy-*` marks here. The two wrappers are not boxes of their own in a wide window.
  */
 export function Bar({
   conversationId,
@@ -190,75 +192,85 @@ export function Bar({
 
   return (
     <header
-      className="glass fixed top-3 right-3 left-[calc(var(--joy-left)+24px)] z-30 flex h-[54px] items-center gap-3 rounded-[27px] pr-[150px] pl-3.5 text-ink [-webkit-app-region:drag]"
+      className="glass fixed top-3 right-3 left-[calc(var(--joy-left)+24px)] z-30 flex h-[calc(var(--joy-head,78px)-24px)] items-center gap-3 rounded-[27px] pr-[150px] pl-3.5 text-ink [-webkit-app-region:drag]"
       data-joy-bar=""
     >
       {onList && (
         <button
           aria-label={text.list}
           className="flex size-[34px] shrink-0 items-center justify-center rounded-[11px] bg-ink/6 hover:bg-ink/10 [-webkit-app-region:no-drag]"
+          data-joy-bar-list=""
           onClick={onList}
           type="button"
         >
           <IconGrid size={16} />
         </button>
       )}
-      {icon}
-      <h1 className="min-w-0 truncate font-display text-title-lg font-semibold tracking-title">{name}</h1>
-      {note ? (
-        <>
-          <span aria-hidden className="h-6 w-px shrink-0 bg-ink/12" />
-          <span className="min-w-0 flex-1 truncate text-small text-ink-soft">{note}</span>
-        </>
-      ) : (
-        <span className="min-w-0 flex-1" />
-      )}
-      {/* The open page's own controls, if it has any (the Roadmap's). */}
-      <div className="flex shrink-0 items-center gap-2 empty:hidden [-webkit-app-region:no-drag]" ref={setBarSlot} />
-      {tools && (
-        <div aria-label={text.tools.label} className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]" role="group">
-          {tools.previews > 0 && (
-            <Tool icon={<IconPreview size={17} />} label={text.tools.preview} on={tools.shown === 'preview'} onClick={() => tools.onShow('preview')} />
-          )}
-          {tools.files && (
-            <Tool icon={<IconFolder size={17} />} label={text.tools.files} on={tools.shown === 'files'} onClick={() => tools.onShow('files')} />
-          )}
-          <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.shown === 'terminal'} onClick={() => tools.onShow('terminal')} />
-        </div>
-      )}
-      {/* Stage 6, phase 5a (brief 125): the Plugins button after the tools, and the boxes out of sight with their dot
-          and Stop on every page. Always in this place, so a page change never draws a running box again. */}
-      <PluginsTool onShow={tools?.onShow} shown={tools?.shown ?? null} />
-      {onSearch && (
+      <div className="contents" data-joy-bar-name="">
+        {icon}
+        <h1 className="min-w-0 truncate font-display text-title-lg font-semibold tracking-title">{name}</h1>
+        {note ? (
+          <>
+            <span aria-hidden className="h-6 w-px shrink-0 bg-ink/12" data-joy-bar-note="" />
+            <span className="min-w-0 flex-1 truncate text-small text-ink-soft" data-joy-bar-note="">
+              {note}
+            </span>
+          </>
+        ) : (
+          <span className="min-w-0 flex-1" />
+        )}
+      </div>
+      <div className="contents" data-joy-bar-buttons="">
+        {/* The open page's own controls, if it has any (the Roadmap's). */}
+        <div className="flex shrink-0 items-center gap-2 empty:hidden [-webkit-app-region:no-drag]" data-joy-bar-slot="" ref={setBarSlot} />
+        {tools && (
+          <div aria-label={text.tools.label} className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]" data-joy-bar-tools="" role="group">
+            {tools.previews > 0 && (
+              <Tool icon={<IconPreview size={17} />} label={text.tools.preview} on={tools.shown === 'preview'} onClick={() => tools.onShow('preview')} />
+            )}
+            {tools.files && (
+              <Tool icon={<IconFolder size={17} />} label={text.tools.files} on={tools.shown === 'files'} onClick={() => tools.onShow('files')} />
+            )}
+            <Tool icon={<IconTerminal size={17} />} label={text.tools.terminal} on={tools.shown === 'terminal'} onClick={() => tools.onShow('terminal')} />
+          </div>
+        )}
+        {/* Stage 6, phase 5a (brief 125): the Plugins button after the tools, and the boxes out of sight with their dot
+            and Stop on every page. Always in this place, so a page change never draws a running box again. */}
+        <PluginsTool onShow={tools?.onShow} shown={tools?.shown ?? null} />
+        {onSearch && (
+          <button
+            aria-keyshortcuts="Control+K"
+            aria-label={t.shell.quick.title}
+            className="flex h-10 shrink-0 items-center gap-2 rounded-field bg-white/70 pr-3.5 pl-3 text-body text-placeholder hover:bg-white [-webkit-app-region:no-drag]"
+            data-joy-bar-button=""
+            onClick={onSearch}
+            type="button"
+          >
+            <IconSearch className="text-ink" size={16} />
+            <span data-joy-word="search">{t.shell.quick.open}</span>
+          </button>
+        )}
         <button
-          aria-keyshortcuts="Control+K"
-          aria-label={t.shell.quick.title}
-          className="flex h-10 shrink-0 items-center gap-2 rounded-field bg-white/70 pr-3.5 pl-3 text-body text-placeholder hover:bg-white [-webkit-app-region:no-drag]"
-          onClick={onSearch}
+          aria-current={path === APPROVALS ? 'page' : undefined}
+          aria-label={waiting > 0 ? text.waiting(waiting) : text.approvals}
+          className={cn(
+            'flex h-10 shrink-0 items-center gap-2 rounded-field px-3.5 text-body font-bold [-webkit-app-region:no-drag]',
+            // Yellow means "this needs the Owner", and nothing else.
+            waiting > 0 ? 'bg-signal text-ink' : 'bg-ink/6 text-ink hover:bg-ink/10'
+          )}
+          data-joy-bar-button=""
+          onClick={() => goTo(APPROVALS)}
           type="button"
         >
-          <IconSearch className="text-ink" size={16} />
-          {t.shell.quick.open}
+          <span data-joy-word="inbox">{text.approvals}</span>
+          {waiting === 0 && <IconInbox className="hidden" data-joy-inbox-icon="" size={17} />}
+          {waiting > 0 && (
+            <span aria-hidden className="flex size-[22px] items-center justify-center rounded-full bg-ink text-caption font-bold text-on-ink">
+              {waiting}
+            </span>
+          )}
         </button>
-      )}
-      <button
-        aria-current={path === APPROVALS ? 'page' : undefined}
-        aria-label={waiting > 0 ? text.waiting(waiting) : text.approvals}
-        className={cn(
-          'flex h-10 shrink-0 items-center gap-2 rounded-field px-3.5 text-body font-bold [-webkit-app-region:no-drag]',
-          // Yellow means "this needs the Owner", and nothing else.
-          waiting > 0 ? 'bg-signal text-ink' : 'bg-ink/6 text-ink hover:bg-ink/10'
-        )}
-        onClick={() => goTo(APPROVALS)}
-        type="button"
-      >
-        {text.approvals}
-        {waiting > 0 && (
-          <span aria-hidden className="flex size-[22px] items-center justify-center rounded-full bg-ink text-caption font-bold text-on-ink">
-            {waiting}
-          </span>
-        )}
-      </button>
+      </div>
     </header>
   )
 }
@@ -273,11 +285,12 @@ function Tool({ icon, label, on, onClick }: { icon: ReactNode; label: string; on
         'flex h-10 shrink-0 items-center justify-center gap-2 rounded-field text-body font-bold',
         on ? 'bg-ink px-3.5 text-on-ink' : 'w-10 bg-ink/6 text-ink hover:bg-ink/10'
       )}
+      data-joy-bar-button=""
       onClick={onClick}
       type="button"
     >
       {icon}
-      {on && label}
+      {on && <span data-joy-word="tool">{label}</span>}
     </button>
   )
 }

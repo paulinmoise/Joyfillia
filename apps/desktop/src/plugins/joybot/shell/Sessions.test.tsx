@@ -1,3 +1,4 @@
+import { host } from '@hermes/plugin-sdk'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -13,6 +14,7 @@ const hermes = vi.hoisted(() => ({
   renameSessionTo: vi.fn(),
   openSession: vi.fn(),
   startSession: vi.fn(),
+  goHome: vi.fn(),
   useConversationRows: vi.fn((): unknown[] => []),
   useLiveStatuses: vi.fn((): Record<string, string> => ({}))
 }))
@@ -269,6 +271,40 @@ describe("a Workspace's Sessions", () => {
     await waitFor(() => expect(hermes.closeSession).toHaveBeenCalledWith('a'))
   })
 
+  const closeFromMenu = (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: `More for ${name}` }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
+  }
+
+  const CLOSED = 'Closed. You find it under Closed in the list.'
+
+  it('closing the Session on screen lands in a new one with the same Agent in the folder, and says Closed', async () => {
+    const notify = vi.spyOn(host, 'notify')
+    hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page', profile: 'teta' })])
+    show({ openId: 'a', path: '/a' })
+
+    closeFromMenu('Landing page')
+
+    await waitFor(() => expect(notify).toHaveBeenCalled())
+    expect(hermes.startSession).toHaveBeenCalledWith('teta', CAKES)
+    expect(notify.mock.calls).toEqual([[{ kind: 'success', message: CLOSED, persistent: true }]])
+    notify.mockRestore()
+  })
+
+  it('closing another Session moves nobody, and says Closed', async () => {
+    const notify = vi.spyOn(host, 'notify')
+    hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page' }), row('b', { title: 'Price list' })])
+    show({ openId: 'b', path: '/b' })
+
+    closeFromMenu('Landing page')
+
+    await waitFor(() => expect(notify).toHaveBeenCalled())
+    expect(hermes.startSession).not.toHaveBeenCalled()
+    expect(hermes.goHome).not.toHaveBeenCalled()
+    expect(notify.mock.calls).toEqual([[{ kind: 'success', message: CLOSED }]])
+    notify.mockRestore()
+  })
+
   it('brings a Session back and says so when it does not close', async () => {
     hermes.closeSession.mockRejectedValue(new Error('no'))
     hermes.useConversationRows.mockReturnValue([row('a', { title: 'Landing page' })])
@@ -277,8 +313,9 @@ describe("a Workspace's Sessions", () => {
     fireEvent.click(screen.getByRole('button', { name: 'More for Landing page' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Close' }))
 
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe("That didn't work. Try again."))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('This Session could not be closed. Try again.'))
     expect(screen.getByText('Landing page')).toBeTruthy()
+    expect(hermes.startSession).not.toHaveBeenCalled()
   })
 
   it('says so when a new name is not kept', async () => {

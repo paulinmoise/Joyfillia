@@ -2174,7 +2174,8 @@ export function unbindTileRuntime(runtimeId: string) {
 
 export interface SessionTileDelegate {
   /** Archive a stored session (the sidebar's archive, incl. tile cleanup). */
-  archiveSession(storedSessionId: string): Promise<void>
+  // JOYBOT: brief 402, `quiet` for a caller that says what happened itself.
+  archiveSession(storedSessionId: string, options?: { quiet?: boolean }): Promise<void>
   /** Branch a stored session into a new chat (the sidebar's branch). */
   branchSession(storedSessionId: string): Promise<void>
   /** Branch a tile's live transcript through the clicked message. */

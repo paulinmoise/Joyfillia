@@ -70,6 +70,21 @@ def test_an_agent_outside_the_workspace_is_given_nothing(root, bakery):
     assert search(teta, "supplier") == {"ok": True, "memories": []}
 
 
+def test_the_chief_of_staff_hears_with_each_question_of_the_notes_she_is_not_shown(root, bakery):
+    """Not in her standing instructions: the engine keeps those as they were at a conversation's first message, and her
+    chat on Home never ends (seen 2 January 2027)."""
+    remember(provider(root, "frank"), "The oven supplier is Kigali Steel")
+    chief = provider(root, "default")
+
+    given = chief.prefetch("who is our oven supplier?")
+
+    assert "offer to ask one of their Agents" in given and "Kigali" not in given
+    assert "offer to ask one of their Agents" not in chief.system_prompt_block()
+    remember(chief, "The oven is serviced in March")
+    assert re.search(r"serviced in March.*offer to ask one of their Agents", chief.prefetch("oven serviced"), re.DOTALL)
+    assert "offer to ask" not in provider(root, "frank").prefetch("who is our oven supplier?")
+
+
 def test_the_chief_of_staff_records_into_company_memory_and_everyone_is_given_it(root, bakery):
     chief = provider(root, "default")
 

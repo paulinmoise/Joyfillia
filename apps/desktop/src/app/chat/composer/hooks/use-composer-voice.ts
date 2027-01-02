@@ -14,6 +14,8 @@ import {
 import { CONVERSATION_LEASE, READ_ALOUD_LEASE, syncTtsLease } from '@/lib/tts-lease'
 import { toLiveHistory } from '@/lib/voice-live'
 import { clearWakeIndicator, syncWakeIndicatorWithVoice } from '@/lib/wake-indicator'
+// JOYBOT: brief 402, what is spoken is what is drawn; see `drawnMessages` below.
+import { inJoyfilliasWords } from '@/plugins/joybot/chat/words'
 import { $voiceConversationStartRequest, takeVoiceConversationStart } from '@/store/composer'
 import { resetBrowseState } from '@/store/composer-input-history'
 import { recordFeatureUse } from '@/store/desktop-metrics'
@@ -128,9 +130,12 @@ export function useComposerVoice({
     }
   }, [capturing, surfaceId])
 
+  // JOYBOT: brief 402. An answer is spoken as it is drawn: without the lines Joyfillia reads for itself.
+  const drawnMessages = () => $messages.get().map(inJoyfilliasWords)
+
   /** Auto-speak selector: the latest unspoken reply only — a backlog collapses to the newest. */
   const pendingResponse = () => {
-    const messages = $messages.get()
+    const messages = drawnMessages()
     const last = messages.findLast(m => m.role === 'assistant' && !m.hidden)
     const spoken = resolveSpokenReply(sessionId, messages)
 
@@ -159,7 +164,7 @@ export function useComposerVoice({
    * bubble happens to be last. See `collectUnspokenTurnSpeech`.
    */
   const pendingTurnResponse = () => {
-    const messages = $messages.get()
+    const messages = drawnMessages()
 
     return collectUnspokenTurnSpeech(messages, resolveSpokenReply(sessionId, messages)?.id ?? null)
   }

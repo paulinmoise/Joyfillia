@@ -181,6 +181,18 @@ describe('the switch of three', () => {
 })
 
 describe('Notes', () => {
+  it('writes out the hidden signs of a page’s name, in the list and on the map', async () => {
+    pagesAre([...PAGES, page('Pri\u202eces 2', 1)])
+    const { container } = show()
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' })
+    expect(within(pages).getByText('Pri[U+202E]ces 2')).toBeTruthy()
+    fireEvent.click(switchButton('Map'))
+    // The list's row stays beside the map, so the page is named twice: there and on its dot.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Pri\[U\+202E\]ces 2/ })).toHaveLength(2))
+    expect(container.innerHTML).not.toContain('\u202e')
+  })
+
   it('lists the pages with their counts, the topic pages after the fixed ones', async () => {
     show()
 

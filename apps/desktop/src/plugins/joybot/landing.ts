@@ -1,6 +1,8 @@
 // Where a person lands when Joyfillia closes the Session they are in: a new Session with the same Agent in the
 // same folder, with one line that says what happened. Home when a new Session may not start. Nothing new when
-// the close failed. Called by the strip of a Session on a copy (chat/OnACopy.tsx).
+// the close failed. Closing a Session that is not on screen moves nobody. Called by the strip of a Session on
+// a copy (chat/OnACopy.tsx), a finished team (team/CloseAllKeeper.tsx), the list of Sessions (shell/Sessions.tsx)
+// and "Throw it away" under Copies (shell/Copies.tsx).
 
 import { host } from '@hermes/plugin-sdk'
 
@@ -25,6 +27,32 @@ export async function closeAndLand({ conversationId, agentId, folder, line }: La
     return
   }
 
+  await land(agentId, folder, line)
+}
+
+/**
+ * Close a Session from a list of them: the one on screen lands as above, another moves nobody, and one message
+ * says it, `line` on a landing. False when it did not close: nothing is said here, the list says it.
+ */
+export async function closeAndSay({
+  onScreen,
+  line = t.shell.landing.closed,
+  ...session
+}: Omit<Landing, 'line'> & { line?: string; onScreen: boolean }): Promise<boolean> {
+  if (!(await closed(session.conversationId))) {
+    return false
+  }
+
+  if (onScreen) {
+    await land(session.agentId, session.folder, line)
+  } else {
+    host.notify({ kind: 'success', message: t.shell.landing.closed })
+  }
+
+  return true
+}
+
+async function land(agentId: string, folder: string, line: string): Promise<void> {
   // It gives back a sentence, which it has told the person itself, when Free has no room.
   if (await startSession(agentId, folder)) {
     goHome()
@@ -34,8 +62,8 @@ export async function closeAndLand({ conversationId, agentId, folder, line }: La
   host.notify({ kind: 'success', message: line, persistent: true })
 }
 
-/** Close the Session, and say whether it is closed. The engine's close resolves when it failed too, and then
- *  puts the Session back on the list of open ones: that list is what tells. */
+/** Close the Session, and say whether it is closed. No message comes with it. The engine's close resolves when
+ *  it failed too, and then puts the Session back on the list of open ones: that list is what tells. */
 async function closed(conversationId: string): Promise<boolean> {
   try {
     await closeSession(conversationId)

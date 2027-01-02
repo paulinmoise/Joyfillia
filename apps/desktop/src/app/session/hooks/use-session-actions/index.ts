@@ -3230,7 +3230,8 @@ export function useSessionActions({
   )
 
   const archiveSession = useCallback(
-    async (storedSessionId: string) => {
+    // JOYBOT: brief 402. `quiet`: the caller says what happened, in its own words (`host.archiveSession`).
+    async (storedSessionId: string, { quiet = false }: { quiet?: boolean } = {}) => {
       clearNotifications()
 
       const listed = findListedSession(storedSessionId)
@@ -3244,7 +3245,9 @@ export function useSessionActions({
         !profile?.trim() &&
         $profiles.get().filter(item => item.name.trim()).length > 1
       ) {
-        notifyError(new Error('Session ownership could not be resolved'), copy.archiveFailed)
+        if (!quiet) {
+          notifyError(new Error('Session ownership could not be resolved'), copy.archiveFailed)
+        }
 
         return
       }
@@ -3281,7 +3284,9 @@ export function useSessionActions({
           dropSessionState(tiledRuntimeId)
         }
 
-        notify({ durationMs: 2_000, kind: 'success', message: copy.archived })
+        if (!quiet) {
+          notify({ durationMs: 2_000, kind: 'success', message: copy.archived })
+        }
       } catch (err) {
         if (archived) {
           restoreListedSession(archived, listed?.slice)
@@ -3289,7 +3294,10 @@ export function useSessionActions({
 
         untombstoneSessions(archivedIds)
         $pinnedSessionIds.set(previousPinned)
-        notifyError(err, copy.archiveFailed)
+
+        if (!quiet) {
+          notifyError(err, copy.archiveFailed)
+        }
       } finally {
         endSessionMutation(archivedIds)
       }

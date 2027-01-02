@@ -57,8 +57,38 @@ Tests first, one commit for each of the four. No new dependency. [The code stand
 
 ## Approach
 
+As shaped. Items 3 and 4 change only what is said. Item 2 needs the app's own archive to accept `quiet` (four files outside the plugin, each with a `JOYBOT:` line).
+
 ## Report
 
 (30 lines at most.)
 
+Code at `27bf0db146`. All four items built. Nothing run on the real app.
+
+1. "Close" on the open Session lands in a new one (same Agent, folder). Another moves nobody. Not closed: the row comes back and says "This Session could not be closed. Try again."
+2. `host.archiveSession` asks the app's archive to be quiet (success and failure); every road says its own "Closed" line. A finished team not on screen shows its card only.
+3. The start page: the sentence, and only "Open logs". The folder check is unchanged.
+4. Voice conversation and read-replies-aloud use `inJoyfilliasWords`, the screen's reader.
+- Added on the orchestrator's word: "Throw it away" under Copies lands like the strip when its Session is on screen (`OnACopy` did not handle it). `Copies` now takes the `workspace`.
+- Free's limit of 5 (read in code, not run): before the close "+" is refused. Closing the open one leaves 4 and the new one makes 5. Closing another leaves 4.
+- Both questions: solves today's; next change easier (closing goes through `landing.ts`; `CloseAllKeeper` still calls `closeSession` for a team not on screen).
+- Strategic debt: none.
+
+Existing tests changed: `Sessions.test.tsx` (the failure sentence), `Copies.test.tsx` (the prop, mocks, the one message), `use-composer-voice.test.tsx` (mocks).
+
+Checks, 2 January 2027:
+- New tests on the old source: `Tests 11 failed | 72 passed (83)`; the voice ones again after their mock was mended: `2 failed | 1 passed (3)`.
+- `typecheck`: exit 0. `lint`: exit 0, 0 errors; changed files hold one warning, which the base has too.
+- `vitest … src/plugins/joybot` + voice: `Test Files 217 passed (217)`, `Tests 2770 passed (2770)`. After a blank line in `Copies.tsx`: Copies and SaveAndShare `62 passed (62)`.
+- Wider run (composer hooks, session actions, `src/sdk`, boot failure): 3 failures in `ambient-local-owner.test.tsx`, the same 3 with the base source (known on Windows). Its other failures were mine and are mended.
+- Engine `git diff --stat v0.23.1`: empty. Platform tests: not run (no word in `electron/` changed).
+- Early commits ran no hook (no lefthook before the install); the last one passed it.
+
 ## Verification
+
+The orchestrator, 2 January 2027, on the Owner's computer.
+
+- **Tests:** joined with 397 on `VERSION` 193; the counts stand in 397's Verification. Diff read: one owner (`landing.ts`); the only two callers of the app's close both say a failure themselves; the safety check of the client folder unchanged.
+- **Real app:** the open Session closed: a new Session with Frank, one message, "Closed. You find it under Closed in the list." Another Session closed: nobody moved, the same message. With 5 open, the open one and another one: the same, and the new Session is given.
+- **Not seen on the app:** the start page's sentence (the app was seen refusing at 07:48 with the old words), a voice conversation, "Throw it away" under Copies. By tests only.
+- Merged as `45b04d8ec5c`.

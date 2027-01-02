@@ -30,7 +30,7 @@ export const team = {
     reportsTo: (boss: string) => `Each one reports to ${boss} when it is done`,
     acts: (boss: string) => `${boss} acts on reports by itself`,
     actsNote: 'At most 6 times an hour. Off: each report waits for your click.',
-    costs: 'Work on your plan counts as $0.05 a run against this Budget.',
+    costs: 'A run on your plan, or a call to a free model, counts as $0.05 against this Budget.',
     cancel: 'Cancel',
     start: (count: number) => (count === 1 ? 'Start 1 worker' : `Start ${count} workers`),
     starting: 'Starting…',

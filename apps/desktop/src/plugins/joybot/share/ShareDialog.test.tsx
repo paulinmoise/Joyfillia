@@ -189,6 +189,13 @@ describe('Share to the web: the key check found something (JF-28-b)', () => {
     expect(button('Publish').disabled).toBe(true)
   })
 
+  it('writes out the hidden signs of the file a finding is in', async () => {
+    api.check.mockResolvedValue({ ...blocked, findings: [keyIn('f1', 'invoice\u202egpj.txt', 2)] })
+    show()
+
+    expect(await screen.findByText('invoice[U+202E]gpj.txt')).toBeTruthy()
+  })
+
   it('offers "This is not a secret" only for what only looks like one, never a Vault value', async () => {
     api.check.mockResolvedValue(blocked)
     show()
