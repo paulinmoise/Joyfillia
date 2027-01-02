@@ -425,7 +425,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 409 | [An arrow between a program and its verb hides nothing](briefs/409-an-arrow-between-a-program-and-its-verb.md) | Opus 5.6, high (357's builder) | local, own worktree | thr_arq73wwbng | built 2 January (`0bbc349ac76`), review 410: merge with two should-fix, being mended; joined with 357, 406 and 400 as 195 for tonight's whole suite; the comparison on the final code after it; tier 3 |
 | 410 | Review of 409 (its Report comes with the merge) | Sonnet 5.6, high | local, own worktree | thr_wkjaa8acqm | done 2 January (`906d4af50a6`): merge with two should-fix; its third finding is brief 411 |
 | 411 | [A bracket between the words hides nothing](briefs/411-a-bracket-between-the-words.md) | Opus 5.6, high (409's builder) | local | | brief written 2 January (`scp <(cat .env) …` goes unasked, on `main` since the start); its approach is being written; builds when 409 is merged; tier 3 |
-| 412 | [The other pages in a narrow window](briefs/412-the-other-pages-in-a-narrow-window.md) | Sonnet 5.6, medium | local, own worktree (no cloud credits) | | building 2 January; its runs wait for the end of the whole suite; tier 1 |
+| 412 | [The other pages in a narrow window](briefs/412-the-other-pages-in-a-narrow-window.md) | Sonnet 5.6, medium | local, own worktree (no cloud credits) | thr_nnxp9u8hdx | building 2 January; its runs wait for the end of the whole suite; tier 1 |
 
 ## Scheduled jobs
 
