@@ -173,13 +173,17 @@ def unseen(agent_id: str, workspaces: Sequence[Workspace]) -> str:
     """What the Chief of Staff is told beside each question while some Workspace's notes are not shown to her; '' for
     anybody else. She said "nothing was ever recorded" of what stood in one (2 January 2027). Not in `briefing`: the
     engine keeps that as it was at a conversation's first message, and her chat on Home never ends."""
-    if agent_id != CHIEF_OF_STAFF or all(agent_id in (*one.member_ids, *one.reader_ids) for one in workspaces):
+    # One line, whatever a name contains.
+    hidden = [" ".join(one.name.split()) for one in workspaces if agent_id not in (*one.member_ids, *one.reader_ids)]
+    if agent_id != CHIEF_OF_STAFF or not hidden:
         return ""
-    return ("Some Workspaces keep notes that are not shown to you: when the answer may stand there, "
+    if len(hidden) > _MAX_NAMED:
+        hidden[_MAX_NAMED:] = [f"{len(hidden) - _MAX_NAMED} more"]
+    return (f"The notes of {_listed(hidden)} are not shown to you: when the answer may stand there, "
             "say so and offer to ask one of their Agents. Never say that nothing was noted.")
 
 
-_MAX_COLLEAGUES = 8
+_MAX_COLLEAGUES = _MAX_NAMED = 8
 
 
 def briefing(agent_id: str, workspaces: Sequence[Workspace], labels: Mapping[str, str] | None = None) -> str:

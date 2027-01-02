@@ -105,13 +105,18 @@ def test_the_briefing_for_an_agent_with_no_workspace_points_at_company_memory():
 
 
 def test_the_chief_of_staff_is_told_that_a_workspaces_own_notes_are_not_shown_to_her():
-    unseen = "Some Workspaces keep notes that are not shown to you"
+    def told(names):
+        return (f"The notes of {names} are not shown to you: when the answer may stand there, "
+                "say so and offer to ask one of their Agents. Never say that nothing was noted.")
 
-    assert unseen in recall.unseen("default", [workspace(1, "Bakery", members=("frank",))])
+    assert recall.unseen("default", [workspace(1, "Bakery\nshop", members=("frank",))]) == told("Bakery shop")
+    assert recall.unseen("default", [workspace(1, "Bakery"), workspace(2, "Farm")]) == told("Bakery and Farm")
+    many = [workspace(number, f"W{number}") for number in range(1, 12)]
+    assert recall.unseen("default", many) == told("W1, W2, W3, W4, W5, W6, W7, W8 and 3 more")
     assert recall.unseen("default", []) == ""
     assert recall.unseen("default", [workspace(1, "Bakery", readers=("default",))]) == ""
-    assert unseen in recall.unseen("default", [workspace(1, "Bakery", readers=("default",)), workspace(2, "Farm")])
-    assert unseen in recall.unseen("default", [workspace(1, "Bakery", members=("default",)), workspace(2, "Farm")])
+    assert recall.unseen("default", [workspace(1, "Bakery", readers=("default",)), workspace(2, "Farm")]) == told("Farm")
+    assert recall.unseen("default", [workspace(1, "Bakery", members=("default",)), workspace(2, "Farm")]) == told("Farm")
     assert recall.unseen("frank", [workspace(1, "Bakery", members=("frank",)), workspace(2, "Farm")]) == ""
 
 
