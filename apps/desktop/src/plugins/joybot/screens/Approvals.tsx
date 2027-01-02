@@ -10,6 +10,7 @@ import { openAgentChat, useAgents } from '../hermes'
 import { t } from '../i18n'
 import { AskedInOwnWindow } from '../ui/AskedInOwnWindow'
 import { cn } from '../ui/cn'
+import { WIDE_COLUMN } from '../ui/components/columns'
 import { CountBadge, SectionLabel, Tag } from '../ui/components/Badge'
 import { Button } from '../ui/components/Button'
 import { Glass } from '../ui/components/Glass'
@@ -206,7 +207,7 @@ export function Detail({
   return (
     <Glass
       aria-labelledby={headingId}
-      className="flex min-w-[340px] flex-1 basis-0 flex-col gap-4 px-6 pt-[22px] pb-5"
+      className={cn('flex flex-col gap-4 px-6 pt-[22px] pb-5', WIDE_COLUMN)}
       level="hero"
       role="region"
     >
