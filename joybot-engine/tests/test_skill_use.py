@@ -831,6 +831,17 @@ def test_400_a_project_outside_every_workspace_that_the_owner_trusted_goes(world
     assert _use(engine, name).kind == "go" and shelved.told() == []
 
 
+def test_400_a_trusted_project_outside_is_judged_where_the_session_stands(world, engine, shelved):
+    """Review 401, F9: reached through a link in the Bakery, that project's skill stands in the Bakery for this Session."""
+    project = _a_project(world.out / "project")
+    _owner_trusts(world, project)
+    _made_link(world.bakery / "lent", project)
+    world.stand(world.bakery / "lent")
+    assert "By hand." in _served("mine")["content"]  # the engine would serve it
+    verdict = _use(engine, "mine")
+    assert (verdict.kind, verdict.message) == ("refuse", _not_added("mine", "the folder"))
+
+
 def test_400_a_project_around_a_workspace_that_the_owner_trusted_goes_from_inside_it(world, engine, shelved):
     around = _a_project(world.out / "around")
     shop = around / "shop"
