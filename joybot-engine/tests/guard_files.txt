@@ -38,6 +38,9 @@ test_handoff.py
 test_history_watch.py
 test_home_mission.py
 test_instructions.py
+test_library_copies.py
+test_library_history.py
+test_library_team_copies.py
 test_licence.py
 test_live.py
 test_loops.py
