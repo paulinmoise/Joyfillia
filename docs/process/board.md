@@ -417,9 +417,9 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 401 | [Review of 400](briefs/401-review-of-400.md) | Sonnet 5.6, high | local, own worktree (Windows paths, real copies) | thr_88zws5dkih | its reading part is done (`8ba0985d02e`): block, F1 confirmed by the orchestrator; F1 to F7 closed by reading, one small should-fix left (`0c20fca6dfb`); probes when 400 has run its tests |
 | 402 | [Closing a Session, and two small words](briefs/402-closing-a-session-and-two-small-words.md) | Sonnet 5.6, medium | local, own worktree | thr_hfrkk4de6n | merged | the joined run, then the real app | 2 January 2027: pass, closing seen four ways | `45b04d8ec5c` |
 | 403 | [A narrow window keeps its side and its bar](briefs/403-a-narrow-window-keeps-its-side-and-its-bar.md) | Sonnet 5.6, medium | local, own worktree | thr_c3g6k6uh2w | two of three parts written 2 January; the bar in two rows by a ruling of the day; its full run waits for the computer |
-| 404 | [A free model's call costs nothing](briefs/404-a-free-models-call-costs-nothing.md) | the orchestrator; review Sonnet 5.6, high | local | thr_agmm6262a3, review thr_wkjaa8acqm | built 2 January on `free-calls-cost-nothing`; waits for its review and the computer |
+| 404 | [A free model's call costs nothing](briefs/404-a-free-models-call-costs-nothing.md) | the orchestrator; review Sonnet 5.6, high | local | thr_agmm6262a3, review thr_wkjaa8acqm | built 2 January on `free-calls-cost-nothing`, reviewed (merge; its three notes mended, `77b78ce62c9`); waits for the computer |
 | 405 | [Five small things from the walk of stage 4](briefs/405-five-small-things-from-the-walk.md) | Sonnet 5.6, medium | local, own worktree | thr_a4kycjwi5i | running since 2 January; writes first, runs when the computer is free |
-| 406 | [A Mission's Task can write its files](briefs/406-a-missions-task-can-write-its-files.md) | Opus 5.6, high | local, own worktree (Windows paths and labels) | | briefed 2 January; approach first; tier 3 |
+| 406 | [A Mission's Task can write its files](briefs/406-a-missions-task-can-write-its-files.md) | Opus 5.6, high | local, own worktree (Windows paths and labels) | thr_ymzycgn6nv | running since 2 January; approach first; tier 3 |
 
 ## Scheduled jobs
 
