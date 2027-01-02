@@ -37,3 +37,13 @@ describe('a page with columns that must stay wide', () => {
     expect(page).toContain('min-w-[170px]')
   })
 })
+
+describe('Loops in a narrow window', () => {
+  it('scrolls the week inside itself and lets a Loop’s row wrap', () => {
+    const page = source('Loops.tsx')
+
+    expect(page).toContain('grid-cols-[repeat(7,minmax(130px,1fr))]')
+    expect(page).toContain('overflow-x-auto')
+    expect(page).toContain('flex-wrap items-center gap-4')
+  })
+})

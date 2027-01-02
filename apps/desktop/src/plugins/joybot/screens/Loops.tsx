@@ -123,7 +123,7 @@ export function Loops() {
         <Notice>{unreachable ? text.states.unreachable : text.states.loading}</Notice>
       ) : (
         <div className={cn('flex flex-col gap-3.5', unreachable && 'opacity-60')}>
-          <div className="grid min-h-[320px] grid-cols-7 gap-2.5">
+          <div className="grid min-h-[320px] shrink-0 grid-cols-[repeat(7,minmax(130px,1fr))] gap-2.5 overflow-x-auto">
             {days.map(({ cards, more }, index) => {
               const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
 
@@ -243,11 +243,11 @@ function LoopRow({
   who: Who
 }) {
   return (
-    <Glass aria-label={loop.name} className="flex items-center gap-4 px-5 py-3.5" role="group">
+    <Glass aria-label={loop.name} className="flex flex-wrap items-center gap-4 px-5 py-3.5" role="group">
       <span className={cn(loop.paused && 'opacity-50')}>
         <Mascot name={who.mascot} size={42} />
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-[min(200px,100%)] flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="truncate text-body-lg font-bold">{loop.name}</span>
           {loop.paused && <Tag>{text.paused}</Tag>}
