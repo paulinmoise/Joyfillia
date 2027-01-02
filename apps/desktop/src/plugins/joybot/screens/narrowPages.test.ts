@@ -47,3 +47,12 @@ describe('Loops in a narrow window', () => {
     expect(page).toContain('flex-wrap items-center gap-4')
   })
 })
+
+describe('the tool panel beside a conversation', () => {
+  it('covers it where the conversation would be under 360 px: 102 of side, 420 of panel', () => {
+    const css = source('../ui/shell.css')
+
+    expect(css).toMatch(/@media \(max-width: 881px\) \{[^@]*\[data-joy-tool-panel\] \{\s*left: calc\(var\(--joy-left\) \+ 6px\);/)
+    expect(source('../shell/Sidebar.tsx')).toContain("'clamp(420px, 40vw, 720px)'")
+  })
+})

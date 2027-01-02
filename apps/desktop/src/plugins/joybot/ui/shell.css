@@ -201,6 +201,23 @@
   visibility: hidden;
 }
 
+/* A conversation under 360 px is none (brief 412): the panel covers it, as when it is filled, and
+   closing the panel brings the conversation back. 881 is one less than 102 of side, 420 of panel
+   (the least `--joy-right`, shell/Sidebar.tsx) and 360. */
+@media (max-width: 881px) {
+  :root[data-hermes-theme='joybot'] [data-joy-tool-panel] {
+    left: calc(var(--joy-left) + 6px);
+  }
+
+  :root[data-hermes-theme='joybot'] [data-tree-group='grp-main'] {
+    padding-right: 0;
+  }
+
+  :root[data-hermes-theme='joybot']:has([data-joy-tool-panel]) [data-tree-group='grp-main'] [data-slot='composer-bounds'] {
+    visibility: hidden;
+  }
+}
+
 /* Inside the panel, Hermes's own preview and terminal sit on the panel's white card, not on
    surfaces of their own. */
 :root[data-hermes-theme='joybot'] [data-joy-tool-panel] [data-joy-preview] > * {
