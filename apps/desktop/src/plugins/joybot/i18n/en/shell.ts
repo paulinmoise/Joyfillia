@@ -432,6 +432,15 @@ export const shell = {
     tell: (agent: string) => `Tell ${agent} what you need…`,
     message: (agent: string) => `Message ${agent}. It waits its turn…`
   },
+  /** While the model is waited on (chat/waitWords.ts). */
+  wait: {
+    busy: (seconds: number) => `The model is busy. Trying again in ${seconds === 1 ? '1 second' : `${seconds} seconds`}.`,
+    waiting: 'Waiting for the model.',
+    still: 'Still waiting for the model.',
+    connectingIn: (seconds: number) => `Still waiting for the model. Connecting again in ${seconds === 1 ? '1 second' : `${seconds} seconds`}.`,
+    quiet: 'The model has gone quiet. Connecting again.',
+    noAnswer: 'The model stopped before answering. Asking it to go on.'
+  },
   /** Quick actions: the box over any screen, opened with Ctrl K. */
   quick: {
     title: 'Quick actions',
