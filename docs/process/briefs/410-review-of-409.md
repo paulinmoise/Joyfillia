@@ -31,3 +31,5 @@ Sonnet 5.6, high, 2 January 2027, done 17:06 KST. Against `fd5aaaf228a` (357 wit
 - A quoted or `\`-escaped `>` before `|` is still a pipe. `&>|`, `>>|`, `>||`, `>|&`, and `>|` in a comment: answers as on `main`.
 - Deletes read in "each folder": nothing newly asks in 4 tries; 150 `cd`s with 150 hidden deletes take 0.07 s.
 - Run: 46 lines at the hook (Workspace, Loop), `main` `3858f041a10` against the mends. Not run: the test files.
+
+**The `fish` mend (`357874350cc`), 17:38 KST: right, merge.** 19 lines at the hook (Workspace, Loop) and its 4 tests pass; nested, `-ic`, `--command`, `env` and `sudo` forms ask. Older, on `main` too, not its job: only the first `-c` is read, so `fish -c ls -c 'git push origin main'` goes (fish runs every one); for known issues.
