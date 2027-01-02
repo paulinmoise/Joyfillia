@@ -35,7 +35,7 @@ import sys
 import tempfile
 import threading
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -194,6 +194,15 @@ def copies(folder: object, *, sizes_within: float | None = None) -> dict:
     sizes = {} if sizes_within is None else _size.sizes([one["path"] for one in found], sizes_within)
     found = [{**one, "size": sizes.get(one["path"])} for one in found]
     return {"copies": found, **({"archived": archived} if archived else {})}
+
+
+@_history.one_call()
+def standing(folder: object, names: Collection[str]) -> list[str]:
+    """Where those of these copies stand that git lists as the folder's own and that still belong to its history. Read
+    only: for who asks whether a folder among the copies is one (`library_trust`), not for work in it
+    (`copies_found.name_each_other` says why the two are not checked alike)."""
+    whole = _main_folder(folder)
+    return [one["path"] for one in _listed(whole) if one["name"] in names and _found.name_each_other(whole, one["name"])]
 
 
 @_history.one_call()

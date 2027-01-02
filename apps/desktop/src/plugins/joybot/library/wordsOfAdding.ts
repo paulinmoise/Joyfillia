@@ -16,7 +16,7 @@ export function wordsOfAdding(
     return [text.said.already(item.name)]
   }
 
-  const lines: string[] = [text.said.added(item.name, workspace)]
+  const lines: string[] = [text.said.added(item.name, workspace), ...(added.history ? [text.said.history] : [])]
 
   if (added.replaced) {
     lines.push(text.said.replaced(shelf.find(candidate => candidate.id === added.replaced)?.name ?? added.replaced))

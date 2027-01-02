@@ -713,6 +713,33 @@ def test_doors_add_a_store_item_to_a_workspace(service, client, root, tmp_path):
     assert client.post("/online/store/add", json={"staged": seen["staged"], "workspace_id": workspace}).status_code == 404
 
 
+def test_doors_ask_about_a_history_before_a_store_item_with_a_skill_is_added(service, client, root, tmp_path, monkeypatch):
+    """Brief 400: the question keeps the item staged, and the one yes saves the folder first and adds it."""
+    (tmp_path / "global.gitconfig").write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "global.gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    folder = tmp_path / "Bakery"
+    folder.mkdir()
+    opened = store_part.BrainStore(root / "joybot")
+    try:
+        workspace = opened.create_workspace("Bakery", folder=str(folder)).id
+    finally:
+        opened.close()
+    data = an_item(tmp_path, "design-pack", "calm-paper", {"design-pack/colours.css": "a{}\n",
+                                                           ".agents/skills/calm/SKILL.md": SKILL})
+    seen = client.post("/online/store/look", json={"item_id": _admitted(service, data, kind="design-pack")}).json()
+    body = {"staged": seen["staged"], "workspace_id": workspace}
+
+    for said in ({}, {"first_save": 1}, {"first_save": "true"}):
+        asked = client.post("/online/store/add", json={**body, **said})
+        assert asked.status_code == 409 and asked.json()["asks"] == "history"
+    assert list(folder.iterdir()) == []
+    added = client.post("/online/store/add", json={**body, "first_save": True})
+    assert added.status_code == 200, added.text
+    assert added.json()["added"]["history"] is True and added.json()["added"]["skills"] == ["calm"]
+    assert (folder / ".git").is_dir()
+
+
 def test_doors_show_the_key_checks_findings_without_the_value(client, root, made, keys, monkeypatch):
     data = zipped([("app.js", b"const k = 'sk-" + b"a1B2c3D4e5F6g7H8i9J0k1L2m3N4" + b"';"),
                    ("index.html", b"<p>Jam</p>"), ("plugin.json", json.dumps(manifest()).encode())])

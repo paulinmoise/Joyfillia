@@ -108,9 +108,12 @@ def read(base: Path, recorded: dict[str, str], digest: Callable[[Path], str | No
         return broken
 
 
-def inside_a_larger_history(base: Path) -> bool:
-    """Whether a folder around `base` keeps a history. One of its own is then not started (`history.py`)."""
-    return any(os.path.exists(above / ".git") for above in base.parents)
+def why_no_history(base: Path) -> str | None:
+    """Why `base` keeps no history of its own, None when it does. "no-history": one can be started. "inside-history": a
+    folder around it keeps one, and then none is started (`history.py`)."""
+    if (base / ".git").exists():
+        return None
+    return "inside-history" if any(os.path.exists(above / ".git") for above in base.parents) else "no-history"
 
 
 def prompts_gone(added: list[str], shelf: Mapping[str, Any], saved_words: set[str]) -> set[str]:
@@ -124,12 +127,12 @@ def _named(why: str, names: list[str]) -> dict:
     return {"why": why, "names": tuple(visible(name) for name in names[:MOST_NAMES]), "more": max(0, len(names) - MOST_NAMES)}
 
 
-def why_not(reading: Reading, skill: str, *, members: bool, history: bool, around: bool,
+def why_not(reading: Reading, skill: str, *, members: bool, history: str | None,
             called: Callable[[str], str]) -> dict:
     """Why no Agent uses the recorded `skill`: the fields of `ItemState` that say it, `why` None when they do. What
-    is wrong with the skill itself comes first, for it is what taking it off mends. `history`: whether the folder
-    keeps one, for the engine looks for a folder's skills only there. `around`: whether a folder around it keeps one.
-    `called`: a skill's name as the shelf has it."""
+    is wrong with the skill itself comes first, for it is what taking it off mends. `history`: why the folder
+    keeps none (`why_no_history`), for the engine looks for a folder's skills only there. `called`: a skill's name as
+    the shelf has it."""
     itself = reading.skills.get(skill, GONE)
     if itself != SAME:
         return {"why": itself}
@@ -142,13 +145,11 @@ def why_not(reading: Reading, skill: str, *, members: bool, history: bool, aroun
         return _named("neighbour", [called(name) for name in apart])
     if not members:
         return {"why": "no-members"}
-    if history:
-        return {"why": None}
-    return {"why": "inside-history" if around else "no-history"}
+    return {"why": history}
 
 
 def states(added: list[str], owners: dict[str, str], reading: Reading | None, shelf: Mapping[str, Any],
-           members: tuple[str, ...], *, history: bool, around: bool, gone_prompts: set[str],
+           members: tuple[str, ...], *, history: str | None, gone_prompts: set[str],
            skills_at: tuple[str, ...]) -> dict[str, dict]:
     """For each added item its `ItemState`, as a dict. `owners`: each recorded skill to the item it came with.
     `reading` is None when the Workspace's folder is not there. An item that brings another item's skill (a kit) is
@@ -163,7 +164,7 @@ def states(added: list[str], owners: dict[str, str], reading: Reading | None, sh
             return _named("not-added", [called(skill)])
         if reading is None:
             return {"why": "no-folder"}
-        told = why_not(reading, skill, members=bool(members), history=history, around=around, called=called)
+        told = why_not(reading, skill, members=bool(members), history=history, called=called)
         return {**told, "used_by": () if told["why"] else members}
 
     own = {owner: skill for skill, owner in owners.items()}

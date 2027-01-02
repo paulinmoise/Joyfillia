@@ -10,9 +10,9 @@ a hash of its paths and bytes, and a Workspace's folder is offered for trust (`t
 while its skills are exactly what the Library wrote: the recorded skill folders and nothing else in
 `.agents/skills`, each with its recorded hash, nothing in `.hermes/skills`, and no link anywhere in
 them. The engine trusts a whole folder, not one skill; one changed or extra skill takes the folder
-off every list at the next `trust`. `attach.py` writes the lists.
+off every list at the next `trust`. `library_trust.py` adds its copies and writes the lists.
 
-Trust is given at a Session's start and a skill is read later, so `skill_use.py` asks for `changed_skills` before each use.
+Trust is given at a Session's start and a skill is read later, so `skill_use.py` asks how a skill is `judged` at each use.
 """
 
 from __future__ import annotations
@@ -24,24 +24,25 @@ import os
 import re
 import sqlite3
 import stat
-import time
 import uuid
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from . import attach
 from . import folder as folder_rule
-from . import library_state, secretscan, shown, system
+from . import library_state, library_trust, secretscan, shown, system
 from .books import SKILL_TOLD_KEY, Books
 from .library_state import plain_folder, unlink_inside
+from .library_trust import trust_lock as _trust_lock
 from .order_names import follows
 from .prompts import MAX_NAME, MAX_PROMPTS, MAX_WORDS, Prompts
-from .skill_record import MAX_FILE, MAX_FILES, ChangedSkill, as_recorded, skill_digest
+from .skill_record import MAX_FILE, MAX_FILES, as_recorded, skill_digest
 from .skill_record import digest_of as _digest_of
 from .store import BrainStore
+from .teams import HISTORY_STAYS
 
 log = logging.getLogger(__name__)
 
@@ -52,14 +53,6 @@ SKILLS = (".agents", "skills")
 """Where a Workspace's skills go: `<folder>/.agents/skills/<skill>/`."""
 SECOND_SKILLS = (".hermes", "skills")
 """The engine's second skills folder beside it, which a trusted folder also loads."""
-TRUST_TAKEN = (
-    'Skills in the folder of the Workspace "{workspace}" will no longer be used by {agent}: the folder had been '
-    "trusted outside the Library, so Joyfillia took it off."
-)
-TRUST_TAKEN_UNREAD = (
-    "A folder trusted for {agent}'s skills outside the Library could not be read, so Joyfillia took it off."
-)
-"""What the Owner reads in the Inbox for each trust entry taken off (review 202; the ledger)."""
 DESIGN_PACK = "design-pack"
 SHELF = "library"
 """The shelf's folder, inside the add-on's data folder (`installed_shelf`)."""
@@ -145,9 +138,33 @@ class AskFirst(Exception):
     """This would take away something the Owner has: asked again with his yes, it does. `seen`: the hash of a skill
     that was changed since the Library wrote it, which the yes must bring back; None when none was."""
 
+    asks: str | None = None
+    """What the yes is about, where it is not the replacing of a design pack."""
+
     def __init__(self, question: str, seen: str | None = None) -> None:
         super().__init__(question)
         self.seen = seen
+
+
+class NoHistory(AskFirst):
+    """The item brings a skill and the folder keeps no history yet. What is read is for a caller that cannot ask; the
+    screens have their own question, which says what is saved."""
+
+    asks = "history"
+
+    def __init__(self) -> None:
+        super().__init__("This folder has no history yet. Add this from the Library, which says first that Joyfillia "
+                         "starts one and saves what is in the folder.")
+
+
+_THERE_ALREADY = 'There is already a skill called "{name}" in this folder. It was left as it is.'
+_DID_NOT_WORK = "That didn't work. Try again."
+
+
+def _another_there(base: Path, name: str, files: dict[str, bytes], recorded: dict[str, tuple[str, str]]) -> bool:
+    """Whether a skill of that name is in the folder already that is another one, or one the Library wrote."""
+    where = base.joinpath(*SKILLS, name)
+    return os.path.lexists(where) and (name in recorded or not as_recorded(where, _digest_of(files), skill_digest(where)))
 
 
 def _is_link(path: Path) -> bool:
@@ -361,56 +378,7 @@ def _checked_digest(workspace_id: int) -> Callable[[Path], str | None]:
 _CHANGED_WHILE_ADDED = "A skill changed in the folder while it was being added, so it was taken out again. Nothing was recorded."
 
 
-# ── one trust update at a time ───────────────────────────────────────────────
-
-TRUST_LOCK = "library-trust.lock"
-TRUST_LOCK_WAIT_S = 30.0
-
-
-@contextmanager
-def _trust_lock(root: Path) -> Iterator[None]:
-    """Hold `<data folder>/joybot/library-trust.lock` for one check and write of the trust lists, across
-    every process of the engine. Not taken within TRUST_LOCK_WAIT_S: TimeoutError (the session's start
-    then takes the Library off its Agent)."""
-    folder = Path(root) / attach.ADDON_NAME
-    folder.mkdir(parents=True, exist_ok=True)
-    handle = os.open(folder / TRUST_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
-    try:
-        deadline = time.monotonic() + TRUST_LOCK_WAIT_S
-        while True:
-            if system.try_lock(handle):
-                break
-            if time.monotonic() > deadline:
-                raise TimeoutError("the Library's trust lock is held")
-            time.sleep(0.05)
-        try:
-            yield
-        finally:
-            system.unlock(handle)
-    finally:
-        os.close(handle)
-
-
 # ── writing into a Workspace's folder ────────────────────────────────────────
-
-
-def _held_by(entry: object, places: list[tuple[str, str]]) -> str | None:
-    """The name of the Workspace whose folder a trust entry is, or is in, read as the engine reads it (`~` and
-    variables filled, links followed); "" for an entry that cannot be read that way (not a whole path, a NUL),
-    which the engine resolves from wherever it runs. None for an entry outside every Workspace."""
-    if not isinstance(entry, str) or not entry.strip() or "\x00" in entry:
-        return ""
-    filled = os.path.expanduser(os.path.expandvars(entry.strip()))
-    if not os.path.isabs(filled):
-        return ""
-    try:
-        real = os.path.realpath(filled)
-    except (OSError, ValueError):
-        return ""
-    for name, folder in places:
-        if folder_rule.inside(real, folder):
-            return name
-    return None
 
 
 def _write_new(base: Path, path: str, data: bytes) -> bool:
@@ -452,6 +420,8 @@ class Added:
     left: str | None = None
     """Where what is left of the replaced pack's skill is, when it could not be deleted whole."""
     already: bool = False
+    history: bool = False
+    """Whether the folder's history was started for it, with a first save."""
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -508,14 +478,16 @@ class Library:
     def trusted_folder(self, workspace_id: int) -> str | None:
         """That Workspace's folder, as the trust list names it, when its skills are exactly what the
         Library wrote. None otherwise, and whenever anything about it cannot be read."""
-        recorded = self._skills(workspace_id)
-        if not recorded:
-            return None
         try:
             base = self._folder(workspace_id)
         except (ValueError, LookupError):
             return None
-        return str(base) if self._reading(workspace_id, base, recorded).trusted else None
+        return str(base) if self._as_recorded(workspace_id, base) else None
+
+    def _as_recorded(self, workspace_id: int, base: Path) -> bool:
+        """Whether the skills in `base`, that Workspace's folder or a copy of it, are exactly what the Library wrote."""
+        recorded = self._skills(workspace_id)
+        return bool(recorded) and self._reading(workspace_id, base, recorded).trusted
 
     def _reading(self, workspace_id: int, base: Path, recorded: dict[str, tuple[str, str]]) -> library_state.Reading:
         """The one reading of a Workspace's skills: what is trusted and what the shelf says both come from it."""
@@ -532,46 +504,45 @@ class Library:
         except (ValueError, LookupError):
             base = None
         marked = self._marked(workspace_id)
-        history = base is not None and (base / ".git").exists()
         return library_state.states(
             marked, {name: owner for name, (owner, _) in recorded.items()},
             self._reading(workspace_id, base, recorded) if base is not None else None, self.shelf.items, tuple(members),
-            history=history, around=base is not None and library_state.inside_a_larger_history(base),
+            history=library_state.why_no_history(base) if base is not None else None,
             gone_prompts=self._gone_prompts(workspace_id, marked), skills_at=SKILLS)
 
-    def changed_skills(self) -> list[ChangedSkill]:
-        """Every skill the Library recorded, in any Workspace's folder, that is not there as recorded."""
-        return [one for one, sound in self._recorded_skills() if not sound]
+    def why_no_history(self, workspace_id: int) -> str | None:
+        """Why that Workspace's folder keeps no history (`library_state`); None when it does, or is not there."""
+        try:
+            return library_state.why_no_history(self._folder(workspace_id))
+        except (ValueError, LookupError):
+            return None
 
-    def sound_skills(self) -> list[Path]:
-        """The folder of every skill that is there as recorded."""
-        return [one.where for one, sound in self._recorded_skills() if sound]
-
-    def _recorded_skills(self) -> list[tuple[ChangedSkill, bool]]:
-        """Every skill recorded in any Workspace, and whether it is there as recorded."""
-        found = []
-        for workspace in self._store.workspaces():
-            recorded = self._skills(workspace.id)
-            base = Path(os.path.realpath(workspace.folder or ""))
-            now = self._reading(workspace.id, base, recorded).skills if recorded and workspace.folder else {}
-            found += [(ChangedSkill(workspace.id, workspace.name, name, digest, base.joinpath(*SKILLS, name)),
-                       now.get(name) == library_state.SAME) for name, (_, digest) in recorded.items()]
-        return found
+    def judged(self, workspace_id: int, base: Path) -> tuple[dict[str, str], dict[str, str]]:
+        """What the Library recorded of that Workspace's skills, each to its hash, and how each of them stands now in
+        `base`, the Workspace's folder or a copy of it (`library_state.Reading.skills`)."""
+        recorded = self._skills(workspace_id)
+        now = self._reading(workspace_id, base, recorded).skills if recorded else {}
+        return {name: digest for name, (_, digest) in recorded.items()}, now
 
     def trust_by_agent(self) -> dict[str, list[str]]:
-        """For each Agent, the Workspace folders it may trust for skills: those of the Workspaces it is
-        a Member of that have only the Library's skills, unchanged."""
-        wanted: dict[str, list[str]] = {}
+        """For each Agent, the folders it may trust for skills: those of the Workspaces it is a Member of that have
+        only the Library's skills, unchanged, each with its copies of which the same is so (`library_trust`)."""
+        members: dict[int, tuple[str, ...]] = {}
+        folders: dict[int, tuple[str, Callable[[Path], bool]]] = {}
         for workspace in self._store.workspaces():
             try:
                 folder = self.trusted_folder(workspace.id)
             except Exception as error:  # one Workspace that cannot be checked costs only its own trust
                 log.warning("Library: Workspace %d could not be checked (%s): not trusted", workspace.id, type(error).__name__)
                 folder = None
-            if folder is None:
-                continue
-            for member in workspace.member_ids:
-                wanted.setdefault(member, []).append(folder)
+            if folder is not None:
+                members[workspace.id] = workspace.member_ids
+                folders[workspace.id] = folder, partial(self._as_recorded, workspace.id)
+        copies = library_trust.sound_copies(folders)
+        wanted: dict[str, list[str]] = {}
+        for ident, (folder, _) in folders.items():
+            for member in members[ident]:
+                wanted.setdefault(member, []).extend([folder, *copies.get(ident, [])])
         return wanted
 
     def trust(self, root: Path) -> attach.TrustReport:
@@ -579,34 +550,10 @@ class Library:
         Checking and writing are one step under `_trust_lock`: two Agents starting at once cannot write
         back what the first checked before a skill changed."""
         with _trust_lock(Path(root)):
-            wanted = self.trust_by_agent()
-            report = attach.write_library_trust(Path(root), wanted)
-            # Brief 196: a Workspace's folder put on a list by anything but the Library comes off.
             places = self._workspace_places()
-            taken = attach.take_off_held(Path(root), wanted, lambda entry: _held_by(entry, places) is not None)
-        report.failed += [one for one in taken.failed if one not in report.failed]
-        report.changed += [agent for agent in taken.changed if agent not in report.changed]
-        report.taken = taken.taken
-        for agent, entries in taken.taken.items():
-            for entry in entries:  # named by the Workspace, never by its path (review 191, note 11)
-                name = _held_by(entry, places)
-                log.warning("Library: %s was on %s's trusted skills folders, put there by something other than the "
-                            "Library; taken off", f'a folder of the Workspace "{name}"' if name else "an entry that "
-                            "is not a whole path", agent)
-                self._tell_owner(agent, name)
+            report = library_trust.write(Path(root), self.trust_by_agent(), places)
+        library_trust.tell_owner(self._store, report.taken, places)
         return report
-
-    def _tell_owner(self, agent: str, name: str | None) -> None:
-        """Once for each entry taken off, in the Inbox (the ledger, review 202): an entry comes off once, so it is
-        told once. A note that cannot be written is logged; the entry stays off."""
-        from .inbox import Inbox
-
-        line = (TRUST_TAKEN.format(workspace=name, agent=agent) if name
-                else TRUST_TAKEN_UNREAD.format(agent=agent))
-        try:
-            Inbox(self._store).add_note("skills", line, agent=agent)
-        except Exception as error:
-            log.warning("Library: the Owner could not be told in the Inbox: %s", type(error).__name__)
 
     def _workspace_places(self) -> list[tuple[str, str]]:
         """(name, where its folder really is) of every Workspace with a folder."""
@@ -615,30 +562,72 @@ class Library:
 
     # ── adding ──
 
-    def add(self, workspace_id: int, item_id: str, *, replace: bool | str = False) -> Added:
+    def add(self, workspace_id: int, item_id: str, *, replace: bool | str = False,
+            first_save: Callable[[], bool] | None = None) -> Added:
         """Add an item to a Workspace's folder. Refused in words (ValueError) before anything is written
         when it cannot be added whole; `AskFirst` for a second design pack, until `replace`: True, or the hash the
-        question showed (`AskFirst.seen`) when the first pack's skill was changed."""
+        question showed (`AskFirst.seen`) when the first pack's skill was changed.
+
+        An item that brings a skill needs a folder that keeps a history, for the engine looks for skills only there.
+        Where one can be started, `NoHistory` until `first_save`, which the caller hands in only with the person's yes:
+        it starts one with a first save and says whether it did (brief 400)."""
         item = self.item(item_id)
         base = self._folder(workspace_id)
         if item.id in self.added(workspace_id):
             return Added(item.id, already=True)
         result = Added(item.id)
-        old_pack = None
-        if item.kind == "design-pack":
-            others = self._store.read(
-                "SELECT item_id FROM library_added WHERE workspace_id = ? AND kind = 'design-pack' AND item_id != ?",
-                (workspace_id, item.id),
-            )
-            if others:
-                old_pack = others[0][0]
-                old_name = self.shelf.items[old_pack].name if old_pack in self.shelf.items else old_pack
-                changed = self.states(workspace_id)[old_pack]["seen"]
-                if not replace or (changed is not None and replace != changed):
-                    raise AskFirst(
-                        f'This Workspace already has the design pack "{old_name}". Adding "{item.name}" replaces it.'
-                        + (" Its skill was changed after it was added, and the changes go too." if changed else ""),
-                        changed)
+        old = self._pack_to_replace(workspace_id, item, replace)
+        prompts = self._prompts_to_save(workspace_id, item)
+        skills = self._skills_it_brings(workspace_id, item)
+        recorded = self._skills(workspace_id)
+        # A skill of another pack makes place first, so what stands in its way is known only then.
+        lands = [old is not None or not _another_there(base, name, files, recorded) for name, files, _ in skills]
+        if any(lands) and library_state.why_no_history(base) == "no-history":
+            for (name, _, owner), free in zip(skills, lands, strict=True):
+                if owner == item.id and not free:
+                    raise ValueError(_THERE_ALREADY.format(name=name))
+            if first_save is None:
+                raise NoHistory
+            try:
+                result.history = bool(first_save())
+            except ValueError as refused:
+                raise ValueError(f"{refused} Nothing was added.") from None
+            except Exception as failed:  # perhaps after the save: the folder itself says whether it keeps a history now
+                log.warning("Library: the first save did not end well: %s", type(failed).__name__)
+                after = HISTORY_STAYS if library_state.why_no_history(base) is None else "Nothing was added."
+                raise ValueError(f"{_DID_NOT_WORK} {after}") from None
+        try:
+            return self._put(workspace_id, base, item, skills, prompts, old, replace, result)
+        except Exception as failed:
+            if not result.history:
+                raise
+            if isinstance(failed, AskFirst):
+                raise AskFirst(f"{failed} {HISTORY_STAYS}", failed.seen) from None
+            if isinstance(failed, ValueError):
+                raise ValueError(f"{failed} {HISTORY_STAYS}") from None
+            # The system's own words name paths: only the kind is kept.
+            log.warning("Library: an item could not be added after the first save: %s", type(failed).__name__)
+            raise ValueError(f"{_DID_NOT_WORK} {HISTORY_STAYS}") from None
+
+    def _pack_to_replace(self, workspace_id: int, item: Item, replace: bool | str) -> tuple[str, str] | None:
+        """The id and name of the design pack this one takes the place of; asked about until the person's yes."""
+        others = self._store.read(
+            "SELECT item_id FROM library_added WHERE workspace_id = ? AND kind = 'design-pack' AND item_id != ?",
+            (workspace_id, item.id),
+        ) if item.kind == DESIGN_PACK else []
+        if not others:
+            return None
+        old = others[0][0]
+        name = self.shelf.items[old].name if old in self.shelf.items else old
+        changed = self.states(workspace_id)[old]["seen"]
+        if not replace or (changed is not None and replace != changed):
+            raise AskFirst(
+                f'This Workspace already has the design pack "{name}". Adding "{item.name}" replaces it.'
+                + (" Its skill was changed after it was added, and the changes go too." if changed else ""), changed)
+        return old, name
+
+    def _prompts_to_save(self, workspace_id: int, item: Item) -> list[tuple[str, str]]:
+        """The item's prompts that are not saved yet. Refused when they do not all fit."""
         now = Prompts(self._store).prompts(workspace_id)
         saved, kept = {(prompt.name, prompt.words) for prompt in now}, len(now)
         # Added again because a prompt of it was deleted: one still there under another name is not saved twice.
@@ -650,43 +639,44 @@ class Library:
                 f"This Workspace already has {kept} saved prompts and keeps at most {MAX_PROMPTS}. "
                 "Delete some to add this."
             )
-        recorded = self._skills(workspace_id)
-        # The skills it writes: (skill folder, its files as path in the skill folder to bytes, skill item).
+        return prompts
+
+    def _skills_it_brings(self, workspace_id: int, item: Item) -> list[tuple[str, dict[str, bytes], str]]:
+        """The skills it writes: (skill folder, its files as path in the skill folder to bytes, skill item)."""
         skills: list[tuple[str, dict[str, bytes], str]] = []
         if item.kind == "skill":
             skills.append((item.id, {p: item.source(p).read_bytes() for p in item.adds}, item.id))
-        if item.kind == "design-pack":
-            files: dict[str, bytes] = {}
-            for path in item.adds:
-                if _pack_skill(path):
-                    files["/".join(path.split("/")[3:])] = item.source(path).read_bytes()
+        if item.kind == DESIGN_PACK:
+            files = {"/".join(p.split("/")[3:]): item.source(p).read_bytes() for p in item.adds if _pack_skill(p)}
             skills.append((_pack_skill(next(p for p in item.adds if _pack_skill(p))), files, item.id))
         also = [self.shelf.items[s] for s in item.skills if s not in self.added(workspace_id)]
-        for skill in also:
-            skills.append((skill.id, {p: skill.source(p).read_bytes() for p in skill.adds}, skill.id))
-        if old_pack is not None:
-            result.left = self._take_skill(workspace_id, base, old_pack, replace if isinstance(replace, str) else None)
-            self._forget(workspace_id, old_pack)
-            self._take_files(workspace_id, base, old_pack, result)
-            result.replaced = old_pack
-            recorded = self._skills(workspace_id)
+        return skills + [(skill.id, {p: skill.source(p).read_bytes() for p in skill.adds}, skill.id) for skill in also]
+
+    def _put(self, workspace_id: int, base: Path, item: Item, skills: list[tuple[str, dict[str, bytes], str]],
+             prompts: list[tuple[str, str]], old: tuple[str, str] | None, replace: bool | str, result: Added) -> Added:
+        """Write the item into the folder and record it; `old`: the design pack that makes place first."""
+        if old is not None:
+            result.left = self._take_skill(workspace_id, base, old[0], replace if isinstance(replace, str) else None)
+            self._forget(workspace_id, old[0])
+            self._take_files(workspace_id, base, old[0], result)
+            result.replaced = old[0]
+        recorded = self._skills(workspace_id)
         # The hash recorded for each skill: of the bytes checked here, before they land (`_record`).
         hashes: dict[str, str] = {}
         wrote: list[str] = []
         for name, files, owner in skills:
-            where = base.joinpath(*SKILLS, name)
-            if os.path.lexists(where):
-                if name in recorded or not as_recorded(where, _digest_of(files), skill_digest(where)):
+            if os.path.lexists(base.joinpath(*SKILLS, name)):
+                if _another_there(base, name, files, recorded):
                     if owner == item.id:
-                        taken = f'The design pack "{old_name}" was taken out. ' if result.replaced is not None else ""
-                        raise ValueError(f'{taken}There is already a skill called "{name}" in this folder. It was left as it is.')
+                        taken = f'The design pack "{old[1]}" was taken out. ' if old is not None else ""
+                        raise ValueError(taken + _THERE_ALREADY.format(name=name))
                     result.skipped.append(f".agents/skills/{name}")
                     continue
             elif not self._write_skill(base, name, files):
                 if owner == item.id:
-                    if result.replaced is not None:
+                    if old is not None:
                         raise ValueError(
-                            f'The design pack "{old_name}" was taken out, but "{item.name}" could not be added: '
+                            f'The design pack "{old[1]}" was taken out, but "{item.name}" could not be added: '
                             "the skills folder of this folder is not a plain folder."
                         )
                     raise ValueError("The skills folder of this folder is not a plain folder. Nothing was added.")

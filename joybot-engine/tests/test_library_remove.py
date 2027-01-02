@@ -58,7 +58,7 @@ def test_a_skill_git_wrote_with_other_line_ends_is_no_changed_skill_and_goes_wit
     (plain / "SKILL.md").write_bytes((plain / "SKILL.md").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     state = lib.states(BAKERY)["plain"]
     assert (state["why"], state["seen"]) == (None, None) and lib.trusted_folder(BAKERY) == as_trusted(workspace_folder)
-    assert lib.changed_skills() == []
+    assert lib.judged(BAKERY, workspace_folder)[1] == {"plain": "same"}
 
     assert lib.remove(BAKERY, "plain") is None
     assert not plain.exists()

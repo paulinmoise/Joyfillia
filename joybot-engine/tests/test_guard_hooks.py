@@ -2947,7 +2947,7 @@ def test_368_a_changed_skill_that_leads_its_first_file_to_a_sound_one_is_refused
     engine shuts out a link that leads out of a skill, but not one made after it first read the skill."""
     assert _served("plain-words")["success"]
     shop = world.out / "Shop"
-    shop.mkdir()
+    (shop / ".git").mkdir(parents=True)
     with world.books() as books:
         there = books.store.create_workspace("Shop", folder=str(shop))
     shelved.do(lambda lib: lib.add(there.id, "plain-words"))
@@ -2962,7 +2962,7 @@ def test_368_a_changed_skill_that_leads_its_first_file_to_a_sound_one_is_refused
 def test_368_another_workspace_s_link_to_a_sound_skill_does_not_stop_it(world, engine, shelved):
     """Review 378: the Shop's `.agents` made a link to the Bakery's: the Shop's record is broken, the Bakery's is not."""
     shop = world.out / "Shop"
-    shop.mkdir()
+    (shop / ".git").mkdir(parents=True)
     with world.books() as books:
         there = books.store.create_workspace("Shop", folder=str(shop))
     shelved.do(lambda lib: lib.add(there.id, "plain-words"))
@@ -3013,11 +3013,12 @@ def test_368_a_skill_the_library_took_off_and_added_again_itself_works(world, en
 
 
 def test_368_a_changed_skill_stops_no_other_skill(world, engine, shelved):
-    own = world.bakery / ".agents" / "skills" / "mine"
-    own.mkdir()
-    (own / "SKILL.md").write_text("---\nname: mine\ndescription: d\n---\nMy own.\n")
+    """Another of the Library's own: one put there by hand is refused since the ruling of 2 January 2027
+    (`test_skill_use.py`, brief 400)."""
+    shelved.do(lambda lib: lib.add(world.workspace.id, "decision-log"))
     shelved.skill.write_text("changed\n")
-    assert _use(engine, "mine").kind == "go" and _use(engine, "no-such-skill").kind == "go"
+    assert _served("decision-log")["success"]
+    assert _use(engine, "decision-log").kind == "go" and _use(engine, "no-such-skill").kind == "go"
 
 
 def test_368_a_changed_skill_s_name_found_elsewhere_in_the_folder_is_refused(world, engine, shelved):
@@ -3040,10 +3041,11 @@ def test_368_the_same_name_in_the_agent_s_own_skills_elsewhere_is_not_refused(wo
 
 
 def test_368_when_the_engine_cannot_say_which_skill_it_is_a_changed_one_holds_the_call(world, engine, shelved, monkeypatch):
+    """So does one nobody changed since the ruling of 2 January 2027 (`test_skill_use.py`, brief 400)."""
     from tools import skills_tool
 
     monkeypatch.delattr(skills_tool, "locate_skill")
-    assert _use(engine).kind == "go"  # nothing changed: the engine is not asked
+    assert _use(engine).kind == "refuse"
     shelved.skill.write_text("changed\n")
     assert _use(engine).kind == "refuse"
 

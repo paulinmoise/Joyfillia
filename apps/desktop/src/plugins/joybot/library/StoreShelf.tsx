@@ -4,7 +4,7 @@
 // Workspace after he has seen what it adds. Report it sends the item's id and his reason, nothing else.
 import { type ReactNode, useEffect, useState } from 'react'
 
-import type { Workspace } from '../brain/api'
+import { timedOut, type Workspace } from '../brain/api'
 import { t } from '../i18n'
 import { InstallSheet } from '../plugins/InstallSheet'
 import { installLook } from '../plugins/sheetApi'
@@ -17,7 +17,8 @@ import { Glass } from '../ui/components/Glass'
 import { IconCheck, IconDoc, IconFolder, IconGrid, IconPicture, IconSparkle } from '../ui/components/icons'
 import { MASCOT_NAMES } from '../ui/mascots/names'
 
-import { AsksToReplace } from './api'
+import { AddQuestion } from './AddQuestion'
+import { nextQuestion, NO_YES, type Question, type Yes } from './api'
 import {
   type Refusal,
   refusalOf,
@@ -60,7 +61,9 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
   const [said, setSaid] = useState<string[]>([])
   const [refusal, setRefusal] = useState<null | Refusal>(null)
   const [looked, setLooked] = useState<null | StoreLook>(null)
-  const [question, setQuestion] = useState<null | { seen: null | string; sentence: string }>(null)
+  const [asked, setAsked] = useState<null | (Question & { workspaceId: number })>(null)
+  // A yes about one Workspace's folder is never given to another's.
+  const question = asked && asked.workspaceId === target?.id ? asked : null
   const [reporting, setReporting] = useState(false)
 
   const failed = (error: unknown) => {
@@ -109,7 +112,7 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
     setSaid([])
     setRefusal(null)
     setLooked(null)
-    setQuestion(null)
+    setAsked(null)
     setChosenId(id)
   }
 
@@ -124,6 +127,7 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
   }
 
   const install = async (item: StorePage) => {
+    setAsked(null) // a yes is to what was looked at then, never to a new look
     setBusy(true)
     setSaid([])
     setRefusal(null)
@@ -160,23 +164,36 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
     }
   }
 
-  const add = async (replace: boolean | string = false) => {
+  const add = async (said: Yes = NO_YES) => {
     if (!looked || looked.kind === 'plugin' || !target) {
       return
     }
 
     setBusy(true)
-    setQuestion(null)
+
+    // The first save may take minutes: its question stays, and says that it runs.
+    if (!said.firstSave) {
+      setAsked(null)
+    }
 
     try {
-      await storeApi.add(looked.staged, target.id, replace)
-      setSaid([words.added(looked.item.name, target.name)])
+      const { added } = await storeApi.add(looked.staged, target.id, said.replace, said.firstSave)
+
+      setSaid([words.added(looked.item.name, target.name), ...(added.history ? [t.library.said.history] : [])])
+      setAsked(null)
       setLooked(null)
     } catch (error) {
-      if (error instanceof AsksToReplace) {
-        setQuestion({ sentence: error.message, seen: error.seen })
-      } else {
-        failed(error)
+      const next = nextQuestion(error, said)
+
+      setAsked(next && { ...next, workspaceId: target.id })
+
+      if (!next) {
+        if (said.firstSave && timedOut(error)) {
+          setRefusal({ sentence: t.library.history.noAnswer, findings: [] })
+        } else {
+          failed(error)
+        }
+
         setLooked(null)
       }
     } finally {
@@ -284,10 +301,9 @@ export function StoreShelf({ query, target }: { query: string; target: null | Wo
           <WhatItAdds
             busy={busy}
             looked={looked}
-            onAdd={() => void add()}
+            onAdd={() => void add(question?.yes)}
             onCancel={() => setLooked(null)}
-            onReplace={() => void add(true)}
-            question={question?.sentence ?? null}
+            question={question}
             target={target}
           />
         </Dialog>
@@ -452,15 +468,14 @@ function WhatItAdds({
   busy,
   question,
   onAdd,
-  onReplace,
   onCancel
 }: {
   looked: Exclude<StoreLook, { kind: 'plugin' }>
   target: null | Workspace
   busy: boolean
-  question: null | string
+  question: null | Question
+  /** The press that adds it, which is also the yes to an open question. */
   onAdd: () => void
-  onReplace: () => void
   onCancel: () => void
 }) {
   const { adds } = looked
@@ -523,17 +538,21 @@ function WhatItAdds({
           ))}
         </Part>
       )}
-      {question && <p className="text-body font-semibold">{question}</p>}
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel} variant="outline">
-          {words.notNow}
-        </Button>
-        {target?.folder && (
-          <Button disabled={busy} onClick={question ? onReplace : onAdd}>
-            {words.addTo(target.name)}
+      {question?.about === 'replace' && <p className="text-body font-semibold">{question.sentence}</p>}
+      {question?.about === 'history' ? (
+        <AddQuestion busy={busy} name={looked.item.name} onNo={onCancel} onYes={onAdd} />
+      ) : (
+        <div className="flex justify-end gap-2">
+          <Button onClick={onCancel} variant="outline">
+            {words.notNow}
           </Button>
-        )}
-      </div>
+          {target?.folder && (
+            <Button disabled={busy} onClick={onAdd}>
+              {words.addTo(target.name)}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
