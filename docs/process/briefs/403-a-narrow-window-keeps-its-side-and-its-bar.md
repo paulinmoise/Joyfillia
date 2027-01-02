@@ -84,3 +84,10 @@ Tests first, one commit for each of the three. No new dependency. No JavaScript 
 **Surprising:** the worktree had no packages; ran the documented set-up (frozen lockfile, no new dependency). Single test files take 1 to 6 minutes on this computer just now.
 
 ## Verification
+
+The orchestrator, 2 January 2027, `VERSION` 194 on the Owner's computer, real app.
+
+- Home and a Session with its preview open, at 1690, 1298, 900, 860, 800, 640, 500 and 400: the side and the bar are there at every width, nothing stands over the bar. Ctrl+B at 600 hides the side and brings it back. The focus outline of a button in the bar is whole. Roadmap seen at 640 and 400.
+- Changed after seeing it: between 860 and about 1,000 a Session's name was cut to "S..". The two rows now start under 1,000.
+- Types 0, lint 0 errors (438 warnings), screens 219 files with 2,810 passed, build 0; after the last change the shell's 37 files, 482 passed.
+- Left for a later brief: at 640 with the preview open the conversation is 100 px wide; the Roadmap's columns are squeezed under about 800. Library was not opened at a narrow width.
