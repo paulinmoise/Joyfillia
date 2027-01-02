@@ -173,6 +173,13 @@ describe('Mission', () => {
     expect(within(row('Find three suppliers')).getByText('prices.csv')).toBeTruthy()
   })
 
+  it('writes out the hidden signs of a handed-back file’s name and place', () => {
+    shows(page('working', { tasks: [task(1, 'Find three suppliers', 'frank', { status: 'done', files: ['/data/invoice\u202egpj.txt'] })] }))
+    render(<Mission />)
+
+    expect(within(row('Find three suppliers')).getByText('invoice[U+202E]gpj.txt').getAttribute('title')).toBe('/data/invoice[U+202E]gpj.txt')
+  })
+
   it('is never shown as working when one of its Tasks failed', () => {
     const tasks = [
       task(1, 'Find three suppliers', 'frank', { status: 'failed', failedReason: 'crashed' }),

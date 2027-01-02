@@ -104,6 +104,22 @@ def test_the_briefing_for_an_agent_with_no_workspace_points_at_company_memory():
     assert "You record into Company memory" in text and "Bakery" not in text
 
 
+def test_the_chief_of_staff_is_told_that_a_workspaces_own_notes_are_not_shown_to_her():
+    def told(names):
+        return (f"The notes of {names} are not shown to you: when the answer may stand there, "
+                "say so and offer to ask one of their Agents. Never say that nothing was noted.")
+
+    assert recall.unseen("default", [workspace(1, "Bakery\nshop", members=("frank",))]) == told("Bakery shop")
+    assert recall.unseen("default", [workspace(1, "Bakery"), workspace(2, "Farm")]) == told("Bakery and Farm")
+    many = [workspace(number, f"W{number}") for number in range(1, 12)]
+    assert recall.unseen("default", many) == told("W1, W2, W3, W4, W5, W6, W7, W8 and 3 more")
+    assert recall.unseen("default", []) == ""
+    assert recall.unseen("default", [workspace(1, "Bakery", readers=("default",))]) == ""
+    assert recall.unseen("default", [workspace(1, "Bakery", readers=("default",)), workspace(2, "Farm")]) == told("Farm")
+    assert recall.unseen("default", [workspace(1, "Bakery", members=("default",)), workspace(2, "Farm")]) == told("Farm")
+    assert recall.unseen("frank", [workspace(1, "Bakery", members=("frank",)), workspace(2, "Farm")]) == ""
+
+
 def test_the_briefing_tells_an_agent_in_no_workspace_that_it_cannot_record_yet():
     text = recall.briefing("teta", [workspace(1, "Bakery", members=("frank",))])
 

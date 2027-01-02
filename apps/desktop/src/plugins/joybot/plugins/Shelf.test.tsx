@@ -290,6 +290,14 @@ describe('Copy to change it', () => {
     expect(await screen.findByText(/Copied Notepad into Bakery, at plugins\/notepad-copy\./)).toBeTruthy()
   })
 
+  it('writes out the hidden signs of where it went', async () => {
+    api.copy.mockResolvedValue({ id: 'notepad-copy', path: 'plugins/a\u202eb' })
+    render(<Shelf />)
+    fireEvent.click(within(row('Notepad')).getByRole('button', { name: 'Copy to change it' }))
+
+    expect(await screen.findByText(/at plugins\/a\[U\+202E\]b\./)).toBeTruthy()
+  })
+
   it('asks which Workspace when none is open, and copies into the one picked', async () => {
     where.place = 'home'
     api.copy.mockResolvedValue({ id: 'notepad-copy', path: 'plugins/notepad-copy' })

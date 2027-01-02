@@ -567,6 +567,12 @@ export function setSidebarWidth(width: number) {
 // caller (titlebar, keybinds, session-search, reveal-file) inherits it instead
 // of re-deriving the narrow branch. Returns true when it handled the intent.
 function revealNarrowPane(id: string, mode: 'close' | 'open' | 'toggle'): boolean {
+  // JOYBOT: the sessions pane stays in the grid at every width (app/contrib/controller.tsx), so
+  // it has no overlay to drive: its toggles work the docked side, as in a wide window.
+  if (id === CHAT_SIDEBAR_PANE_ID) {
+    return false
+  }
+
   if (typeof window === 'undefined' || !matchesQuery(SIDEBAR_COLLAPSE_MEDIA_QUERY)) {
     return false
   }

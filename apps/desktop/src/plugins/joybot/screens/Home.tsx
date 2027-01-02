@@ -76,7 +76,7 @@ export function Home() {
   const staffed = reach === 'ready' && agents.length > 0
 
   return (
-    <div className="canvas-paper flex h-full min-h-0 flex-col overflow-y-auto p-3 pl-1.5 text-ink">
+    <div className="canvas-paper @container flex h-full min-h-0 flex-col overflow-y-auto p-3 pl-1.5 text-ink">
       <div
         className={cn(
           'flex w-full flex-1 flex-col items-center gap-6 pt-[34px] pr-1 pl-3',
@@ -103,7 +103,8 @@ export function Home() {
           </Glass>
         ) : (
           <>
-            <div className="flex w-full shrink-0 gap-3.5">
+            {/* Brief 403: three columns need about 760px of page; with less they stand one under the other. */}
+            <div className="flex w-full shrink-0 flex-col gap-3.5 @[760px]:flex-row">
               <NeedsYou
                 agents={agents}
                 answers={answers}
@@ -150,7 +151,7 @@ export function Home() {
 
 function Card({ children, hero, title, trailing }: { children: ReactNode; hero?: boolean; title: string; trailing?: ReactNode }) {
   return (
-    <Glass className="flex min-w-0 flex-1 basis-0 flex-col gap-3 px-5 pt-[18px] pb-4" level={hero ? 'hero' : 'panel'}>
+    <Glass className="flex min-w-0 flex-col gap-3 px-5 pt-[18px] pb-4 @[760px]:flex-1 @[760px]:basis-0" level={hero ? 'hero' : 'panel'}>
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <h2 className="font-display text-title font-semibold">{title}</h2>

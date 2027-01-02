@@ -313,11 +313,33 @@ def price(model: str, provider: str, base_url: str, usage: Mapping | None) -> fl
         tokens = {name: usage.get(name) if isinstance(usage.get(name), int) else 0 for name in _TOKENS}
         estimate = estimate_usage_cost(model, CanonicalUsage(**tokens), provider=provider, base_url=base_url)
         # A call on a subscription plan comes back as "$0, included". It has no amount of its own.
-        if estimate.amount_usd is None or getattr(estimate, "status", "") == _ON_PLAN:
+        if getattr(estimate, "status", "") == _ON_PLAN:
             return None
+        if estimate.amount_usd is None:
+            from agent.usage_pricing import get_pricing_entry  # only here: a price that is known needs no list
+
+            return 0.0 if _is_free(get_pricing_entry(model, provider=provider, base_url=base_url)) else None
         return float(estimate.amount_usd)
     except Exception:
         return None
+
+
+_RATES = ("input", "output", "cache_read", "cache_write")
+_OWN_LISTS = frozenset({"openrouter-models-api", "openai-compatible-models-api"})
+"""Hermes's names for a price list read from the one who serves the model. Its other lists are looked up by a bare
+name that two models may share, so they are no proof that a model is free."""
+
+
+def _is_free(entry: Any) -> bool:
+    """Whether the price list says that model costs nothing: $0 for words in and for words out, and no other price
+    above $0. Hermes calls a free model's call unknown as soon as it reads from the cache, whose price such a list
+    leaves out; the Owner was then told of calls that no Budget counts."""
+    if entry is None or entry.pricing_version not in _OWN_LISTS:
+        return False
+    if entry.input_cost_per_million is None or entry.output_cost_per_million is None:
+        return False
+    rates = [getattr(entry, f"{rate}_cost_per_million{above}") for rate in _RATES for above in ("", "_above")]
+    return not any([*rates, entry.request_cost])
 
 
 _ON_PLAN = "included"

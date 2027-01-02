@@ -199,12 +199,13 @@ registry.registerMany([
     // String fallback only (menus, drag ghosts); the tab itself renders
     // `tabTitle` below so the strip follows `display.language` once it loads.
     title: translateNow('sidebar.sessions'),
-    // Collapsible: leaves the grid on narrow viewports (edge overlay instead).
     // dock: where a RE-ADOPTED pane lands (healed from a stale dismissal) —
     // its default-ish spot beside main, not a random same-placement stack.
     data: {
       placement: 'left',
-      collapsible: true,
+      // JOYBOT: never taken out of the grid. This pane holds JoyBot's side and the bar over the
+      // work, and below 640px a pane that leaves the grid leaves an empty window (brief 403).
+      collapsible: false,
       dock: { pane: 'workspace', pos: 'left' },
       revealAliases: ['chat-sidebar'],
       // Standing chrome: no close gestures at all — the tab is shown/hidden

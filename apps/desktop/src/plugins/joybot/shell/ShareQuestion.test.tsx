@@ -21,6 +21,7 @@ const row = (more: Record<string, unknown>) => ({
 
 const ENV = row({ path: '.env', kind: 'key-name', sentence: 'A file by this name usually holds keys or passwords.' })
 const RAR = row({ path: 'photos/cakes.rar', kind: 'unreadable', sentence: 'Joyfillia cannot check this kind of file.' })
+const HIDDEN = row({ path: 'invoice\u202egpj.txt', inside: 'a\u202eb' })
 const question = (more: Record<string, unknown> = {}) => ({ shared: 0, ask: { id: 'q1', saves: 2, found: [ENV], unseen: [], rest: true, ...more } })
 
 /** What each press of Share is answered, in turn. */
@@ -228,5 +229,14 @@ describe('the question before a key goes online', () => {
     await waitFor(() => expect(shares()).toHaveLength(2))
     expect(await screen.findByRole('button', { name: 'and 4 more' })).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Share anyway' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('a file with a hidden sign in its name', () => {
+  it('is named with the sign written out', async () => {
+    const dialog = await asked(question({ found: [HIDDEN] }))
+
+    expect(dialog.textContent).toContain('invoice[U+202E]gpj.txt (a[U+202E]b)')
+    expect(dialog.textContent).not.toContain('\u202e')
   })
 })

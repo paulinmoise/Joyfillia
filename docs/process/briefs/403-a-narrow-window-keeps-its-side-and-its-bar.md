@@ -64,6 +64,30 @@ Tests first, one commit for each of the three. No new dependency. No JavaScript 
 
 ## Report
 
-(30 lines at most.)
+**All three items are written and pushed:** `0e472c46409` (pane), `5a6787c73a7` (Home), `28d91d808a2` (bar). Solves today's problem: by its tests; **not seen on the app**. Next change: easier (one height, `--joy-head`).
+
+**Item 1.** `collapsible: false` on `sessions`. Read by `tree-split.tsx`, `tree-group.tsx`, `store.ts` `shownPanesInGroup`, `narrow-overlays.tsx`; no menu "Hide" reads it. Ctrl+B below 640 would have gone dead (`store/layout.ts` `revealNarrowPane`): fixed and tested. The edge overlay and its hover are gone; the side is always there. The engine's titlebar buttons in a browser host still send the overlay event; JoyBot's skin hides them.
+
+**Item 2.** Home's page is a `@container`: three columns from 760 px of page, else stacked, "Needs you" first.
+
+**Item 3.** Below 860 px the bar is a two-row grid; `--joy-head` is 118 px there, 78 above. The break, and every width at which words go, are in `ui/shell.css` (860 is written there as `max-width: 859px` and `min-width: 860px`).
+- One difference between the break and 1360: from 860 to about 900, on a Session with tools, "Search" is its picture. By my sums the title had almost no room there.
+- Rows of two: the list button is in the button row, before the tools. Buttons are 32 px in the narrowest windows (about 400 to 480). The Agent's note hides when there is no room for it.
+- A page's own controls (Roadmap, Library) scroll sideways in the button row.
+- The widths are sums, not measured: the test runner draws no stylesheet. Please look at 400 with a preview open first.
+
+**Item 4, by reading, at 600 and below:** Brain runs off (a fixed 328 px column). Roadmap's five columns squeeze together. Library's two-column view squeezes the first column. Settings and Inbox hold at 600 and run off near 450. Loops' rows get crowded. Session: not judged.
+
+**Checks run:** the new tests red (fix removed) then green. `narrow-window` + `Home`: 49 passed. `Bar.narrow` + `Bar` + `ToolPanel`: 46 passed; after an attribute-order lint fix, `Bar.narrow` + `Bar`: 25 passed. The hook's lint passes. The engine's diff prints nothing.
+**Not run:** typecheck, full lint, the whole plugin set, the contrib, store and pane-shell sets.
+
+**Surprising:** the worktree had no packages; ran the documented set-up (frozen lockfile, no new dependency). Single test files take 1 to 6 minutes on this computer just now.
 
 ## Verification
+
+The orchestrator, 2 January 2027, `VERSION` 194 on the Owner's computer, real app.
+
+- Home and a Session with its preview open, at 1690, 1298, 900, 860, 800, 640, 500 and 400: the side and the bar are there at every width, nothing stands over the bar. Ctrl+B at 600 hides the side and brings it back. The focus outline of a button in the bar is whole. Roadmap seen at 640 and 400.
+- Changed after seeing it: between 860 and about 1,000 a Session's name was cut to "S..". The two rows now start under 1,000.
+- Types 0, lint 0 errors (438 warnings), screens 219 files with 2,810 passed, build 0; after the last change the shell's 37 files, 482 passed.
+- Left for a later brief: at 640 with the preview open the conversation is 100 px wide; the Roadmap's columns are squeezed under about 800. Library was not opened at a narrow width.
