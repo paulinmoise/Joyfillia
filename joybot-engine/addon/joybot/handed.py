@@ -493,6 +493,17 @@ class Read:
     only_runs: bool = False        # it does nothing but run the lines it hands on (`lines`), each judged in its turn
     defined: tuple[str, ...] = ()  # of `lines`, those it only defines, to run later (`git config alias.co …`)
     hidden: bool = False           # an arrow stands among its words: `lines` holds it once more, freed of it
+    same: str = ""                 # that one of `lines`, where nothing is left to free in it: this very command
+
+    def level(self, line: str, depth: int) -> int:
+        """How deep one of `lines` is, this command standing at `depth`: one deeper, as it is handed on; the command
+        itself, written with its arrows last, is handed to nobody and takes no level (brief 409). The one place that
+        says so: a reader that counted otherwise would pass over what another takes for read."""
+        return depth + (line != self.same)
+
+    def handed_on(self, depth: int) -> list[tuple[str, int]]:
+        """Each of `lines` with its level, those past `MAX_DEPTH` left out (`untold` asks for them: `TOO_DEEP`)."""
+        return [(line, level) for line in self.lines if (level := self.level(line, depth)) <= MAX_DEPTH]
 
 
 UNIX_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "fish", "ash", "mksh", "csh", "tcsh", "yash"})
@@ -1689,6 +1700,8 @@ def read(words: list[str], here: str | None = None, *, files: bool = True, line:
         ahead = words[:len(words) - len(rest)] if words[len(words) - len(rest):] == rest else through.assigned
         made.append(program_words.rewritten([*(ahead if whole is rest else ()), *freed]))
         common["hidden"] = True
+        if whole is words and all(program_words.arrows_behind(one) == one for one in commands(made[-1])):
+            common["same"] = made[-1]  # so a reading that takes no level ends after one
     if (found is None or not found.untold) and rest and _settings_run(rest, through.assigned):
         names = " ".join(one.split("=", 1)[0] for one in through.assigned)
         found = Read(words=[], untold=NOT_OPENED.format(name=names), from_file=True)
@@ -2241,10 +2254,10 @@ def _untold(text: str, here: str | None, files: bool, depth: int) -> _Seen:
         if found.words and program(found.words[0]) in _MOVERS:
             moved = True
         for line in found.lines:
-            if depth + 1 > MAX_DEPTH:
+            if found.level(line, depth) > MAX_DEPTH:
                 why, part = TOO_DEEP, shown
                 break
-            inner = _untold(line, None if moved else here, files, depth + 1)
+            inner = _untold(line, None if moved else here, files, found.level(line, depth))
             reads += inner.reads
             written += inner.written
             opened += [(path, shown, number, at_once or started) for path, _, number, started in inner.opened]

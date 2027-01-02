@@ -83,9 +83,8 @@ def _commands(text: str, here: str | None, depth: int = 0) -> Iterable[list[str]
             continue
         read = handed.read(words, here, files=False)
         yield read.words or words
-        if depth < handed.MAX_DEPTH:
-            for inner in read.lines:
-                yield from _commands(inner, here, depth + 1)
+        for inner, level in read.handed_on(depth):
+            yield from _commands(inner, here, level)
 
 
 def _changed_words(words: list[str], reads: bool) -> list[str]:

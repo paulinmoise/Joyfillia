@@ -964,6 +964,39 @@ def test_356_a_start_holds_nothing_against_what_was_done_before_it(tmp_path, lin
     assert handed.reading(line, here) == ("", ""), line
 
 
+_THREE = 'cmd //c cmd //c cmd //c "{}"'
+
+
+@pytest.mark.parametrize(("line", "card"), [
+    ("echo x> {o}\\theirs.txt", "Owner"), ("echo x>{o}\\theirs.txt", "Owner"), ("git push>log", "send"),
+    ("git push> log", "send"), ("git 2>&1 push origin main", "send"), ("cargo>log publish", "send"),
+    ("pip >log install x", "nstall"), ("git >log clean -fdx", "delete"),
+])
+def test_409_a_command_freed_of_its_arrows_takes_no_level_and_is_read_by_every_rule(at_work, owner, line, card):
+    """The suite over 195: `echo x> FILE` three deep said "cannot read", for the same command read once more, its arrow
+    last, took a fourth level. It takes none, in any reader: or the verb stuck to an arrow there would be seen by none."""
+    for command in (_THREE, 'cmd //c "{}"', "{}"):
+        command = command.format(line.replace("{o}", str(owner)))
+        answer = run(command)
+        assert answer is not None and answer["action"] == "approve", command
+        assert "cannot read" not in answer["message"] and card.lower() in answer["message"].lower(), (command, answer["message"])
+
+
+def test_409_a_fourth_level_still_cannot_be_read(at_work):
+    for line in ("echo x> f", "git push>log", "ls"):
+        answer = run(f"cmd //c {_THREE.format(line)}")
+        assert answer is not None and handed.TOO_DEEP in answer["message"], line
+
+
+@pytest.mark.parametrize("line", ["echo x> f", "git 2>&1 push>log", ">o rm f", "sudo >log git push", "a<b <c >d 2>&1 e # >f", "xh -a '<me>' h<f", "x >| f y"])
+def test_409_a_freed_command_has_nothing_left_to_free(line):
+    """So a reading that takes no level ends after one."""
+    [words] = handed.commands(line)
+    read = handed.read(words)
+    assert read.same in read.lines and read.handed_on(3) == [(read.same, 3)]
+    assert not any(handed.read(one).hidden for one in handed.commands(read.same))
+
+
 def test_409_a_command_of_no_words_reads_as_nothing():
     read = handed.read([])  # `(New-Object X).Y()`: the actions' own lexer hands on an empty command between two brackets
     assert not read.words and not read.lines and not read.untold

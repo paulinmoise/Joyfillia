@@ -1494,8 +1494,8 @@ def _commands_of(text: str, depth: int, here: str | None = None) -> tuple[folder
         if depth < handed.MAX_DEPTH:
             for line in handed.read(piece.words, here).lines:
                 found += _commands(line, depth + 1, here)
-    for line in folder_rules.freed(text):
-        found += _commands(line, depth + 1, here)
+    for line, level in folder_rules.freed(text, depth):
+        found += _commands(line, level, here)
     return tuple(found)
 
 
@@ -1550,9 +1550,9 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
     substituted = "`" in text or "$(" in text
     handed_over, places = set(), {reading.here: None}
 
-    def inside(line: str, here: str | None, piped: bool) -> None:
+    def inside(line: str, here: str | None, piped: bool, level: int = depth + 1) -> None:
         shell = _Reading(here=here, made=reading.made, walk=reading.walk)
-        _read_line(line, shell, fed=piped, depth=depth + 1)
+        _read_line(line, shell, fed=piped, depth=level)
         reading.paths += shell.paths
         reading.unknown += shell.unknown
         reading.made = reading.made or shell.made
@@ -1627,9 +1627,9 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
                 else:
                     reading.paths += matched
     # `git &>log clean -fdx`: this lexer splits at the `&`. Where in the line it stood is not known, so each folder counts.
-    for line in folder_rules.freed(text):
+    for line, level in folder_rules.freed(text, depth):
         for here in dict.fromkeys([*places, reading.here]) if line not in handed_over else ():
-            inside(line, here, fed)
+            inside(line, here, fed, level)
 
 
 def _the_shells_own(word: str, *, last: bool) -> bool:

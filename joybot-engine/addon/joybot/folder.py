@@ -757,17 +757,18 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
         for (line, inner), defined in lines.items():
             inside = _commands(line, depth + 1, here, inner)
             found += [replace(one, defined=True) for one in inside] if defined else inside
-    for line in freed(text):
-        found += _commands(line, depth + 1, here, shell)
+    for line, level in freed(text, depth):
+        found += [replace(one, top=False, plain=False) for one in _commands(line, level, here, shell)]
     return found
 
 
-def freed(text: str) -> list[str]:
+def freed(text: str, depth: int) -> list[tuple[str, int]]:
     """The lines a command line hands on where an arrow hides a word (`handed.Read.hidden`), by the one lexer. The two
     readers that give plain words (`_both_readings`, `actions._lex`) split at the `&` of `npm &>log install x`, and cannot
-    tell an arrow in front (`>o rm f`) from a page's tag: they read these beside their own (brief 409)."""
+    tell an arrow in front (`>o rm f`) from a page's tag: they read these beside their own (brief 409), each at its level (`handed.Read.level`)."""
     commands = handed.commands(text) if "<" in text or ">" in text else []
-    return [line for words in commands if words and (read := handed.read(words, files=False)).hidden for line in read.lines]
+    return [(line, read.level(line, depth)) for words in commands
+            if words and (read := handed.read(words, files=False)).hidden for line in read.lines]
 
 
 def _command_text(args: Any) -> str:
