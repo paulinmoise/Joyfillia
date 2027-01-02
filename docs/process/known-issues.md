@@ -1343,3 +1343,8 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **Files draws a name with a hidden sign as it pretends to be:** `invoice`, U+202E, `gpj.txt` shows as "invoicetxt.jpg". The cards already draw `[U+202E]`.
 - **Joyfillia's own mark `.joyfillia-notes` is listed in Files.**
 - **At Home, Quick actions finds no saved prompt and does not say why** (they belong to a Workspace).
+- **A Workspace's badge is pink in "New Mission" and blue in the list** (Evening cakes, "E"). One Workspace, one colour. Small.
+
+## Our other pages in a window under 640 px (2 January 2027, by reading, brief 403; open, owner: the orchestrator)
+
+- The Brain runs off (a fixed column of 328 px); the Roadmap's five columns squeeze into each other; the Library's second column (280 px) squeezes the first; Settings and the Inbox wrap well at 600 and run off near 450; the rows of Loops get crowded. Not seen on the app yet.
