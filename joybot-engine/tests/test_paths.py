@@ -546,6 +546,15 @@ def test_on_windows_a_drive_relative_name_is_never_told(windows):
     assert paths.where("\\Users\\Alice Smith\\Kigali Cakes\\x", W, base="D:\\x").verdict is OUTSIDE
 
 
+def test_the_shells_drive_path_is_written_as_the_drive_on_windows_only(monkeypatch):
+    as_windows(monkeypatch)
+    for given, whole in (("/c/Users/x.md", "C:\\Users/x.md"), ("/C/x", "C:\\x"), ("/c", "C:\\"), ("/cakes/x", "/cakes/x"),
+                         ("c/x", "c/x"), ("//c/x", "//c/x"), ("C:/x", "C:/x"), ("", "")):
+        assert paths.shell_drive(given) == whole, given
+    monkeypatch.setattr(system, "is_windows", lambda: False)
+    assert paths.shell_drive("/c/x") == "/c/x"
+
+
 def test_on_windows_the_shells_drive_path_is_also_read_as_the_drive(windows):
     found = paths.where("/c/Users/Alice Smith/Kigali Cakes/x", W, base=W)
 

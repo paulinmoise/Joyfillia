@@ -9,6 +9,7 @@ reading, whatever the program's name. The lines are the reviewer's "cost" (lines
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 from conftest import part
@@ -196,6 +197,96 @@ def test_a_member_standing_outside_is_asked_for_a_write_inside_and_refused_the_w
         if answer.get("action") != ("block" if refused else "approve"):
             let_through.append((what, answer.get("action")))
     assert let_through == []
+
+
+# ── beside the Missions' folders, and in a Task's own (brief 407) ────────────────────────────────────────────────
+
+
+@pytest.fixture
+def missions(person, monkeypatch):
+    """`~/Joyfillia/Missions/Mission-1` with a Task's folder and the one before it, whose report it reads."""
+    monkeypatch.setattr(part("low"), "agents_place", lambda: person["home"] / "Joyfillia" / "Agents")
+    earlier, mine, _review = map(Path, part("task_folders").make(1, ["Report", "Site"], data_folder=person["root"]))
+    (earlier / "report").mkdir()
+    (earlier / "report" / "market-report.md").write_text("# The market\n")
+    (earlier / "data.csv").write_text("b,2\na,1\n")
+    (mine / "img").mkdir()
+    (mine / "index.html").write_text("<p>cakes</p>\n")
+    (mine / "notes.md").write_text("notes\n")
+    return {**person, "earlier": earlier, "mine": mine}
+
+
+def _at_work_in(person, folder, monkeypatch):
+    """gina at work on the Task whose recorded folder is `folder`."""
+    store = BrainStore(person["root"] / "joybot")
+    store.write(lambda db: part("mission_books")._record_folders(db, {"t_407": str(folder)}, "2027-01-02T00:00:00Z"))
+    store.close()
+    _as(person, monkeypatch, "gina")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_407")
+    monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(folder))
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(folder))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: (
+        lambda path: os.path.normpath(path if os.path.isabs(path) else os.path.join(str(folder), path))))
+
+
+def ordinary_in_a_task(missions):
+    """What a Task does in its own folder, and reads in the one before it."""
+    mine, earlier = missions["mine"].as_posix(), missions["earlier"].as_posix()
+    commands = [
+        # Its own files, by every name for them.
+        "ls", "ls -la .", "cat notes.md", "echo x > report.md", "echo x >> ./report.md", "mkdir -p report/img",
+        "printf 'x' > report/market-report.md", "cp notes.md copy.md", "mv copy.md img/", "rm img/copy.md", "rm -rf img", "rm -rf ./*",
+        "touch a.txt b.txt", "sed -i s/a/b/ index.html", "tee log.txt < notes.md", f'echo x > "{mine}/report.md"',
+        f'rm "{mine}/notes.md"', f'cd "{mine}" && echo x > report.md', "cd $HERMES_KANBAN_WORKSPACE && echo x > report.md",
+        "echo x > $HERMES_KANBAN_WORKSPACE/report.md", 'echo x > "$PWD/report.md"', "cd img && echo x > ../report.md",
+        "echo x > img/../report.md", 'F=report.md; echo x > "$F"', 'for f in *.md; do cp "$f" "img/$f"; done',
+        "tar czf site.tgz .", "tar xf site.tgz", "unzip pack.zip", "zip -r site.zip img", "git init", "git status", "git add -A",
+        'git commit -m "save work"', "git checkout -b draft", f'git -C "{mine}" status',
+        "find . -name '*.md'", "find . -name '*.tmp' -delete", "ln notes.md also.md", "chmod u+w notes.md",
+        'python -c "print(1)"', "python -c \"open('report.md', 'w').write('x')\"",
+        "python -c \"import os; print(os.listdir('.'))\"", "npm install", "npm run build", "make", "npm run build > build.log 2>&1",
+        # Text that looks like a climb and is none.
+        "sed -i 's#../img/#img/#g' index.html", "sed 's|img/|../img/|g' index.html", "sed 's#\\.\\./##' index.html > clean.html",
+        "awk '{gsub(\"img/\", \"../img/\"); print}' index.html > clean.html",
+        "echo '<img src=\"../img/a.png\">' >> index.html", "grep -n '../img' index.html",
+        "python -c \"open('index.html', 'w').write('<img src=../img/a.png>')\"",
+        # The Task before it, read.
+        f'cat "{earlier}/report/market-report.md"', "cat ../1-Report/report/market-report.md", f'ls -la "{earlier}"', "ls ..",
+        f'cp "{earlier}/data.csv" .', "cp -r ../1-Report/report earlier", f'sort "{earlier}/data.csv" > sorted.csv',
+        "sort < ../1-Report/data.csv > sorted.csv", f'python read.py "{earlier}/data.csv"', "D=../1-Report; cat $D/data.csv",
+        "grep -rn market ..", "find .. -name '*.md'", "wc -l ../1-Report/data.csv | tee count.txt", "diff notes.md ../1-Report/data.csv",
+        "cd ../1-Report && cat data.csv", "cat ../1-Report/data.csv | python count.py > counted.csv",
+    ]
+    return [
+        *(("terminal", {"command": command}) for command in commands),
+        ("write_file", {"path": "report.md", "content": "See ../1-Report/report/market-report.md"}),
+        ("write_file", {"path": str(missions["mine"] / "report" / "new.md"), "content": "x"}),
+        ("patch", {"mode": "replace", "path": "index.html", "old_string": "img/", "new_string": "../img/"}),
+        ("read_file", {"path": str(missions["earlier"] / "data.csv")}),
+        ("search_files", {"pattern": "market", "path": ".."}),
+        ("text_to_speech", {"text": "hello", "output_path": str(missions["mine"] / "hello.mp3")}),
+        ("kanban_complete", {"summary": "Done.", "artifacts": ["report.md", str(missions["earlier"] / "data.csv")]}),
+    ]
+
+
+def test_a_task_at_work_in_its_own_folder_is_answered_as_if_the_rule_were_not_there(missions, monkeypatch):
+    """Brief 407: no new question and no new refusal, for a Task in its own folder or reading the one before it."""
+    _at_work_in(missions, missions["mine"], monkeypatch)
+    calls = ordinary_in_a_task(missions)
+
+    answers = [_call(tool, args) for tool, args in calls]
+    monkeypatch.setattr(guard.own_rules, "task_verdict", lambda *args, **more: None)
+    before = [_call(tool, args) for tool, args in calls]
+
+    changed = [(args, now, then) for (_tool, args), now, then in zip(calls, answers, before) if now != then]
+    assert changed == []
+
+
+@pytest.mark.parametrize("agent", ["gina", "frank"])
+def test_ordinary_work_in_a_home_that_holds_the_missions_goes(missions, monkeypatch, agent):
+    _as(missions, monkeypatch, agent)
+    stopped = [(args, answer) for tool, args in ordinary(missions) if (answer := _call(tool, args)) is not None]
+    assert stopped == []
 
 
 def test_a_file_moved_into_a_folder_above_names_no_workspace(person, monkeypatch):

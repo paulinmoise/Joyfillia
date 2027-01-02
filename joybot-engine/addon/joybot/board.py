@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import task_folders
+from . import paths, task_folders
 from .missions import NoTaskFolder, Plan, PlannedTask, TaskState
 from .outside import UNCHECKED
 
@@ -332,11 +332,12 @@ def _own_folder(kb: Any, task: Any) -> Path | None:
 
 def _file_named(name: object, own: Path | None) -> Path | None:
     """The file an Agent means by a name it handed over, links followed. A name that is no whole path is from the Task's
-    own folder, where the Agent stood when it wrote it, and never leads out of it; with no such folder it is none."""
+    own folder, where the Agent stood when it wrote it, and never leads out of it; with no such folder it is none. A
+    whole path may be written the way Git Bash prints it (`/c/Users/…`; review 408, N6)."""
     if not isinstance(name, str) or not name.strip():
         return None
     try:
-        path = Path(name.strip()).expanduser()
+        path = Path(paths.shell_drive(name.strip())).expanduser()
         if path.is_absolute():
             return path.resolve()
         inside = None if own is None else (own / path).resolve()

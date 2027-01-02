@@ -409,6 +409,62 @@ def test_a_link_among_the_tasks_folders_is_what_it_leads_to(data, labels, tmp_pa
     assert not task_folders.is_one(made.parent / "9-Led-away", data)
 
 
+def test_a_mission_gets_ninety_nine_folders_and_no_more(data, labels):
+    """Its first Plan, and one for each time it was sent back or its hand-over failed (review 408: no test held it)."""
+    for number in range(1, 99):
+        (place() / ("Mission-5" if number == 1 else f"Mission-5-{number}")).mkdir(parents=True)
+
+    last = task_folders.make(5, ["Report"], data_folder=data)
+    assert Path(last[0]).parent.name == "Mission-5-99"
+    with pytest.raises(missions.NoTaskFolder):
+        task_folders.make(5, ["Report"], data_folder=data)
+    assert len(names(place())) == 99
+
+
+def test_a_mission_folder_that_cannot_be_made_is_tried_by_one_name_only(data, labels, monkeypatch):
+    """Nothing took the name meanwhile, so no other name would do better (review 408: no test held it)."""
+    tried = []
+    monkeypatch.setattr(task_folders, "hold", lambda folder, **_: tried.append(folder.name))
+
+    with pytest.raises(missions.NoTaskFolder):
+        task_folders.make(5, ["Report"], data_folder=data)
+
+    assert tried == ["Mission-5"]
+
+
+# ── a folder that became a link (brief 407) ──────────────────────────────────
+
+
+@pytest.mark.parametrize("at", ["the Task's folder", "the Mission's folder"])
+def test_a_recorded_folder_that_became_a_link_is_told_and_one_that_is_its_own_or_gone_is_not(data, labels, tmp_path, at):
+    made = Path(task_folders.make(5, ["Report"], data_folder=data)[0])
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / made.name).mkdir(parents=True)
+    assert task_folders.led_away(str(made)) is None
+    if at == "the Mission's folder":
+        made.parent.rename(tmp_path / "moved away")
+        assert task_folders.led_away(str(made)) is None, "gone"
+        lead_to(made.parent, elsewhere)
+    else:
+        made.rmdir()
+        assert task_folders.led_away(str(made)) is None, "gone"
+        lead_to(made, elsewhere)
+
+    assert task_folders.led_away(str(made)) == (
+        f"JoyBot: this Task's folder, {made}, has become a link to another folder, so the Task was not started and nothing "
+        "was written. Remove the link, then start the work again from the Mission.")
+
+
+def test_a_folder_made_before_or_by_hand_is_never_told_to_be_a_link(data, labels, tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    earlier = data / "kanban" / "joyfillia-tasks" / "mission-1-0123456789abcdef"
+    lead_to(earlier, elsewhere)
+
+    for folder in (None, "", str(earlier), str(elsewhere)):
+        assert task_folders.led_away(folder) is None, folder
+
+
 # ── a folder that is gone when its Task starts ───────────────────────────────
 
 

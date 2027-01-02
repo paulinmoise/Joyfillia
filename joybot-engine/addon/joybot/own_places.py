@@ -88,6 +88,9 @@ disk cannot write long: each is held. A pattern is matched here entry by entry a
 cannot be looked at in time is not checked, and the call is refused in the words for that (`NOT_CHECKED`, which
 tells the Agent to tell the Owner). Text in a field whose line says it is text opens nothing, at any length.
 
+The folders of the Missions' Tasks (brief 407), by the same reader too: `task_verdict`, where every Agent reads and only
+the one at work on a Task writes in that Task's folder.
+
 Every Workspace's notes and skills (brief 196, review 191's finding 1), judged by the same reader and the same
 spellings, wherever the Agent stands: `workspace_verdict`, asked by the guard where the store is open. The
 Workspace the work stands in is left to stage 4's rule there (`folder.outside`: notes refused, skills asked); a
@@ -137,13 +140,17 @@ its Agents read as instructions, for its Member; anything else in it, for its Me
 SELF, SELF_THEIRS, OVER, OVER_THEIRS = "self", "self-theirs", "over", "over-theirs"
 """A Workspace's folder itself, or a folder above it: for its Member, for any other Agent (send back 1 of review 202:
 the folder is the place, not only the names in it)."""
-_RANK = {SECRET: 13, OTHER: 12, THEIRS: 11, SELF_THEIRS: 10, OVER_THEIRS: 9, NOTES: 8, OWN: 7, RUN: 6, ABOVE: 5, SELF: 4,
-         OVER: 3, ASK: 2, INSIDE: 1}
-READ_ONLY = (OWN, NOTES, THEIRS, ASK, INSIDE, SELF, SELF_THEIRS)
+TASKS, OVER_TASKS = "tasks", "over-tasks"
+"""The Missions' place (`low.missions_place`) and everything in it but the folder of the Task at work; a folder above
+it (brief 407, `task_verdict`)."""
+_RANK = {SECRET: 13, OTHER: 12, THEIRS: 11, TASKS: 11, SELF_THEIRS: 10, OVER_THEIRS: 9, OVER_TASKS: 9, NOTES: 8, OWN: 7,
+         RUN: 6, ABOVE: 5, SELF: 4, OVER: 3, ASK: 2, INSIDE: 1}
+READ_ONLY = (OWN, NOTES, THEIRS, ASK, INSIDE, SELF, SELF_THEIRS, TASKS)
 """Kinds a reader may read and nothing else may name."""
-HOLDING = (SELF, SELF_THEIRS, OVER, OVER_THEIRS)
+_ABOVE_A_SPACE = (OVER, OVER_THEIRS, OVER_TASKS)
+HOLDING = (SELF, SELF_THEIRS, *_ABOVE_A_SPACE)
 """A Workspace's folder or a folder above it: a program that deletes, moves or renames it takes the whole Workspace."""
-WORKSPACE_KINDS = (NOTES, THEIRS, ASK, INSIDE, *HOLDING)
+WORKSPACE_KINDS = (NOTES, THEIRS, ASK, INSIDE, TASKS, *HOLDING)
 _ASKED = (ASK, INSIDE, SELF, OVER)
 """The kinds of a Member standing outside its Workspace: the Owner is asked."""
 REMOVERS = frozenset({
@@ -292,6 +299,11 @@ CANNOT_TELL = (
 )
 """Where the net around a Workspace's notes and skills cannot tell (brief 218; the ledger, 26 November): the card
 where somebody watches, the refusal where nobody does. Never 183's words about Joyfillia's own files."""
+TASKS_REFUSED = (
+    "JoyBot: {path} belongs to a Mission's Task, and only the Agent at work on that Task changes it. Read it if you "
+    "need it, and write in your own folder."
+)
+"""Brief 407 (sentence 3 of brief 406): a change in `Missions` by any Agent but the one at work on that very Task."""
 UNPACK_REFUSED = (
     'JoyBot: that command unpacks files into the folder of the Workspace "{workspace}", or a folder that holds it, '
     "and this Agent is not a Member of it, so it is not run. Nothing was done. Tell the Owner what you wanted to do; "
@@ -516,11 +528,35 @@ def _forms(path: str) -> set[str]:
 
 
 class Space(NamedTuple):
-    """One Workspace as the calling Agent meets it."""
+    """One Workspace as the calling Agent meets it, or the Missions' place (`_missions_space`)."""
 
     name: str
     folders: frozenset[str]  # its folder's spellings
     member: bool
+    tasks: bool = False  # the Missions' place
+    own: frozenset[str] = frozenset()  # there: the spellings of the folder of the Task at work, which is no part of it
+
+    def kind(self, form: str, folder: str) -> str | None:
+        """What one spelling of a path is to this place, by one of its folder's spellings. In the Missions' place a
+        short name of the Task's own folder is that folder; where a link in it leads is another spelling's answer."""
+        if not self.tasks:
+            return _workspace_kind(form, folder, self.member)
+        if folder_rules.inside(form, folder):
+            mine = any(folder_rules.inside(one, own) for one in (form, folder_rules.long_form(form)) for own in self.own)
+            return None if mine else TASKS
+        return OVER_TASKS if folder_rules.inside(folder, form) else None
+
+
+def _missions_space(own: str | None) -> Space | None:
+    """The Missions' place as one place that only reads, without `own`, the folder of the Task at work; None while no
+    Mission ever had a folder."""
+    place = str(low_rules.missions_place())
+    if not os.path.lexists(place):
+        return None
+    folders = _forms(place)
+    mine = {os.path.join(other, os.path.relpath(own, one)) for one in folders if own and folder_rules.inside(own, one)
+            for other in folders}
+    return Space("", frozenset(folders), False, tasks=True, own=frozenset(mine))
 
 
 def spaces(workspaces: Iterable[tuple[str, str, Iterable[str]]], *, agent: str, base: str | None,
@@ -599,6 +635,9 @@ class Places:
         self.home_path = str(home) if home and self.mine is not None else None
         self.holders = {_bare(str(parent)) for top in self.tops for parent in Path(top).parents}
         self.spaces = list(workspaces)
+        self.tasks = any(space.tasks for space in self.spaces)
+        self.told: str | None = None
+        """The first refusal for a place among the Missions (`task_verdict`)."""
         self.found: dict[str, tuple[str, str, str]] = {}
         self.shown: set[str] = set()
         """For each Workspace kind met: (the Workspace's name, its folder, the path), the first one."""
@@ -698,7 +737,7 @@ class Places:
         best: str | None = None
         for space in self.spaces:
             for folder in space.folders:
-                kind = _workspace_kind(form, folder, space.member)
+                kind = space.kind(form, folder)
                 if kind is None:
                     continue
                 self.found.setdefault(kind, (space.name, min(space.folders, key=len), path))
@@ -737,8 +776,26 @@ class Places:
         """Whether a Workspace judged here that is not the Agent's own is in a repository (`_kept`)."""
         return any(_kept(folder, text) for space in self.spaces if not space.member for folder in space.folders)
 
+    def task_refused(self, path: str | None = None) -> str:
+        """The refusal for a place among the Missions; with no `path`, for the Missions' place itself."""
+        named = path or min((folder for space in self.spaces if space.tasks for folder in space.folders), key=len)
+        self.told = self.told or TASKS_REFUSED.format(path=named)
+        return self.told
+
+    def names_a_task(self, text: str) -> bool:
+        """Whether text that cannot be read to its end says the Missions' place by its name, or a Mission's folder."""
+        return self.tasks and any(_A_MISSIONS_FOLDER.fullmatch(_clean(part)) for part in _SEPARATOR.split(text))
+
+    def in_a_task(self, path: object) -> bool:
+        """Whether `path` is in a Task's folder that is there, or is one."""
+        return isinstance(path, str) and any(
+            len(parts := folder_rules._below(form, folder)) > 1 and os.path.isdir(os.path.join(folder, *parts[:2]))
+            for form in _forms(path) for space in self.spaces if space.tasks for folder in space.folders)
+
     def whole(self, kind: str) -> str:
         """The refusal of deleting, moving or renaming a Workspace's folder or a folder above it: for everyone."""
+        if kind == OVER_TASKS:
+            return self.task_refused()
         return WHOLE_REFUSED.format(workspace=self.found[kind][0])
 
     def unpacked(self, kind: str) -> str | None:
@@ -753,6 +810,8 @@ class Places:
         if kind not in WORKSPACE_KINDS:
             return refusal_text(kind)
         name, folder, path = self.found[kind]
+        if kind in (TASKS, OVER_TASKS):
+            return self.task_refused(path if kind == TASKS else None)
         if kind in _ASKED:
             if self.asked is None or (kind == ASK and not self.asked.skills):
                 self.asked = folder_rules.Outside(workspace=name, folder=folder, path=path, skills=kind == ASK,
@@ -1167,6 +1226,24 @@ def workspace_verdict(
     return said or places.asked
 
 
+def task_verdict(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
+                 own: str | None) -> str | None:
+    """Brief 407: the words that refuse a change among the Missions' folders by any Agent but the one at work on that
+    very Task, or None. Reading and copying from there go. `own`: the folder recorded for the Task at work, handed in by
+    the guard while it may be written; None in a conversation.
+
+    Asked apart from the Workspaces, for the answer to what cannot be told is another: nothing, since `Missions` is
+    under every home folder and a card here would stand on ordinary lines of every Agent. Only a word that says the
+    place and cannot be read to its end is refused (`_unfinished_task`; the orchestrator's ruling, 2 January 2027). What
+    this reading refuses for another reason `refusal` refused before it."""
+    space = _missions_space(own)
+    if space is None:
+        return None
+    places = Places(None, workspaces=[space])
+    _verdict(tool_name, args, base=base, resolve=resolve, places=places)
+    return places.told
+
+
 def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Callable[[str], str] | None,
              places: Places) -> str | UnknownTool | None:
     """The verdict on one call, against the clock (`WALK_S`): past it, `NOT_CHECKED`. The call is judged as the engine
@@ -1415,7 +1492,7 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                 or _unfilled_card(paths, tool_name, places))
     if _has(line, lines.FILE_READ, lines.LIST):
         paths = [value for field in _fields(line, lines.FILE_READ, lines.LIST) for value in lines.values(args, field)]
-        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, OVER, OVER_THEIRS),
+        found = _file_refusal(paths, base, resolve, places, allowed=(*READ_ONLY, RUN, ABOVE, *_ABOVE_A_SPACE),
                               writes=False)
         if found:
             return found
@@ -1440,10 +1517,10 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
                 continue
             for here in _froms(opens.froms, places):
                 if opens.how == lines.READ:
-                    found = _file_refusal([named], base, resolve, places, allowed=(OWN, RUN, ABOVE, OVER, OVER_THEIRS),
-                                          here=here, there_only=True, tool=tool_name)
+                    found = _file_refusal([named], base, resolve, places, here=here, there_only=True, tool=tool_name,
+                                          allowed=(OWN, RUN, ABOVE, TASKS, *_ABOVE_A_SPACE))
                 else:  # written, as a whole argument that is a path (below), with a home that cannot be told held
-                    found = _file_refusal([named], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS),
+                    found = _file_refusal([named], base, resolve, places, allowed=(ABOVE, *_ABOVE_A_SPACE),
                                           here=here, home_filled=tool_name in _FILLS_HOME, tool=tool_name)
                 if found:
                     return found
@@ -1475,7 +1552,10 @@ def _judged_call(tool_name: object, args: object, *, base: str | None, resolve: 
             # Only an address is a path by its form: in a text field a home that cannot be told is text (brief 219).
             address = _file_address(text)
             here = os.getcwd() if address else None
-            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE, OVER, OVER_THEIRS), here=here,
+            # Among the Missions a tool with a line is judged by its line alone (brief 407): a reviewer names an
+            # earlier Task's file when it finishes (`kanban_complete(artifacts=…)`), and writes nothing there.
+            by_line = (TASKS,) if line is not None else ()
+            found = _file_refusal([text], base, resolve, places, allowed=(ABOVE, *_ABOVE_A_SPACE, *by_line), here=here,
                                   writes=address)  # as given and trimmed (`_turned`)
             if found:
                 return found
@@ -2751,8 +2831,8 @@ def _judged(kind: str, how: str, places: Places, *, standing: bool) -> str | Non
         if how == GONE:
             return places.whole(kind)
         if how == UNPACK:
-            return None if kind in (OVER, OVER_THEIRS) and standing else places.unpacked(kind)
-        if how == WRITES and kind in (OVER, OVER_THEIRS):
+            return None if kind in _ABOVE_A_SPACE and standing else places.unpacked(kind)
+        if how == WRITES and kind in _ABOVE_A_SPACE:
             return None  # a single file put into a folder above
         return places.said(kind)
     return places.unpacked(kind) if how == UNPACK else places.said(kind)
@@ -2991,6 +3071,40 @@ def _names_a_workspace(commands: list[list[str]], cwd: str | None, places: Place
                for words in commands for word in words for one in _pieces(word))
 
 
+_A_MISSIONS_FOLDER = re.compile(r"missions|mission-\d+(?:-\d+)?")
+"""`Missions` and a Mission's folder in it, as `_clean` leaves a name (`task_folders.make`)."""
+
+
+def _unfinished_task(word: str, cwd: str | None, places: Places) -> str | None:
+    """The refusal for a place written whose word cannot be read to its end, when what is told of it says the Missions'
+    place: its told start leads there, or what follows names it (brief 407). Elsewhere, and for a Workspace, None."""
+    if not places.tasks:
+        return None
+    start, _, after = word.partition(bash_names.UNTOLD)
+    if start and _word_kind(start + "x", cwd, places, near=True) == TASKS:
+        return places.task_refused(_shown_place(start, cwd))
+    return places.task_refused() if places.names_a_task(after) else None
+
+
+def _shown_place(start: str, cwd: str | None) -> str | None:
+    """The told start of a place as a refusal shows it."""
+    whole = _whole(start, cwd)
+    return visible(str(whole)) if whole else None
+
+
+def _only_text(words: list[str], word: str, whole: object, places: Places) -> bool:
+    """Whether a word of a script or of code that lands among the Missions is only text there, as far as can be told:
+    `sed 's|a|../img|'` from a Task's folder. What code does with its words cannot be told (`TREE`), so one is a place
+    only when it says the Missions' place by its name or is in a Task's folder that is there (brief 407)."""
+    first = next((one for one in words if one not in _KEYWORDS), words[0])
+    return (places.tasks and bool(folder_rules._program(first) in _HANDED_TEXT or _CODE_MARKS.search(first))
+            and not places.names_a_task(word) and not places.in_a_task(whole))
+
+
+_HANDED_TEXT = frozenset({*_CODE_OPTIONS, "sed", "awk", "gawk", "sqlite3", "sqlite"})
+"""Programs handed a script or code, whose words `_done_to` reads as places (`TREE`)."""
+
+
 def _untold(word: str, cwd: str | None, lost: bool) -> bool:
     """Whether a place a program writes cannot be told: it starts with a home that is not known (`~name/x`,
     `~-/x`), or it is read from a folder a `cd` to one moved to."""
@@ -3082,6 +3196,8 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
         if _through(words) is not None or (program in _NOT_READ_THROUGH and (
                 near or named_here[cwd] or _names_a_workspace([words], cwd, places))):
             untold = True  # a program put before the command that is not read through, or read past the depth
+            if places.tasks and any(_word_kind(one, cwd, places, near=False) == TASKS for word in words for one in _pieces(word)):
+                waiting = waiting or places.said(TASKS)  # it names a place among the Missions (brief 407)
             return None
         unseen = _git_unseen(words, text) if program == "git" else None
         if unseen is not None and (near or _git_near(unseen, cwd, text, places, workspaces=True)):
@@ -3098,6 +3214,9 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
                 untold = untold or home_holds  # code that builds from the home, a Workspace under the home
                 continue
             if bash_names.UNTOLD in word:  # part of it cannot be filled in (brief 367)
+                if said := _unfinished_task(word, cwd, places):
+                    waiting = waiting or said
+                    continue
                 start, _, after = word.partition(bash_names.UNTOLD)
                 kind = _word_kind(start + "*", cwd, places, near=True) if start else None  # where the told start may lead
                 if start and kind not in WORKSPACE_KINDS:
@@ -3113,6 +3232,7 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
                 if not placed and _unplaced_goes(word, how, program, words, lambda: places.theirs_kept(text)):
                     continue
                 untold = True  # where a program writes, a place that cannot be told is not let through
+                waiting = waiting or _unfinished_task(bash_names.UNTOLD + word, cwd, places)
                 continue
             kind = _strongest(_word_kind(one, cwd, places, near=near) for one in _pieces(word))
             if kind == "unknown":
@@ -3121,7 +3241,9 @@ def _command_refusal(args: dict, base: str | None, places: Places, *,
             if kind not in WORKSPACE_KINDS:
                 continue
             whole = _whole(word, cwd)
-            if kind in (OVER, OVER_THEIRS) and _git_tree_how(program, words, how) and not _kept(whole, text):
+            if how == TREE and kind in (TASKS, OVER_TASKS) and _only_text(words, word, whole, places):
+                continue
+            if kind in _ABOVE_A_SPACE and _git_tree_how(program, words, how) and not _kept(whole, text):
                 continue  # git's whole tree from a folder above a Workspace that is in no repository: none
             standing = (base is not None and isinstance(whole, str) and not isinstance(whole, _Unknown)
                         and folder_rules._same_place(whole, base))
@@ -3305,14 +3427,17 @@ def _by_bash(text: str, cwd: str | None, lost: bool, places: Places, *, workspac
                 if bash_names.UNTOLD in value:
                     if not workspaces and untold is None and _untold_ours(value, writes, ours):
                         untold = UntoldPlace(workspace="", folder="", path=visible(word)[:_CUT], elsewhere=True)
+                    if workspaces and arrow and (said := _unfinished_task(value, stood, places)):
+                        return said
                     continue
                 if read and value == word:
                     continue  # the reader read it as it is
                 kind = _strongest(_word_kind(one, stood, places, near=False) for one in _pieces(value))
                 if kind in (None, "unknown"):
                     continue  # nothing of ours, or a place the reader judges itself (`judged_from`)
-                if workspaces:
-                    said = _judged(kind, WRITES, places, standing=False) if kind in WORKSPACE_KINDS else None
+                if workspaces:  # among the Missions what `<` takes is only read (brief 407)
+                    judged = kind in WORKSPACE_KINDS and (arrow or not places.tasks)
+                    said = _judged(kind, WRITES, places, standing=False) if judged else None
                 else:
                     said = places.said(kind) if _changes(kind, arrow, program, words or [value], word) else None
                 if said:

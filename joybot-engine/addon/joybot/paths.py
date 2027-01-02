@@ -248,6 +248,12 @@ def _drive_of(text: str) -> str:
     return drive.group(1) + ":" + text[drive.end():] if drive else text
 
 
+def shell_drive(text: str) -> str:
+    """`/c/x`, the way Git Bash writes a place on drive C, as `C:\\x`; anything else as it is. On Windows only."""
+    drive = _BASH_DRIVE.match(text) if system.is_windows() else None
+    return f"{drive.group(1).upper()}:\\{drive.group(2) or ''}" if drive else text
+
+
 def _climbs(text: str) -> bool:
     """A part that is `..`, or what Windows reads as it (dots and blanks only, two dots or more)."""
     return any(part.count(".") >= 2 and not part.strip(" .") for part in _SEPARATORS.split(text))
@@ -288,9 +294,8 @@ def _texts(path: str, windows: bool, address: str = NEVER) -> list[tuple[str, st
                   for how, text, _letters in list(texts) if "\\" in text]  # as today's helpers split it
     if windows:
         for how, text, letters in list(texts):
-            drive = _BASH_DRIVE.match(text)
-            if drive:
-                texts.append((how + ", the shell's drive", f"{drive.group(1).upper()}:\\{drive.group(2) or ''}", letters))
+            if (whole := shell_drive(text)) != text:
+                texts.append((how + ", the shell's drive", whole, letters))
     return list(dict.fromkeys(texts))
 
 

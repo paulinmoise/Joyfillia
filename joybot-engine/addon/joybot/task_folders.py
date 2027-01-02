@@ -13,8 +13,9 @@ A folder is made, judged and labelled the one way Joyfillia does it (`agent_fold
 the label; `Missions` and the Mission's folder stay at the normal level, so a command at Low can make nothing beside a
 Task's folder.
 
-board.py makes the folders and takes them back, guard.py asks whether a folder is one (`is_one`) and puts back one that
-is gone (`put_back`), and the dashboard asks before a Mission is opened whether they can be made (`ready`).
+board.py makes the folders and takes them back, guard.py asks whether a folder is one (`is_one`), stops a Task whose
+folder became a link (`led_away`) and puts back one that is gone (`put_back`), and the dashboard asks before a Mission is
+opened whether they can be made (`ready`). Who writes in one is own_places.py's rule (`task_verdict`).
 """
 
 from __future__ import annotations
@@ -38,6 +39,11 @@ MOST_ROUNDS = 99
 """The most folders one Mission gets: its first Plan, and one for each time it was sent back or its hand-over failed."""
 CHECKING = "Checking"
 """The one folder `ready` makes and takes away again, by a fixed name: asking many times never leaves more than one."""
+
+LED_AWAY = (
+    "JoyBot: this Task's folder, {path}, has become a link to another folder, so the Task was not started and nothing "
+    "was written. Remove the link, then start the work again from the Mission."
+)
 
 _ONE_CHECK = threading.Lock()
 
@@ -69,6 +75,22 @@ def is_one(folder: Path, kanban_home: Path) -> bool:
     real = folder.resolve()
     place, earlier = low.missions_place().resolve(), (kanban_home / "kanban" / EARLIER_FOLDER).resolve()
     return _same(real.parent.parent, place) or _same(real.parent, earlier)
+
+
+def still_own(folder: str) -> bool:
+    """Whether a recorded folder is still the folder that was made, or is gone: no link stands at it or on the way to it.
+    It was recorded by its real path. A program at Low can empty its own Task's folder and turn it into a junction to
+    another's (review 408, N7)."""
+    return (_same(Path(os.path.realpath(folder)), Path(folder))
+            and not os.path.islink(folder) and not os.path.isjunction(folder))  # one that leads to itself, too
+
+
+def led_away(folder: str | None) -> str | None:
+    """The words that stop a Task whose recorded folder in `Missions` is a link now, or is reached through one (brief
+    407); None for any other, one made before brief 406 included."""
+    place = low.missions_place()
+    ours = folder and any(Path(folder).is_relative_to(one) for one in (place, os.path.realpath(place)))
+    return LED_AWAY.format(path=folder) if ours and not still_own(folder) else None
 
 
 def _same(one: Path, other: Path) -> bool:

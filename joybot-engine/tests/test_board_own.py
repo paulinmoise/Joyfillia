@@ -10,6 +10,7 @@ Every test runs against a real board in an empty data folder, moved along by Her
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -237,6 +238,34 @@ def test_a_file_named_by_a_short_name_is_the_one_in_the_tasks_own_folder_and_nev
     assert [Path(one).read_text(encoding="utf-8") for one in files] == ["# The market"]
     assert Path(files[0]).parent == kb.task_attachments_dir(ids[0], board="joyfillia").resolve()
     assert board.states(ids)[ids[0]].files == files, "read again: no second copy"
+
+
+def test_a_short_name_that_leads_out_of_the_tasks_folder_names_no_file_at_all(tmp_path):
+    """Both callers ask again where a file lies; the name itself never leads out (review 408: no test held it)."""
+    own = (tmp_path / "1-Report").resolve()
+    (own / "report").mkdir(parents=True)
+    (tmp_path / "x.md").write_text("beside it", encoding="utf-8")
+
+    assert board._file_named("report/x.md", own) == own / "report" / "x.md"
+    for name in ("../x.md", "report/../../x.md", ".."):
+        assert board._file_named(name, own) is None, name
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Git Bash names a drive this way on Windows only")
+def test_a_file_named_the_way_git_bash_writes_it_is_offered_and_none_outside_the_companys_folders(kb, home):
+    """Review 408, N6: `/c/Users/…/suppliers.md`, as `pwd` prints it there."""
+    ids = made()
+    running, folder = start(kb, "joyfillia", ids[0])
+    (folder / "suppliers.md").write_text("three suppliers", encoding="utf-8")
+    (folder.parent / "x.md").write_text("beside it", encoding="utf-8")
+    (home / "notes.md").write_text("not this Task's", encoding="utf-8")
+    named = [f"/{one.drive[0].lower()}{one.as_posix()[2:]}"
+             for one in (folder / "suppliers.md", folder.parent / "x.md", home / "notes.md")]
+    with on("joyfillia") as conn:
+        assert kb.complete_task(conn, ids[0], summary="Done.", metadata={"artifacts": [*named, "/c", "/c/"]},
+                                expected_run_id=running.current_run_id)
+
+    assert [Path(one).read_text(encoding="utf-8") for one in board.states(ids)[ids[0]].files] == ["three suppliers"]
 
 
 def test_a_link_out_of_a_tasks_own_folder_is_neither_kept_nor_offered(kb, home):

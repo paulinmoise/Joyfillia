@@ -686,6 +686,9 @@ def _before_turn_rules(**kwargs: Any) -> dict | None:
         held = _mission_budget_refusal(task, books, in_turn=True)
         if held:
             return {"action": "block", "message": held}
+        led = task_folders.led_away(_recorded_folder(books)) if task and books is not None else None
+        if led:  # on a key and on the plan alike (brief 407)
+            return {"action": "block", "message": led}
         if on_plan:
             # A turn on the Owner's plan has no price: no Budget counts it, and a Budget that others
             # used up does not stop it. The day's limit of runs does.
@@ -752,7 +755,7 @@ def _own_task_folder(task: str, books: Books | None) -> bool:
     made = MissionBooks(books.store).task_folder(task)
     if made is not None:
         return (
-            _unlinked(Path(made)) and whole == os.path.normcase(str(Path(made).resolve()))
+            task_folders.still_own(made) and whole == os.path.normcase(str(Path(made).resolve()))
             and task_folders.is_one(folder, kanban_db.kanban_home())
         )
     copy = teams.worker_copy(books.store, task)
@@ -1024,6 +1027,32 @@ def _workspace_places(kwargs: dict[str, Any], books: Books, agent: str) -> str |
     except Exception as error:
         _note("judge the Workspaces' notes and skills", error)
         return own_rules.NOT_CHECKED
+
+
+def _missions_places(kwargs: dict[str, Any], books: Books) -> str | None:
+    """Who writes in the folders of the Missions' Tasks (brief 407, `own_places.task_verdict`): the words that refuse the
+    call, or None. The Task at work writes in the folder recorded for it and in no other; in a conversation, and for a
+    card made by hand, there is none. A Task whose own folder became a link changes nothing at all: where its relative
+    names lead is the link's to say. A tool that only reads is not judged; a check that fails refuses (brief 183)."""
+    tool_name = kwargs.get("tool_name")
+    if tool_name in READERS:
+        return None
+    try:
+        own = _recorded_folder(books)
+        led = task_folders.led_away(own)
+        if led:
+            return None if tool_name in _FINISHING else led
+        return own_rules.task_verdict(tool_name, kwargs.get("args"), base=_work_base(kwargs),
+                                      resolve=_resolver(kwargs), own=own)
+    except Exception as error:
+        _note("judge the folders of the Missions' Tasks", error)
+        return own_rules.NOT_CHECKED
+
+
+def _recorded_folder(books: Books) -> str | None:
+    """The folder Joyfillia made for the Task at work, as recorded (`MissionBooks.task_folder`)."""
+    task = _task()
+    return MissionBooks(books.store).task_folder(task) if task else None
 
 
 def _resolver(kwargs: dict[str, Any]) -> Callable[[str], str] | None:
@@ -1580,6 +1609,8 @@ def _before_tool(unknown_tool: folder_rules.Outside | None = None, **kwargs: Any
         if blocked is not None:
             return blocked
         placed = _workspace_places(kwargs, books, agent)  # every Workspace's notes and skills (brief 196)
+        if not isinstance(placed, str):
+            placed = _missions_places(kwargs, books) or placed  # the folders of the Missions' Tasks (brief 407)
         if isinstance(placed, str):
             return {"action": "block", "message": placed}
         placed = placed or unknown_tool  # a tool Joyfillia does not know yet: asked like a card of the net (brief 220)

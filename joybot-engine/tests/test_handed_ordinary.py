@@ -4,14 +4,16 @@ outright, and the reader's card ("cannot read") comes only for the lines named i
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 from conftest import part
-from test_handed import at_work, fresh_program, owner, run  # fixtures and the guard's door
+from test_handed import at_work, fresh_program, owner, run, whole  # fixtures and the guard's door
 
 actions = part("actions")
+guard = part("guard")
 
 ORDINARY = [
     # The reviewer's named lines (review 199, 9).
@@ -145,6 +147,28 @@ def test_199_ordinary_work_is_not_refused_and_is_carded_as_unread_only_where_nam
     assert asked == (line in ASKED), (line, answer and answer["message"])
     assert not asked or answer["message"].splitlines()[1].startswith(ASKED[line]), (line, answer["message"])
     assert not unread or CARDED[line] in answer["message"], (line, answer["message"])
+
+
+@pytest.fixture
+def task_folder(project: Path, root: Path, monkeypatch) -> Path:
+    """The same project in the folder of a Mission's Task, with Shema at work on it (brief 407)."""
+    folder = Path(part("task_folders").make(1, ["Build the site"], data_folder=root)[0])
+    shutil.copytree(project, folder, dirs_exist_ok=True)
+    store = part("store").BrainStore(root / "joybot")
+    store.write(lambda db: part("mission_books")._record_folders(db, {"t_407": str(folder)}, "2027-01-02T00:00:00Z"))
+    store.close()
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_407")
+    monkeypatch.setattr(guard.folder_rules, "hermes_base", lambda task_id: str(folder))
+    monkeypatch.setattr(guard.folder_rules, "hermes_resolve", lambda task_id: whole(str(folder)))
+    return folder
+
+
+def test_407_ordinary_work_in_a_tasks_folder_is_answered_as_if_the_rule_were_not_there(task_folder, monkeypatch):
+    answers = [run(line) for line in ORDINARY]
+    monkeypatch.setattr(guard.own_rules, "task_verdict", lambda *args, **more: None)
+    before = [run(line) for line in ORDINARY]
+
+    assert [(line, now, then) for line, now, then in zip(ORDINARY, answers, before) if now != then] == []
 
 
 def test_199_the_named_cards_are_ordinary_lines():

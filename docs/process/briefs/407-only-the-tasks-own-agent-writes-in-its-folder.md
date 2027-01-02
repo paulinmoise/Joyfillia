@@ -68,6 +68,15 @@ What a program at Low writes inside another Task's folder (the label is the same
 
 ## Report
 
-(30 lines at most.)
+**Written on 2 January 2027, and not run: no test, no probe** (the computer was the whole suite's). Nothing below is proven yet.
+
+- **The rule** (`own_places.task_verdict`, asked by `guard._missions_places` on every tool that is not known only to read): `Missions` is a kind of place of its own. Everybody reads and copies there; only the Agent at work on a Task writes in the folder recorded for it; every other change gets sentence 3, in conversations and after "Accepted" too.
+- **"Cannot tell"** is silent. The exception of the ruling is in: a word that cannot be read to its end is refused when its told start leads into `Missions`, or when `Missions` or `Mission-<n>` stands in what follows; so is a place named to a program put before a command that the reader does not read through (`flock`, `strace`). About 15 lines.
+- **A folder that became a link** (`task_folders.led_away`): the turn is stopped in the approved sentence, on a key and on the plan; any tool that acts gets the same words, except saying "done" or "stuck".
+- **Git Bash paths:** `paths.shell_drive`, not `handed._bash_drive` as the approach said: importing `handed` would have made `board` a reader of commands to `test_guard_files.py`.
+- **Tests:** the roads, the spellings, the reads, the lines that cannot be told and the link in `test_task_folder_writes.py`; the ordinary rows in `test_guard_ordinary_work.py` and `test_handed_ordinary.py`, each line answered with the rule and without it, and the two compared; the four unheld rules of 408, each with a test.
+- **Found while writing:** read as a Workspace's, `sort < file` and `sed 's|a|../img|'` from a Task's folder would have been refused. Here what `<` takes is a read, and a word of a script or of code is a place only when it names `Missions` or lies in a Task's folder that is there.
+- **Still open, for known issues:** code in the command (`python -c`) that names another Task's file is refused even when it only reads, as for a Workspace; `cat` and a script given the path go. Code that climbs to a Mission's folder without naming it, a git alias, and a line too slow to read are not held by this rule.
+- **To do:** the tests red on the old code, then green; each of the four rules broken once; the lists under "Done when"; the time of the second reading; what the Mission's page shows for a linked folder.
 
 ## Verification
