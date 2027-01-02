@@ -104,6 +104,15 @@ def test_the_briefing_for_an_agent_with_no_workspace_points_at_company_memory():
     assert "You record into Company memory" in text and "Bakery" not in text
 
 
+def test_the_chief_of_staff_is_told_that_a_workspaces_own_notes_are_not_shown_to_her():
+    unseen = "What a Workspace noted for itself is not shown to you"
+
+    assert unseen in recall.briefing("default", [workspace(1, "Bakery", members=("frank",))])
+    assert unseen not in recall.briefing("default", [])
+    assert unseen not in recall.briefing("default", [workspace(1, "Bakery", readers=("default",))])
+    assert unseen not in recall.briefing("frank", [workspace(1, "Bakery", members=("frank",)), workspace(2, "Farm")])
+
+
 def test_the_briefing_tells_an_agent_in_no_workspace_that_it_cannot_record_yet():
     text = recall.briefing("teta", [workspace(1, "Bakery", members=("frank",))])
 

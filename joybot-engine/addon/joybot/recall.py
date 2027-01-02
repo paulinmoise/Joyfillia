@@ -184,6 +184,10 @@ def briefing(agent_id: str, workspaces: Sequence[Workspace], labels: Mapping[str
             place += f" You are also a Member of {_listed(mine[1:])}: name the Workspace to record there."
     elif agent_id == CHIEF_OF_STAFF:
         place = f"You record into {COMPANY}, which every Agent reads."
+        if any(agent_id not in w.reader_ids for w in workspaces):
+            # She said "nothing was ever recorded" of what stood in a Workspace's own memory (2 January 2027).
+            place += (" What a Workspace noted for itself is not shown to you: when the answer may stand there, say so "
+                      "and offer to ask one of its Agents. Never say that nothing was noted.")
     else:
         place = f"You are not a Member of a Workspace yet, so you cannot record into the Brain. You can read {COMPANY}."
     if read_only:

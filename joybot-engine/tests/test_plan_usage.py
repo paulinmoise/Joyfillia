@@ -97,6 +97,17 @@ def test_a_call_that_reads_the_cache_costs_nothing_only_on_a_free_model(monkeypa
     assert guard.on_plan(*call) is False
 
 
+def test_a_price_of_nothing_on_a_list_read_by_a_bare_name_is_no_proof(monkeypatch):
+    import agent.usage_pricing as pricing
+
+    zero = Decimal(0)
+    for version, free in (("models.dev", False), ("openrouter-models-api", True), ("openai-compatible-models-api", True)):
+        entry = pricing.PricingEntry(zero, zero, source="provider_models_api", pricing_version=version)
+        monkeypatch.setattr(pricing, "get_pricing_entry", lambda *args, entry=entry, **kwargs: entry)
+        used = {"input_tokens": 16, "output_tokens": 13, "cache_read_tokens": 256}
+        assert guard.price("m", "somebody", "", used) == (0.0 if free else None)
+
+
 def test_an_estimate_that_fails_is_neither_priced_nor_on_a_plan(monkeypatch):
     import agent.usage_pricing as pricing
 

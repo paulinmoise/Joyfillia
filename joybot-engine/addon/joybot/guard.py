@@ -322,13 +322,18 @@ def price(model: str, provider: str, base_url: str, usage: Mapping | None) -> fl
 
 
 _RATES = ("input", "output", "cache_read", "cache_write")
+_OWN_LISTS = frozenset({"openrouter-models-api", "openai-compatible-models-api"})
+"""Hermes's names for a price list read from the one who serves the model. Its other lists are looked up by a bare
+name that two models may share, so they are no proof that a model is free."""
 
 
 def _is_free(entry: Any) -> bool:
     """Whether the price list says that model costs nothing: $0 for words in and for words out, and no other price
     above $0. Hermes calls a free model's call unknown as soon as it reads from the cache, whose price such a list
     leaves out; the Owner was then told of calls that no Budget counts."""
-    if entry is None or entry.source == "none" or entry.input_cost_per_million is None or entry.output_cost_per_million is None:
+    if entry is None or entry.pricing_version not in _OWN_LISTS:
+        return False
+    if entry.input_cost_per_million is None or entry.output_cost_per_million is None:
         return False
     rates = [getattr(entry, f"{rate}_cost_per_million{above}") for rate in _RATES for above in ("", "_above")]
     return not any([*rates, entry.request_cost])
