@@ -284,7 +284,8 @@ LONG = {"arrows":"x<" * 50_000, "arrows in quotes": "do xh " + "'<a' " * 20_000,
         "stuck": f"cat a | xh {HOST}" + "<a" * 50_000, "pipes": f"xh {HOST} | " * 7_000 + "cat", "addresses": "curl -d x " + "a.example " * 10_000,
         "socat": "socat - " + "!!".join(["EXEC:date,pty"] * 7_000), "commas": "socat - EXEC:" + "a," * 50_000,
         "arrows behind every word": "git " + "a >b " * 20_000, "cut at a bracket": "git " + ">(a) " * 20_000,
-        "brackets to read": "diff " + "<(a) " * 20_000, "arrows to brackets": "scp " + "> >(a) " * 14_000 + f"u@{HOST}:x"}
+        "brackets to read": "diff " + "<(a) " * 20_000, "arrows to brackets": "scp " + "> >(a) " * 14_000 + f"u@{HOST}:x",
+        "moves and brackets": "cd .;rm <(a) b;" * 6_600}
 """Lines of about 100,000 characters, for the time each takes."""
 
 
@@ -316,6 +317,7 @@ if os.environ.get(ADDON):
             began = time.perf_counter()
             actions.cannot_read("terminal", {"command": line})
             outside.classify("terminal", {"command": line})
+            actions.deleted("terminal", {"command": line}, base=os.environ[ANSWERS])  # follows the moves
             taken[name] = round(time.perf_counter() - began, 2)
         Path(os.environ[ANSWERS], "seconds").write_text(json.dumps(taken), encoding="utf-8")
         answers = []

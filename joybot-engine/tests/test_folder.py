@@ -1671,6 +1671,26 @@ def test_409_both_readers_hold_a_command_freed_of_its_arrows(line, runs):
         assert runs in found, reader.__name__
 
 
+@pytest.mark.parametrize(("line", "before"), [
+    ("cat <(a) > d; cd ..", []), ("cd x; cat <(a) > d; cd ..", ["x"]), ("cd x; cat <(a) > d", ["x"]), ("npm &>log install x; cd ..", []),
+    ("bash -c 'cd x'; cat <(a) > d; cd ..", ["x"]),
+])
+def test_411_a_command_read_apart_stands_behind_the_moves_before_it(line, before):
+    found = [one.words for one in folder._commands(line)]
+    at = next(at for at, words in enumerate(found) if "/dev/fd/63" in words or words[:2] == ["npm", "install"])
+    assert [words[1] for words in found[:at] if words[0] == "cd"] == before
+
+
+def test_411_where_the_moves_differ_it_stands_last_in_a_folder_that_cannot_be_told():
+    """A reading that counts moves this reader does not meet: one before every move is where the line starts, any other asks."""
+    command = lambda *words: folder._Command(words=list(words))
+    line, apart = [command("cd", "x"), command("ls")], command("cp", "a", "b")
+    put = lambda before, behind: [one.words for one in folder._put_in(line, [0], [(before, behind, [apart])])]
+    assert put(1, 1) == [["cd", "x"], ["ls"], ["cd", "-"], ["cp", "a", "b"]]
+    assert put(0, 2) == [["cp", "a", "b"], ["cd", "x"], ["ls"]]
+    assert put(1, 0) == [["cd", "x"], ["ls"], ["cp", "a", "b"]] and put(0, 1) == put(0, 2)
+
+
 def test_409_a_page_in_a_here_document_is_still_text():
     line = "cat > p.html <<'EOF'\n<p>We move /a /b</p>\n>o rm f\nEOF"
     assert not [one.words for reader in (folder, part("actions")) for one in reader._commands(line) if one.words[:1] in (["rm"], ["We"], ["move"])]

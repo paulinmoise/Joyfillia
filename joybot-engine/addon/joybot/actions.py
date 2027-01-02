@@ -50,7 +50,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from . import bash_made
+from . import bash_made, bash_names
 from . import folder as folder_rules
 from . import handed
 from . import history as _history
@@ -1494,7 +1494,7 @@ def _commands_of(text: str, depth: int, here: str | None = None) -> tuple[folder
         if depth < handed.MAX_DEPTH:
             for line in handed.read(piece.words, here).lines:
                 found += _commands(line, depth + 1, here)
-    for line in folder_rules.freed(text):
+    for _before, _behind, line in folder_rules.freed(text):
         found += _commands(line, depth + 1, here)
     return tuple(found)
 
@@ -1548,7 +1548,7 @@ class _Reading:
 def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 0) -> None:
     """Read one command line into `reading`, following where the work goes (`cd`)."""
     substituted = "`" in text or "$(" in text
-    handed_over, places = set(), {reading.here: None}
+    handed_over, stood = set(), [reading.here]  # `stood`: where the work stands, at first and after each move
 
     def inside(line: str, here: str | None, piped: bool) -> None:
         shell = _Reading(here=here, made=reading.made, walk=reading.walk)
@@ -1558,9 +1558,9 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
         reading.made = reading.made or shell.made
 
     for piece in _lex(text):
-        places[reading.here] = None
         if reading.chained and piece.before != "&&":
             reading.here, reading.chained = None, False  # the chain a `cd` was followed in has ended
+            stood[-1] = None
         raw = piece.words
         if not raw:
             continue
@@ -1596,6 +1596,8 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
                 reading.here = _place(plain[0], reading.here)
             if reading.here is not None and not os.path.isdir(reading.here):
                 reading.here = None  # a cd that fails leaves the work where it was, which is then uncertain
+            if bash_names.moves(words):
+                stood.append(reading.here)
             continue
         here = _working_folder(raw, reading.here)
         if _deletes_unseen(program, words):
@@ -1626,10 +1628,11 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
                     reading.unknown.append(whole)
                 else:
                     reading.paths += matched
-    # `git &>log clean -fdx`: this lexer splits at the `&`. Where in the line it stood is not known, so each folder counts.
-    for line in folder_rules.freed(text):
-        for here in dict.fromkeys([*places, reading.here]) if line not in handed_over else ():
-            inside(line, here, fed)
+    # `git &>log clean -fdx`: this lexer splits at the `&`. Each is read once, where it stood (brief 411): behind as many
+    # moves as stand before it. Where this reader counts other moves than the one that gives the line, that cannot be told.
+    for before, behind, line in folder_rules.freed(text):
+        if line not in handed_over:
+            inside(line, stood[before] if not before or len(stood) == before + behind + 1 else None, fed)
 
 
 def _the_shells_own(word: str, *, last: bool) -> bool:

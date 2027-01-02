@@ -464,4 +464,26 @@ def test_343_sb1_a_word_past_the_bound_of_its_braces_is_a_line_that_cannot_be_re
 ])
 def test_411_a_command_with_a_bracket_is_given_whole(line, whole):
     """The one lexer cuts at a bracket; bash hands the program a file's name in its place."""
-    assert sorted([str(word) for word in words] for words in bash_names.bracketed(line)) == sorted(whole)
+    assert sorted([str(word) for word in words] for *_, words in bash_names.bracketed(line)) == sorted(whole)
+
+
+@pytest.mark.parametrize(("line", "moves"), [
+    ("diff <(a) b > d; cd ..", [(0, 1)]), ("cd x && diff <(a) b; cd ..", [(1, 1)]), ("cd x; cat <(a); cd y; cat <(a)", [(1, 1), (2, 0)]),
+    ("cat <(cd x && ls) b", [(0, 1)]), ("echo cd; cat <(a)", [(0, 0)]), ("sudo cd x; cat <(a); cat <(a)", [(1, 0)]),
+])
+def test_411_each_is_told_with_the_moves_before_and_behind_it(line, moves):
+    assert [(before, behind) for before, behind, _ in bash_names.bracketed(line)] == moves
+
+
+def test_411_a_bracket_stuck_behind_an_arrows_file_cannot_be_told():
+    """`git <<<a<(x) push`: one word to bash, so it runs `git push` (review 414)."""
+    for line in ("git <<<a<(x) push", "gh pr <<<a<(x) create", "cat <a>(x) b"):
+        assert part("handed").as_bash(line).why, line
+
+
+@pytest.mark.parametrize(("line", "names"), [
+    ("git > >(tee log) status", {"git"}), ("git > >(tee log) push; git <(a) push", set()), ("git -C <(a) push", {"git"}),
+    ("git <<<`true` push", set()), ("gh > >(tee log) pr create; git > >(tee log)", {"gh"}),
+])
+def test_411_a_program_is_given_back_only_with_a_verb_in_each_of_its_commands(line, names):
+    assert bash_names.given_back([words for *_, words in bash_names.bracketed(line)]) == names

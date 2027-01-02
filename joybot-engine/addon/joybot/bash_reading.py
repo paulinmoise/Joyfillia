@@ -543,6 +543,8 @@ class _Reader:
         target = self._word()
         if not target.text and not target.quoted:
             raise _Unsure(NO_TARGET)
+        if text.startswith(("<(", ">("), self.at):
+            raise _Unsure(BRACKET)  # stuck behind the target it is part of that word, as behind any other (`<<<a<(b)`)
         if arrow in ("<<", "<<-"):
             self.waiting.append((target.text, arrow == "<<-", target.quoted))
             return

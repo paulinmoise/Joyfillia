@@ -305,22 +305,22 @@ def _other(words: list[str]) -> Send | None:
 
 def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False, top: bool = True) -> Send | None:
     *each, other = program_words.fed(pieces := handed.pieces(command, top=top), given)  # `given`: what runs it feeds it
-    lexed = [words for _, words in pieces]
-    renamed = [*map(program_words.bare, [] if depth else bash_names.renamed(command, lexed)), *bash_names.bracketed(command)]  # 343, 411
+    lexed, behind = [words for _, words in pieces], [*(sign for sign, _ in pieces[1:]), ""]  # `behind`: the signs after each
+    told = bash_names.given_back(whole := [words for *_, words in bash_names.bracketed(command)])  # brief 411
+    renamed = [*map(program_words.bare, [] if depth else bash_names.renamed(command, lexed)), *whole]  # brief 343
     inner = [[one for line in handed.read(words, here).lines for one in handed.commands(line)] if renamed else [] for words in lexed]
     judged = program_words.within(handed.as_bash(command).commands if renamed else (), lexed, inner)  # by its own input, below
-    for words, fed in [*zip(lexed, each), *((words, other and tuple(words) not in judged) for words in renamed)]:
+    for words, fed, sign in [*zip(lexed, each, behind), *((words, other and tuple(words) not in judged, "") for words in renamed)]:
         read = handed.read(words, here)
         found = None
-        cut = program_words.verb_cut_off(read.words) and _program(read.words[0]) in roads.WITH_A_VERB  # else `bracketed` holds it
-        if read.untold and not read.from_file or cut and handed.as_bash(command).why:
+        cut = _program(read.words[0]) if program_words.verb_cut_off(read.words) else ""
+        if read.untold and not read.from_file or cut in roads.WITH_A_VERB and not (sign[:1] == "(" and cut in told):
             found = Send(kind="tool", to="", subject="", body=UNREADABLE, command="")
         elif read.words and _program(read.words[0]) == "agentmail":
             found = _agentmail(read.words)
         elif read.words:
             loose = program_words.unarrowed(read.words) or read.words  # no arrow is its last word, or in the name on its card
-            found = (_handoff_send(read.words) or _web(loose, read.proxied, fed) or _web(read.words, read.proxied, fed)
-                     or _other(loose) or _other(read.words))
+            found = (_handoff_send(read.words) or _web(loose, read.proxied, fed) or _web(read.words, read.proxied, fed) or _other(loose) or _other(read.words))
         if found is None and depth < handed.MAX_DEPTH:  # what a shell or a program is handed to run is a command line of its own
             runner = _program(read.words[0]) if read.words else ""
             fed = fed or runner in roads.FEEDS or (runner in roads.UNQUOTES and any("<" in line for line in read.lines))

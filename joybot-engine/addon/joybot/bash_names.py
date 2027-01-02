@@ -511,12 +511,19 @@ def renamed(line: str, lexed: list[list[str]]) -> list[list[str]]:
 _BRACKETS, _ITS_NAME = ("<(", ">("), "/dev/fd/63"
 
 
-def bracketed(line: str) -> list[list[str]]:
+def moves(words: list[str]) -> bool:
+    """Whether a command, read past what stands before it, moves the work of a bash line (`cd`, `pushd`, `popd`)."""
+    return bool(words) and handed.program(words[0]) in _MOVERS
+
+
+def bracketed(line: str) -> list[tuple[int, int, list[str]]]:
     """Each command of a line with a `<(…)` or `>(…)` among its words, whole: the name bash hands the program where the
     bracket stood, and its arrows behind (`gh pr > >(tee log) create` is `gh pr create > /dev/fd/63`). The one reader
     (`handed`) ends a command at a bracket and reads what is inside, and what stands behind it, as commands of their
-    own; that stays, and this is judged beside it (brief 411). [] where bash's reading cannot be made."""
-    found: dict[tuple[str, ...], list[str]] = {}
+    own; that stays, and this is judged beside it (brief 411). With each, how many moves of the line stand before it and
+    behind it: so a reader that follows them judges it where it runs. [] where bash's reading cannot be made."""
+    found: dict[tuple[str, ...], list[tuple[int, list[str]]]] = {}
+    moved = 0
     for one in handed.as_bash(line).commands if any(sign in line for sign in _BRACKETS) else ():
         arrows = [*one.arrows, *(("<", file) for file in one.taken)]
         if one.words and any(word.startswith(_BRACKETS) for word in (*one.words, *(file for _, file in arrows))):
@@ -524,5 +531,23 @@ def bracketed(line: str) -> list[list[str]]:
             for arrow, file in arrows:
                 words += [program_words.Word(arrow, (at for at, sign in enumerate(arrow) if sign in "<>|")), program_words.Word(file)]
             whole = [program_words.Word(_ITS_NAME) if word.startswith(_BRACKETS) else word for word in words]
-            found.setdefault(tuple(whole), whole)
-    return list(found.values())
+            places = found.setdefault(tuple(whole), [])
+            if not places or places[-1][0] != moved:  # once for each place the same command stands in
+                places.append((moved, whole))
+        moved += any(handed.program(word) in _MOVERS for word in one.words) and moves(handed.read(program_words.bare(one.words)).words)
+    return sorted(((before, moved - before, whole) for places in found.values() for before, whole in places), key=lambda one: one[0])
+
+
+def given_back(whole: list[list[str]]) -> set[str]:
+    """The programs that have their verb in every command `bracketed` gives of them. Only for these may the question of
+    a verb the lexer cut off at a bracket rest (`program_words.verb_cut_off`): the command is judged whole. The
+    bracket's own name is no verb, but it may be a switch's value (`git -C <(a) push`)."""
+    told: dict[str, bool] = {}
+    for words in whole:
+        loose = program_words.unarrowed(handed.read(words).words)
+        if loose:
+            verb = next((word for before, word in itertools.pairwise(loose) if not word.startswith("-")
+                         and not (word == _ITS_NAME and before.startswith("-"))), _ITS_NAME)
+            name = handed.program(loose[0])
+            told[name] = told.get(name, True) and verb != _ITS_NAME
+    return {name for name, all_told in told.items() if all_told}

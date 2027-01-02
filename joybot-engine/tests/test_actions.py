@@ -1128,3 +1128,15 @@ def test_send_back_2_cd_through_a_link_reaches_where_the_link_leads(folder, tmp_
     (folder / "lnk").symlink_to(target, target_is_directory=True)
 
     assert str(target) in reached("cd lnk && ls", folder)
+
+
+def test_411_a_command_read_apart_is_read_once_however_many_moves_the_line_makes(tmp_path, monkeypatch):
+    """Each was read from every folder the line led to: the square of its length (review 414)."""
+    here = tmp_path
+    for _ in range(12):
+        here /= "d"
+        here.mkdir()
+    read, calls = actions._read_line, []
+    monkeypatch.setattr(actions, "_read_line", lambda text, *given, **named: (calls.append(text), read(text, *given, **named))[1])
+    actions.deleted("terminal", {"command": "cd d; rm > >(tee log) f; " * 12}, base=str(tmp_path))
+    assert sum("/dev/fd/63" in text for text in calls) == 12

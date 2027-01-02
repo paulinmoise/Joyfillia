@@ -733,6 +733,7 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
     plan = handed.settled(text)
     known = dict(plan.start)
     signed = _both_readings(text, shell)
+    own: list[int] = []  # where in `found` each move of this line's own stands
     sets = handed.git_sets(words for words, *_rest in signed)
     for words, written, posix, before, after in signed:
         known_here = tuple(known.items())
@@ -746,6 +747,8 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
             command = _Command(words=read.words, fed=read.fed, named=_named(one), known=known_here,
                                top=first and depth == 0, plain=first and depth == 0 and read.words[:1] == one[:1],
                                before=before, after=after, shown=shown)
+            if first and bash_names.moves(read.words):
+                own.append(len(found))
             if command.words or command.named:
                 found.append(command)
             if depth < _MAX_DEPTH:
@@ -757,19 +760,41 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
         for (line, inner), defined in lines.items():
             inside = _commands(line, depth + 1, here, inner)
             found += [replace(one, defined=True) for one in inside] if defined else inside
-    for line in freed(text):
-        found += _commands(line, depth + 1, here, shell)
-    return found
+    return _put_in(found, own, [(before, behind, [
+        replace(one, known=(*known.items(), *one.known)) for one in _commands(line, depth + 1, here, shell)]) for before, behind, line in freed(text)])
 
 
-def freed(text: str) -> list[str]:
+def _put_in(found: list[_Command], own: list[int], apart: list[tuple[int, int, list[_Command]]]) -> list[_Command]:
+    """The commands of a line with those read apart from it (`freed`) each where it runs: behind as many moves as stand
+    before it, so `diff <(a) <(b) > d.txt; cd ..` writes here and not above. Which that is can be told where the moves
+    found here are as many as the other reading counts, its own or with those of the lines it hands on. Where they are
+    not, one before the first move stands first, and any other last, behind a `cd -`: a folder that cannot be told, so it
+    asks. Each is read once, however many moves there are (brief 411)."""
+    every = [at for at, one in enumerate(found) if bash_names.moves(one.words) and not (one.shown and at and found[at - 1].shown == one.shown)]
+    at_move: dict[int, list[_Command]] = {}
+    last: list[_Command] = []
+    for before, behind, commands in apart:
+        stand = next((each for each in (own, every) if len(each) == before + behind), None)
+        if stand is None and before:
+            last += commands
+        else:
+            at_move.setdefault(0 if stand is None else stand[before] if behind else len(found), []).extend(commands)
+    placed = [one for at in range(len(found) + 1) for one in (*at_move.get(at, ()), *found[at:at + 1])] if at_move else found
+    return [*placed, _Command(words=["cd", "-"]), *last] if last else placed
+
+
+def freed(text: str) -> list[tuple[int, int, str]]:
     """The lines a command line hands on where an arrow hides a word (`handed.Read.hidden`), by the one lexer. The two
     readers that give plain words (`_both_readings`, `actions._lex`) split at the `&` of `npm &>log install x`, and cannot
     tell an arrow in front (`>o rm f`) from a page's tag: they read these beside their own (brief 409). And each command
-    a bracket cuts in two, whole (`cp <(echo a) .git/config`, `bash_names.bracketed`, brief 411)."""
-    commands = handed.commands(text) if "<" in text or ">" in text else []
-    lines = [line for words in commands if words and (read := handed.read(words, files=False)).hidden for line in read.lines]
-    return lines + [program_words.rewritten(words) for words in bash_names.bracketed(text)]
+    a bracket cuts in two, whole (`cp <(echo a) .git/config`, `bash_names.bracketed`, brief 411). With each line, how many
+    moves (`cd`) of the whole line stand before it and behind it."""
+    reads = [handed.read(words, files=False) for words in (handed.commands(text) if "<" in text or ">" in text else []) if words]
+    moved = [0]
+    for read in reads:
+        moved.append(moved[-1] + bash_names.moves(read.words))
+    lines = [(before, moved[-1] - before, line) for read, before in zip(reads, moved) if read.hidden for line in read.lines]
+    return lines + [(before, behind, program_words.rewritten(words)) for before, behind, words in bash_names.bracketed(text)]
 
 
 def _command_text(args: Any) -> str:

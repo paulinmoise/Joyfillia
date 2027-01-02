@@ -474,6 +474,16 @@ def test_the_same_programs_reading_or_working_here_are_left_alone(command):
 
 
 @pytest.mark.parametrize("command", [
+    "git <<<`true` push", "git <`echo /dev/null` push", "git <<<a<(x) push", "npm <<<`true` publish", "gh pr <<<a<(x) create",
+    "git > >(tee log) status; git <`echo /dev/null` push", "git log > >(tee log); git <<<`true` push",
+])
+def test_411_a_verb_cut_off_by_anything_but_a_bracket_read_whole_still_asks(command):
+    """Bash reads and runs the push, and no reading here holds it whole: these asked before brief 411 (review 414). The
+    excuse of one command is not another's."""
+    assert terminal(command) is not None or part("actions").cannot_read("terminal", {"command": command}) is not None
+
+
+@pytest.mark.parametrize("command", [
     "case x in x) git > >(tee log) push;; esac", "git > >(tee log", "git < <(",
 ])
 def test_411_a_verb_cut_off_where_bashs_reading_cannot_be_had_still_asks(command):
