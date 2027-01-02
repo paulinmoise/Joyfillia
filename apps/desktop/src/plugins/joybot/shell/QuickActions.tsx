@@ -106,6 +106,7 @@ export function QuickActions({
   files?: readonly QuickAction[]
   onClose: () => void
 }) {
+  const atHome = usePlace() === 'home'
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
   const prompts = usePromptActions()
@@ -195,7 +196,12 @@ export function QuickActions({
           {section('do', text.do)}
           {section('prompt', t.prompts.quick.title)}
           {section('goto', text.goTo)}
-          {shown.length === 0 && <p className="px-2.5 py-4 text-body text-ink-soft">{text.none}</p>}
+          {shown.length === 0 && (
+            <div className="px-2.5 py-4 text-body text-ink-soft">
+              <p>{text.none}</p>
+              {atHome && <p>{text.promptsInWorkspace}</p>}
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 justify-between gap-4 border-t border-ink/10 px-2.5 pt-2.5 pb-0.5 text-small text-ink-quiet">
           <span>{text.keys}</span>

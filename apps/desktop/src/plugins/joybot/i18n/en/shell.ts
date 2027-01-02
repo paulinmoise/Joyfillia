@@ -439,6 +439,8 @@ export const shell = {
     do: 'Do',
     goTo: 'Go to',
     none: 'Nothing by that name.',
+    /** Under it at Home, where no saved prompt is offered. */
+    promptsInWorkspace: 'Saved prompts are in their Workspace.',
     keys: 'Arrow keys to move · Enter to open',
     anywhere: 'Open this from anywhere with Ctrl K',
     open: 'Search',
