@@ -4,6 +4,8 @@ import { useAgents } from '../hermes'
 import { vault } from '../i18n/en/vault'
 import { type KeysFromBefore, type KeysOutcome, shown, vaultApi, type VaultEntry } from '../settings/vault'
 import { useAllWorkspaces } from '../shell/workspaces'
+import { cn } from '../ui/cn'
+import { WIDE_COLUMN } from '../ui/components/columns'
 import { Button } from '../ui/components/Button'
 import { Dialog } from '../ui/components/Dialog'
 import { IconLock } from '../ui/components/icons'
@@ -80,7 +82,7 @@ export function Vault() {
   return (
     <div className="canvas-paper flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto p-3 pl-1.5 text-ink">
       <div className="flex min-h-0 flex-1 flex-wrap items-start gap-3.5">
-        <div className="flex min-w-[340px] flex-1 basis-0 flex-col gap-3.5">
+        <div className={cn('flex flex-col gap-3.5', WIDE_COLUMN)}>
           <Card hero note={text.list.note} title={text.list.title}>
             {entries === null ? (
               <p className="text-body text-ink-soft" role="status">

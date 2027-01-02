@@ -21,7 +21,7 @@ describe('the Brain in a narrow window', () => {
 })
 
 describe('a page whose columns wrap', () => {
-  const pages: string[] = ['Inbox.tsx', 'Approvals.tsx', 'Settings.tsx', 'AiAccounts.tsx', 'ConnectedApps.tsx']
+  const pages: string[] = ['Inbox.tsx', 'Approvals.tsx', 'Settings.tsx', 'AiAccounts.tsx', 'ConnectedApps.tsx', 'Vault.tsx']
 
   it.each(pages)('%s never holds a column wider than the page', file => {
     expect(source(file)).toContain('WIDE_COLUMN')
