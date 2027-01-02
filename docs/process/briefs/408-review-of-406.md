@@ -64,36 +64,34 @@ Changing any code, test or other document. The engine's folders. Who may write i
 
 ## Report
 
-**Part 1, reading only, 2 January 2027. Verdict by reading: merge (`267359f9656`). S1, S2 and S3 are mended; the rest are notes. I have run nothing.** Sections 1 to 3 and N1 to N4 are of fec25675464.
+**Verdict, 2 January 2027: merge (`c3a0f9c71a2`, code `9ad93305f19`). S1, S2 and S3 are mended; no should-fix is open; the rest are notes.** "Proven" = I ran it; "read" = from the code.
 
-**1. A Low label, or an Agent's writing, on a folder Joyfillia did not just make? No, by reading.**
-- A label goes only on a folder the same call made (`hold(new=True)`). A link, a file or a taken name is passed over or refused; a second asking leaves what stands. One exception: a left-over plain `Missions\Checking` is labelled again, then removed if empty.
-- `Missions` and each Mission's folder get no label, so a program at Low cannot swap a Task's folder while it is labelled; the label also checks identity.
-- Writing: every program at Low can write every Task's folder, after "Accepted" too (407, open).
-- To probe: such a program may turn its own emptied Task folder into a junction. No label follows and a Task on the plan would not start; only `board._own_folder` follows it.
+**1. A Low label, or an Agent's writing, on a folder Joyfillia did not just make? No.**
+- Read: a label goes only on a folder the same call made (`hold(new=True)`); a link, a file or a taken name is passed over or refused. One exception: a left-over plain `Missions\Checking` is labelled again, then removed if empty. `Missions` and each Mission's folder get no label, and the label checks identity.
+- Proven with a real program at Low (only `SeChangeNotifyPrivilege`): it **can** turn its own emptied Task folder into a junction, in place, to itself or to another Task's folder; for a Medium folder or the data folder Windows refuses (error 5). `put_back` labels nothing there, and the guard's link check fails it (N7).
+- Read: every program at Low can write every Task's folder, after "Accepted" too (407, open).
 
-**2. The wall of 025 at the new address? Holds, by reading.** Card = record, no link on either (`guard.py:711`); only the place test widened (`task_folders.py:65`). One change: names are now guessable, so a Plan sent back after `Mission-5` was deleted gets round 1's paths again (finished Tasks do not restart).
+**2. The wall of 025 at the new address? Holds.** Card = record, no link on either (`guard.py`, `_own_task_folder`); only the place test widened (`task_folders.py:65`). Proven: its 15 tests pass. Read: names are now guessable, so a Plan sent back after `Mission-5` was deleted gets round 1's paths again (finished Tasks do not restart).
 
-**3. Write and read by every road? No third wall seen.** `write_file`, whole or relative: nothing holds it; relative starts in the card's folder (`gateway/session_kanban.py:51`). A command: Low, label inherited, the engine quotes the folder it starts in. Next Task and reviewer: outside the data folder. The gap is the hand-over (S1).
+**3. Write and read by every road? No third wall seen.** A command at Low: proven (406's test, `test_task_folder_writes.py:236`, a real Low program). `write_file`, whole or relative (`gateway/session_kanban.py:51`), and the next Task's and reviewer's read: read only.
 
-**Findings (all read, none proven)**
-- **S1, mended in `7862a59c188` (by reading): a file named by a relative path was lost** (`board.py` `_keep_copies`). See the second reading.
-- **S2, mended (by reading): one Workspace stopped every Mission without saying which** (`task_folders.ready`). The sentence now names it.
-- **N1, a space in the user's folder** (`C:\Users\Jane Doe`) still splits the engine's unquoted `cd $HERMES_KANBAN_WORKSPACE`; no name can mend it. The Task starts in its folder, so relative paths work; `mkdir -p $HERMES_KANBAN_WORKSPACE/x` may leave a stray `Doe\…` tree. Nowhere else found: the terminal and file tools take the path quoted or as data, and the plan's launch line does not carry it. An Agent that pastes a `C:\…` path unquoted into Git Bash loses the backslashes, as with any Windows path.
-- **N2** the engine's review-lane claim fires no hook (`hermes_cli/kanban_db.py:2206`), so `on_task_claimed` does not run: a deleted folder comes back without the label, silently. The same if `put_back`'s label fails.
-- **N3** a Mission made before, on a key, is still refused with the "Joyfillia's own settings" sentence; nothing tells the person to give it again.
-- **N4** `board.py:303` trusts the place, not the record: a card made by hand naming another Task's folder gets its files copied. As in the old place.
-- **N5** the ledger's ruling and the approach still write names with spaces. 406's Report is now written.
+**Findings (read, unless said)**
+- S1 (files named by a relative path lost), S2 (the Workspace in the way not named), S3 ("the round before" could name the new round's folders): mended in `7862a59c188` and `267359f9656`.
+- N1 a space in the user's folder (`C:\Users\Jane Doe`) still splits the engine's unquoted `cd $HERMES_KANBAN_WORKSPACE`; relative paths work, `mkdir -p $HERMES_KANBAN_WORKSPACE/x` may leave a stray `Doe\…` tree.
+- N2 the review-lane claim fires no hook (`hermes_cli/kanban_db.py:2206`): a deleted folder comes back without its label, silently. The same if `put_back`'s label fails.
+- N3 a Mission made before, on a key, is still refused with the old sentence; nothing says to give it again.
+- N4 `board.py` `_own_folder` trusts the place, not the record: a hand-made card naming another Task's folder gets its files copied. As before.
+- N5 the ledger's ruling and the approach still write names with spaces.
+- N6 (proven) a Git Bash path (`/c/Users/…`) handed over as a file gives no file, silently, as before. No relative name climbs out (`..`, `C:x`, `x.md:s`, `\x`). A `\\server\share` name is still opened (read; no network).
+- N7 (the junction proven, what follows read; `task_folders.py:114`, `board.py:323`): an Agent's command can wedge a Task on the plan whose folder is still empty; it does not start until a person removes the junction. A Task on a key would run there and write into the other folder. It reaches nothing Low cannot already write. Goes with 407. Whether the guard asks before such a command: not checked.
+- Sent back twice, only round 2's folders are named. The new sentences need the Owner's yes.
 
-**Tests (read).** No older assertion is weaker; `test_plan_board_task.py` is untouched. The whole-way test uses the real board and registered hooks, but calls the claim hook by hand, names the file by its full path, and writes it with Python: `write_file` is judged, not run.
-**Rules perhaps unheld (part 2 breaks each):** `MOST_ROUNDS`; the `break` in `_new_mission_folder`; `on_task_claimed` still calling `on_task_moved`; `_ONE_CHECK`; `_unlinked(made)`; the "never leads out" check in `_file_named` (each caller also checks).
-**Also checked by reading:** the 20 files are within the approach; the engine's folders untouched against `origin/main`; no new dependency, no secret seen; `ensure` in `agent_folders.py` behaves as before.
-**Second reading, `fec25675464..7862a59c188`**
-- **`_file_named` holds:** `..`, a link inside the folder, `\x`, `~`, `~somebody` and another drive's `D:x` end outside the folder or in an error, so give no file. `C:x` on the folder's own drive is read inside it. `a:b` is a drive (outside); `x.md:s` is a stream of the Task's own file. The check after the open is as strong as before.
-- **S3, mended in `267359f9656` (by reading):** "the round before" could name the new round's own empty folders. `before` is now read before the new folders are made, and a test deletes the whole Mission's folder.
-- **Twice sent back:** only round 2's folders are named. A round-1 file that round 2 left as it was has no line in round 3 (it is found if round 2 named it by its whole path). Note.
-- **N6** a whole path as Git Bash writes it (`/c/Users/…`) is no absolute path to Windows, so it gives no file, as before. A `\\server\share` name is still opened when the state is read, as before. Both to look at in part 2 (no network).
-- New sentences ("Task n's files are in", "Files of the round before", the Workspace one) need the Owner's yes.
-**Ran:** git reads only; no counts. 406 reports its own runs, not repeated here. **Not checked:** tests, `ruff`, probes, the real app, a real write by the plan's program, `rm`/`mv`/`git` inside a Task's folder, long paths, sync beyond a name search. No cross-model pass of my own (no one to ask here); this review is itself by another model.
+**Tests (read).** No older assertion is weaker; `test_plan_board_task.py` is untouched. The whole-way test calls the claim hook by hand and writes with Python: `write_file` is judged, not run.
+**Rules broken one at a time (proven)**
+- Held: the lock `_ONE_CHECK` (1 test fails); `on_task_claimed` calling `on_task_moved` (1); the card's link check (only the team copy's link test fails).
+- **Unheld:** `MOST_ROUNDS`; the `break` in `_new_mission_folder`; `_unlinked(Path(made))` in the wall (as on `main`); "never leads out" in `_file_named` (both callers check again). None is a reason to hold the merge.
+
+**Ran, one at a time:** the two new tests, 1 and 1 passed. Unbroken: `test_task_folders` 62, `test_task_folder_writes` 21, `test_board` 56, `test_board_own` 19, `test_mission_guard` 33, the wall tests of `test_plan_board_task` 15, all passed. Then the broken rules and two probes. Cut off at two minutes: whole `test_plan_board_task` (3 runs), `test_board` once with a rule broken.
+**Not checked:** the full suite, `test_mission_api`, `ruff`, the real app, a write by the plan's program or by `write_file`, `rm`/`mv`/`git` in a Task's folder, long paths, sync. No cross-model pass of my own; this review is itself by another model.
 
 ## Verification
