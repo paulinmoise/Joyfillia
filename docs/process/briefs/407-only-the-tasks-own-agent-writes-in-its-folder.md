@@ -17,6 +17,7 @@ What one Task handed over cannot be changed by another Agent before the person r
 1. `own_places.workspace_verdict` (or the module that owns the question after you looked): `Missions` is one more place that an Agent reads and copies from, and changes only in the folder recorded for the Task it is at work on (`mission_books.task_folder`). In conversations too, and after "Accepted". The words: "JoyBot: {path} belongs to a Mission's Task, and only the Agent at work on that Task changes it. Read it if you need it, and write in your own folder."
 2. The Owner's own word goes before it, if a way for it exists today for a Workspace an Agent is no Member of; no new way is made.
 3. A file handed over by its Git Bash path (`/c/Users/…/report.md`) is found like its Windows path (`board._file_named`; review 408, N6), through the reader of such paths that the add-on already has. Nothing outside the Company's folders is offered by it.
+4. From review 408 (N7): a program at Low can turn an emptied Task folder into a junction to another Task's folder, and a write then lands there. The recorded folder is not written through once it is a link, on a key too, and the person is told in words instead of a Task that never starts. And a test that holds each of the four rules 408 broke without a test noticing (`MOST_ROUNDS`; the early stop in `_new_mission_folder`; the recorded folder's link check; a relative name that leads out in `_file_named`).
 
 ## Not in scope
 

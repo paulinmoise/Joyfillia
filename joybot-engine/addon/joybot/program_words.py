@@ -186,7 +186,7 @@ COMMENT, OURS, TEXT = "comment", "our comment", "text"
 
 
 class Arrow(NamedTuple):
-    sign: str    # `<`, `>>`, `<<<`
+    sign: str    # `<`, `>>`, `<<<`, `>|`
     number: str  # the stream written in front of it (`2`, `&`), "" for none
     rest: str    # what is stuck behind it: the file, `&3`; "" where that is the next word
     sure: bool   # False: a plain `str`, read by its look, or a sign that is a letter to some shell (`Word.unsure`)
@@ -195,7 +195,7 @@ class Arrow(NamedTuple):
         return not self.rest.strip("&'")  # `<<<'` is a here-document taken as written (`handed.FED_TEXT`)
 
 
-_LOOKS = re.compile(r"(\d*|&)([<>]+)")
+_LOOKS = re.compile(r"(\d*|&)([<>]+(?:(?<=>)\|)?)")
 _STREAM = re.compile(r"\d*|&")
 
 
@@ -213,6 +213,7 @@ def arrows(word: str) -> tuple[str, str, list[Arrow]]:
     if not starts:
         return word, "", []
     front = 0 if _STREAM.fullmatch(word[:starts[0]]) else starts[0]
+    front -= front > 0 and word[front - 1:front + 1] == "&>"  # `npm&>log`: bash's `&>`, not a name that ends in `&`
     found = []
     for start, end in itertools.pairwise([*starts, len(word)]):
         stop = next(at for at in range(start, end + 1) if at not in signs)
@@ -326,41 +327,50 @@ def unarrowed(words: list[str]) -> list[str]:
     return found
 
 
+def verb_cut_off(words: list[str]) -> bool:
+    """Whether a command ends in an arrow that names no file, with only switches behind its program: `git > >(tee log)
+    push`, where the lexer cuts at the bracket, so that the verb stands apart from its program."""
+    found = arrows(words[-1])[2] if words[1:] else []
+    return bool(found) and found[-1].takes_next() and all(word.startswith("-") for word in unarrowed(words)[1:])
+
+
+def last_of_two(words: list[str]) -> list[str]:
+    """Where a copy writes, its last word: as the words stand, and without the arrows at their end (`cp a b <f`). A plain
+    word that starts with `<` may have stood in quotes, so both count."""
+    return list(dict.fromkeys(loose[-1] for loose in (words, unarrowed(words)) if len(loose) > 1))
+
+
 def bare(words: Iterable[str]) -> list[str]:
     """Words of bash's own reading, which holds its arrows apart: a `<` in one is a letter (`http -a '<me>'`)."""
     return [Word(word) for word in words]
 
 
 def arrows_behind(words: list[str]) -> list[str]:
-    """The words with the program freed of arrows: those in front of it, and the one stuck to it, go behind its words
-    (`< f xh HOST` and `xh<f HOST` are `xh HOST < f`), but before a comment, and before an arrow left open at the end,
-    whose file the lexer cut off (`ls>|f`). A program that lost its marks is cut at its `<`, which no name holds; not
-    beside a `>`: the lexers that give plain words split there, so it stood in quotes. The same list where no program
-    is named (`exec < f`, `) < f`), and where plain words start with a bare arrow: those lexers read the text of a
-    here-document as commands too, and there it is a tag or a quotation (`<p>We move /a /b</p>`, `> Please copy`)."""
+    """The words with every arrow behind them, each with its file, in the order written (`git 2>&1 push a` is `git push a
+    2>&1`, `xh<f HOST` is `xh HOST <f`), but before a comment: so a rule that reads a word by its place meets no arrow. An
+    arrow left open at the end, whose file the lexer cut off (`ls > >(cat)`), stays last. A program that lost its marks is cut at
+    its `<`, which no name holds; not beside a `>`: the lexers that give plain words split there, so it stood in quotes.
+    The same list where no program is named (`exec < f`, `) < f`), and where plain words start with a bare arrow: those
+    lexers read the text of a here-document as commands too, and there it is a tag or a quotation (`<p>We move /a /b</p>`,
+    `> Please copy`)."""
     if words and not isinstance(words[0], Word) and words[0][:1] in ("<", ">"):
         return words
-    kept, moved, target = [], [], False
+    kept, moved, target, named = [], [], False, False
     for at, word in enumerate(words):
-        if not (target or isinstance(word, Word) or "<" not in word or ">" in word or _SETS.match(word)):
+        if named and word.startswith("#"):
+            return [*kept, *moved, *words[at:]]
+        if not (named or target or isinstance(word, Word) or "<" not in word or ">" in word or _SETS.match(word)):
             lost = [place for place, letter in enumerate(word) if letter == "<"]
             word = Word(word, lost, lost)
         front, tail, after = arrows(word)
-        ends_open = bool(after) and after[-1].takes_next()
         if target or (after and not front):
             moved.append(word)
-        elif _SETS.match(word) or front in _RUNS_NEXT:
+        else:
             kept.append(front)
             moved += [tail] if after else []
-        else:
-            rest = [tail, *words[at + 1:]] if ends_open else words[at + 1:]
-            moved += [tail] if after and not ends_open else []
-            last = arrows(rest[-1])[2] if rest else []
-            cut = next((place for place, one in enumerate(rest) if one.startswith("#")),
-                       len(rest) - bool(last and last[-1].takes_next()))
-            return [*kept, front, *rest[:cut], *moved, *rest[cut:]]
-        target = ends_open
-    return words
+            named = named or not (_SETS.match(word) or front in _RUNS_NEXT)
+        target = bool(after) and after[-1].takes_next()
+    return [*kept, *moved] if named else words
 
 
 def _own_input(words: list[str]) -> bool | None:

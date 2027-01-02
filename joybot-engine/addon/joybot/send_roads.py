@@ -17,12 +17,16 @@ NAME = r"^(?!\d{1,5}$)([^-/<>\s][^\s<>]*)$"
 CONNECT = r"^([^-:/][^:/]*):\w+$"
 SOCAT = (r"(?i)^(?:(?:(?:tcp|udp|udplite|sctp|dccp)[46]?|openssl|ssl|proxy|socks4a?|socks5)(?:-connect|-sendto|-datagram)?"
          r":|ip[46]?-(?:sendto|datagram):|(?=[^:,]*[$`]))([^:,]+)")
-URL = r"://\[?([^/:?#\]\s]+)"
+_AWAY = r"(?!localhost|127\.0\.0\.1|0\.0\.0\.0|\[)"
+_NO_LOGIN = r"(?![^/?#\s]*@)"  # what stands before an `@` is no host (`https://localhost:x@HOST/`, review 399)
+URL = rf"://(?:(?>[^/?#\s]*@){_AWAY})?{_NO_LOGIN}\[?([^/:?#\]\s]+)"
+URL_AWAY = rf"://(?>[^/?#\s]*@)?{_NO_LOGIN}{_AWAY}([^/:?#\s]+)"
 INET = r"/inet[46]?/\w+/[^/\s]*/([^/\s\"']*)"
 URL_OR_NAME = (r"^(?!-)([A-Za-z][A-Za-z0-9+.-]*://\S+|(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})"
                r"(?::\d+)?(?:/\S*)?)$")
 """Where a row's host is written, as a pattern: a word that is no switch, path or port; `host:port` (`openssl s_client
--connect`); a socat address of a connecting kind, or one made when it runs; an address with `://`; gawk's network file
+-connect`); a socat address of a connecting kind, or one made when it runs; an address with `://`, which a login in
+front of this PC is not; the same, and no address of this PC; gawk's network file
 (`/inet/tcp/0/HOST/80`; a host built in the program is ''); that or a name."""
 
 
@@ -60,7 +64,7 @@ ROADS: dict[str, tuple[Road, ...]] = {
              value=r"(?i)(?!(?:download|0)$)")),
     **dict.fromkeys(("awk", "gawk"), (Road(ALWAYS, host=INET, unless=r"(?s).*/inet[46]?/\w+/[^/\s]*/0/"),)),
     "aria2c": (Road(MADE, saved=("-d", "--dir", "-o", "--out", "-l", "--log")),
-               Road(ALWAYS, form=("-i", "--input-file"), host=r"://(?!localhost|127\.0\.0\.1|0\.0\.0\.0|\[)([^/:?#\s]+)", blind=True,
+               Road(ALWAYS, form=("-i", "--input-file"), host=URL_AWAY, blind=True,
                     takes=tuple(f"-{one}" for one in "adjklmostuxMOTU"))),
     "nmap": (Road(MADE, saved=("-oN", "-oX", "-oG", "-oA", "-oS")),),
     "getent": (Road(MADE, form=("hosts", "ahosts", "ahostsv4", "ahostsv6")),),
@@ -188,6 +192,7 @@ MAILERS = {"mail", "mailx", "sendmail", "mutt", "send-mailmessage"}
 SSH_VALUE_FLAGS = set("-b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w -B".split())
 PUBLISHERS = {"npm": "publish", "pnpm": "publish", "yarn": "publish", "bun": "publish", "cargo": "publish",
               "twine": "upload", "docker": "push", "podman": "push", "gem": "push"}
+WITH_A_VERB = {"git", "gh", "aws", "rclone", *PUBLISHERS}  # what they do is their first word
 RCLONE_REMOTE = re.compile(r"^([A-Za-z0-9_-]{2,}):")  # two letters at least: `C:` is a drive
 RCLONE_SENDS = {"copy", "sync", "move", "copyto", "moveto", "bisync"}
 

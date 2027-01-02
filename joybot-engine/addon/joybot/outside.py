@@ -314,14 +314,14 @@ def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool
     for words, fed in [*zip(lexed, each), *((words, other and tuple(words) not in judged) for words in renamed)]:
         read = handed.read(words, here)
         found = None
-        if read.untold and not read.from_file:
+        if read.untold and not read.from_file or program_words.verb_cut_off(read.words) and _program(read.words[0]) in roads.WITH_A_VERB:
             found = Send(kind="tool", to="", subject="", body=UNREADABLE, command="")
         elif read.words and _program(read.words[0]) == "agentmail":
             found = _agentmail(read.words)
         elif read.words:
-            found = _handoff_send(read.words) or _web(read.words, read.proxied, fed) or _other(read.words)
-        if found is None and depth < handed.MAX_DEPTH:
-            # What a shell or a program is handed to run is a command line of its own.
+            loose = program_words.unarrowed(read.words) or read.words  # no arrow is its last word
+            found = _handoff_send(read.words) or _web(read.words, read.proxied, fed) or _other(loose) or _other(read.words)
+        if found is None and depth < handed.MAX_DEPTH:  # what a shell or a program is handed to run is a command line of its own
             runner = _program(read.words[0]) if read.words else ""
             fed = fed or runner in roads.FEEDS or (runner in roads.UNQUOTES and any("<" in line for line in read.lines))
             found = next((send for line in read.lines if (send := _terminal(
@@ -333,7 +333,7 @@ def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool
 
 def _road(words: list[str]) -> Send | None:
     """A program of `send_roads.ROADS` that always sends (`telnet`, `nc`, an upload): to the host its row reads."""
-    args = [word for before, word in pairwise(words) if not before.endswith(("<", ">"))]  # no arrow's file
+    args = [word for before, word in pairwise(words) if not before.endswith(("<", ">", ">|"))]  # no arrow's file
     road = next((one for one in roads.ROADS.get(_program(words[0]), ()) if one.sends == roads.ALWAYS
                  and (not one.form or program_words.has_switch(args, one.form, one.takes, one.value))), None)
     if road is None or any(re.match(road.unless, word) for word in args):

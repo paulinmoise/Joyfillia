@@ -44,7 +44,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
-from . import bash_reaches, bash_writes, handed
+from . import bash_reaches, bash_writes, handed, program_words
 from . import outside as sends
 from .online import CREDITS_PROVIDER, CREDITS_TOKEN_ENV
 
@@ -757,7 +757,17 @@ def _read_commands(text: str, depth: int, here: str | None, shell: str = POSIX) 
         for (line, inner), defined in lines.items():
             inside = _commands(line, depth + 1, here, inner)
             found += [replace(one, defined=True) for one in inside] if defined else inside
+    for line in freed(text):
+        found += _commands(line, depth + 1, here, shell)
     return found
+
+
+def freed(text: str) -> list[str]:
+    """The lines a command line hands on where an arrow hides a word (`handed.Read.hidden`), by the one lexer. The two
+    readers that give plain words (`_both_readings`, `actions._lex`) split at the `&` of `npm &>log install x`, and cannot
+    tell an arrow in front (`>o rm f`) from a page's tag: they read these beside their own (brief 409)."""
+    commands = handed.commands(text) if "<" in text or ">" in text else []
+    return [line for words in commands if words and (read := handed.read(words, files=False)).hidden for line in read.lines]
 
 
 def _command_text(args: Any) -> str:
@@ -912,7 +922,7 @@ def _copy_targets(program: str, given: list[str]) -> list[str]:
         index += 1
     if program in ("robocopy", "copy-item", "cpi"):
         return loose[1:2]
-    return loose[-1:] if len(loose) >= 2 else []
+    return program_words.last_of_two(loose)
 
 
 def _hard_links(program: str, words: list[str]) -> bool:
