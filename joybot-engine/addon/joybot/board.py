@@ -194,11 +194,12 @@ def create(
                 _archive(kb, conn, [task.id for task in kb.list_tasks(conn, tenant=label) if task.status != "done"])
             # A Mission sent back keeps the board it started on: a Task can wait only for Tasks on its own board.
             on = _found(kb, boards, earlier[0])[0] if earlier else BOARD
+        # Before the new folders are made: when a person deleted the Mission's folder, they get the same names.
+        before = [folder for folder in earlier_folders if Path(folder).is_dir()]
         if on == BOARD:
             _make_board(kb)
             folders = _new_folders(mission_id, [task.title for task in plan.tasks])
 
-        before = [folder for folder in earlier_folders if Path(folder).is_dir()]
         made: list[str] = []
 
         def put(conn: Any, **fields: Any) -> str:

@@ -597,3 +597,17 @@ def test_a_plan_after_send_back_hands_the_board_the_folders_recorded_for_the_rou
 
     assert books.hand_over(mission.id, RAW, agent="default", session="s1", board=Watched).ok
     assert given == [[], recorded_first]
+
+
+def test_a_mission_sent_back_after_its_folder_was_deleted_is_not_told_its_own_empty_folders_hold_the_round_before(home, labels):
+    """Review 408, S3: the new round then gets the names of the round before."""
+    first = board.create(a_plan(), mission_id=1, lead="default", lead_session="s1", model="")
+    for folder in first.folders.values():
+        Path(folder).rmdir()
+    (place() / "Mission-1").rmdir()
+
+    second = board.create(a_plan(), mission_id=1, lead="default", lead_session="s1", model="", earlier=list(first),
+                          earlier_folders=list(first.folders.values()))
+
+    assert list(second.folders.values()) == list(first.folders.values())
+    assert [card.title for card in cards(second) if "the round before" in card.body] == []
