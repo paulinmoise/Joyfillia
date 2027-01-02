@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from urllib.parse import urlsplit
 
-from . import bash_names, bash_reaches, handed
+from . import bash_names, bash_reaches, handed, program_words
 from . import send_roads as roads
 from . import handoff as handoff_part
 from .handoff import Handoff
@@ -62,25 +62,10 @@ class Send:
 
 # ── reading a command line ───────────────────────────────────────────────────
 
-_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://\S+$")
-_HOSTLIKE = re.compile(r"^(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(:\d+)?(/\S*)?$")
-_REMOTE_PATH = re.compile(r"^(?:[^@/\\:\s]+@)?([A-Za-z0-9][A-Za-z0-9.-]+):")
-_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
-_MADE = re.compile(r"(?s)[$`]|^(?=.*%[A-Za-z_]\w*%).*%(?![0-9A-Fa-f]{2})")  # filled in when it runs; not `%C3%A9t%C3%A9`
+_URL, _HOSTLIKE, _REMOTE_PATH, _LOCAL_HOSTS = roads.WITH_SCHEME, roads.HOSTLIKE, roads.REMOTE_PATH, roads.LOCAL_HOSTS
 # What a command hands to another shell or program is read by one reader (`handed.py`, brief 184).
-_commands = handed.commands
 _program = handed.program
-
-
-def _option(words: list[str], *names: str) -> str:
-    """The value of `--name value` or `--name=value`; '' when it is not given."""
-    for index, word in enumerate(words):
-        for name in names:
-            if word == name:
-                return words[index + 1] if index + 1 < len(words) else ""
-            if word.startswith(name + "="):
-                return word[len(name) + 1:]
-    return ""
+_option, _plain = program_words.option, program_words.plain
 
 
 def _host(url: str) -> str:
@@ -118,10 +103,12 @@ class _Request:
     loose: list[str] | None = None      # words that are neither a flag nor a flag's value
     unread: bool = False                # what it sends is written where this cannot read it
     through: bool = False               # it goes through a proxy, or to another address than its URL names
+    fed: bool = False                   # what it is fed is its body (`send_roads.Switches.fed`)
+    more: list[str] | None = None       # the loose words, where the program takes each for an address
     sent: list[str] | None = None       # every other value it is given but where it keeps its answer (brief 351)
 
     def __post_init__(self) -> None:
-        self.data, self.urls, self.loose, self.sent = [], [], [], []
+        self.data, self.urls, self.loose, self.more, self.sent = [], [], [], [], []
 
 
 # PowerShell takes a parameter's name cut short. The names that make a request a send come first.
@@ -138,19 +125,23 @@ def _powershell_name(typed: str) -> str:
 def _switched(words: list[str], row: roads.Switches) -> _Request:
     """A request's words as its row reads them (`send_roads.Switches`): `--name value`, `--name=value`, and a short
     switch glued to its value in a bundle (`-qO-`, `-U"$K"`). An unknown `--name=value` still sends its value."""
-    request, index = _Request(), 1
+    request, index, aside = _Request(), 1, False
     taking = {*row.values, *row.method, *row.data, *row.url, *row.saved, *row.through, *row.unread, *row.unread_at}
     while index < len(words):
-        word, following = words[index], words[index + 1] if index + 1 < len(words) else ""
-        name, glued, value = word.partition("=")
-        at = next((at for at, letter in enumerate(word[1:], 1) if f"-{letter}" in taking), 0) * (word[:2] != "--")
-        if at:  # a short switch that takes a value, alone or last in a bundle; its value may be glued to it
-            name, glued = f"-{word[at]}", word[at + 1:]
-            value = glued
+        word, own, aside = words[index], aside, not aside and words[index] in row.aside  # `own`: that switch's value
+        name, value = program_words.stuck(word, taking)
         if not word.startswith("-") or word == "-":
             request.loose.append(word)
-        elif glued or name in taking:
-            value = value if glued else following
+            request.more += [word] if row.aside and not own and not program_words.not_run(word) else []
+        elif value is not None or name in taking:
+            if value is None:
+                index += 1
+                value = words[index] if index < len(words) else ""
+                request.more += [value] if own else []  # `--interface -o HOST`: `-o` was the value, not a switch
+            if name in row.settings:
+                request.sent.append(value)  # as written too, whatever it sets
+                name, value = program_words.setting(value, taking)
+                name = "" if name in row.method and value.upper() not in roads.SENDING else name  # takes no send back
             if name in row.method:
                 request.method = value
             elif name in row.data:
@@ -161,14 +152,15 @@ def _switched(words: list[str], row: roads.Switches) -> _Request:
                 request.sent.append(value)
             request.through = request.through or name in row.through
             request.unread = request.unread or name in row.unread or (name in row.unread_at and value[:1] == "@")
-            index += not glued
         index += 1
+    request.more = [word for word in program_words.unarrowed(request.more) if re.search(r"\w", word)]
+    request.fed = row.fed and (not {*row.unfed} & {*program_words.unarrowed(words)}
+                               or any(f"--no-{name.lstrip('-')}" in words for name in row.unfed))
     return request
 
 
 def _powershell_request(words: list[str]) -> _Request:
-    request = _Request()
-    index = 1
+    request, index = _Request(), 1
     while index < len(words):
         word = words[index]
         following = words[index + 1] if index + 1 < len(words) else ""
@@ -198,13 +190,19 @@ def _powershell_request(words: list[str]) -> _Request:
 def _httpie(words: list[str]) -> _Request:
     """httpie and xh: the method, the address, then items, each sent (`Header:v`, `a=b`, `a==b`, `f@file`)."""
     request = _switched(words, roads.HTTPIE)
-    loose, request.loose = request.loose, []
+    loose, request.loose, raw = request.loose, [], _option(words, "--raw")
     if loose and loose[0].upper() in roads.METHODS:
         request.method, loose = loose[0], loose[1:]
     if loose:
-        request.urls.append(loose[0])
-        request.data.extend(item for item in loose[1:] if "=" in item or "@" in item)
-        request.sent += loose[1:]
+        plain = [word for word in program_words.unarrowed(words) if not program_words.not_run(word)]
+        url, *items = [word for word in _switched(plain, roads.HTTPIE).loose
+                       if word != raw and word.upper() not in roads.METHODS] or loose[:1]
+        written = [item for item in loose[1:] if "=" in item or "@" in item]  # beside a `GET`: only what is a body
+        request.data += written if request.method.upper() in ("", *roads.SENDING) else filter(roads.HTTPIE_BODY.match, items)
+        request.urls, request.sent = [url], request.sent + loose[1:]
+        # The first word was the address until brief 357; it still counts as one where it made the line ask.
+        (request.urls if request.data or request.method.upper() in roads.SENDING else request.loose).append(loose[0])
+    request.data += [raw] if raw else []  # the body, as written
     return request
 
 
@@ -231,23 +229,22 @@ def _mail_fields(data: list[str]) -> tuple[str, str, str]:
     return "", "", ""
 
 
-def _web(words: list[str], proxied: bool = False) -> Send | None:
+def _web(words: list[str], proxied: bool = False, fed: bool = False) -> Send | None:
     reader = _REQUESTERS.get(_program(words[0]))
     if reader is None:
         return None
     request = reader(words)
-    method = request.method.upper()
-    streamed = any(word.lower().startswith(roads.STREAMED) for word in request.urls + request.loose)
-    if not (method in roads.SENDING or (not method and request.data) or request.unread or streamed):
+    streamed = (fed and request.fed) or any(word.lower().startswith(roads.STREAMED) for word in request.urls + request.loose)
+    if not (request.method.upper() in roads.SENDING or request.data or request.unread or streamed):  # data goes whatever the method
         return None
     urls = request.urls + [word for word in request.loose if _URL.match(word)]
-    if not urls:
-        urls = [word for word in request.loose if _HOSTLIKE.match(word)][:1]
+    urls = urls or [word for word in request.loose if _HOSTLIKE.match(word)][:1]
+    urls += request.more if urls else []  # none that reads as one: it asks, as it did
     detour = proxied or request.through
     outside_urls = [url for url in urls if detour or not _is_local(_host(url))]
     if urls and not outside_urls:
         return None  # a request to this PC
-    url = outside_urls[0] if outside_urls else ""
+    url = next((one for one in outside_urls if not _is_local(_host(one))), next(iter(outside_urls), ""))
     host = _host(url)
     if host == "api.agentmail.to":
         path = urlsplit(url if "://" in url else "//" + url).path.rstrip("/")
@@ -255,10 +252,6 @@ def _web(words: list[str], proxied: bool = False) -> Send | None:
             to, subject, body = _mail_fields(request.data)
             return Send(kind="email", to=to, subject=subject, body=body, command="")
     return Send(kind="web", to=host)
-
-
-def _plain(words: list[str]) -> list[str]:
-    return [word for word in words if not word.startswith("-")]
 
 
 def _other(words: list[str]) -> Send | None:
@@ -275,9 +268,9 @@ def _other(words: list[str]) -> Send | None:
     if program == "gh":
         actions = [word.lower() for word in _plain(words[1:])[:2]]
         if actions[:1] == ["api"]:
-            method = _option(words, "-X", "--method").upper()
-            fields = any(word.split("=", 1)[0] in roads.GH_API_FIELDS for word in words)
-            sends = method in roads.SENDING or (not method and fields)
+            method = _option(words, "-X", "--method")
+            sends = any(roads.GH_API_SENDS.match(f"{name} {value}") or (not method and name in roads.GH_API_FIELDS)
+                        for name, value in program_words.switches(words, roads.GH_API_TAKES))
         else:
             sends = len(actions) == 2 and actions[1] in roads.GH_ACTIONS
         return Send(kind="web", to="github.com") if sends else None
@@ -313,8 +306,13 @@ def _other(words: list[str]) -> Send | None:
     return _road(words)
 
 
-def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | None:
-    for words in (lexed := _commands(command)) + ([] if depth else bash_names.renamed(command, lexed)):  # brief 343
+def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool = False) -> Send | None:
+    *each, other = program_words.fed(pieces := handed.pieces(command, top=not depth), given)  # `given`: what runs it feeds it
+    lexed = [words for _, words in pieces]
+    renamed = [] if depth else list(map(program_words.bare, bash_names.renamed(command, lexed)))  # brief 343
+    inner = [[one for line in handed.read(words, here).lines for one in handed.commands(line)] if renamed else [] for words in lexed]
+    judged = program_words.within(handed.as_bash(command).commands if renamed else (), lexed, inner)  # by its own input, below
+    for words, fed in [*zip(lexed, each), *((words, other and tuple(words) not in judged) for words in renamed)]:
         read = handed.read(words, here)
         found = None
         if read.untold and not read.from_file:
@@ -322,10 +320,12 @@ def _terminal(command: str, depth: int = 0, here: str | None = None) -> Send | N
         elif read.words and _program(read.words[0]) == "agentmail":
             found = _agentmail(read.words)
         elif read.words:
-            found = _handoff_send(read.words) or _web(read.words, read.proxied) or _other(read.words)
+            found = _handoff_send(read.words) or _web(read.words, read.proxied, fed) or _other(read.words)
         if found is None and depth < handed.MAX_DEPTH:
             # What a shell or a program is handed to run is a command line of its own.
-            found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here)) is not None), None)
+            runner = _program(read.words[0]) if read.words else ""
+            fed = fed or runner in roads.FEEDS or (runner in roads.UNQUOTES and any("<" in line for line in read.lines))
+            found = next((send for line in read.lines if (send := _terminal(line, depth + 1, here, fed)) is not None), None)
         if found is not None:
             return replace(found, command=command)
     return replace(found, command=command) if (found := _by_bash(command, here)) else None
@@ -335,7 +335,7 @@ def _road(words: list[str]) -> Send | None:
     """A program of `send_roads.ROADS` that always sends (`telnet`, `nc`, an upload): to the host its row reads."""
     args = [word for before, word in pairwise(words) if not before.endswith(("<", ">"))]  # no arrow's file
     road = next((one for one in roads.ROADS.get(_program(words[0]), ()) if one.sends == roads.ALWAYS
-                 and (not one.form or {word.lower() for word in args} & set(one.form))), None)
+                 and (not one.form or program_words.has_switch(args, one.form, one.takes, one.value))), None)
     if road is None or any(re.match(road.unless, word) for word in args):
         return None
     hosts = [_host(found.group(1)) for word in args if (found := re.search(road.host, word))]
@@ -348,7 +348,7 @@ def _by_bash(command: str, here: str | None) -> Send | None:
     sockets, commands = bash_reaches.network(command, here)
     host = next((one for one in sockets if not (one and _is_local(one.lower()))), None)
     found, proxied = None if host is None else Send(kind="web", to=host), bool(roads.PROXY_SET.search(command))
-    return found or next((send for words in commands if words and (send := _made(list(words), proxied))), None)
+    return found or next((send for words in commands if words and (send := _made(program_words.bare(words), proxied))), None)
 
 
 def _made(words: list[str], proxied: bool = False) -> Send | None:
@@ -375,7 +375,7 @@ def _made(words: list[str], proxied: bool = False) -> Send | None:
         else:
             sent = _plain([word for at, word in enumerate(rest) if not at or rest[at - 1] not in road.takes])
             sent = sent[road.address:road.address + 1] + [word for word in rest if "://" in word]
-    if (named := next((word for word in sent if _MADE.search(word)), None)) is None:
+    if (named := next((word for word in sent if roads.FILLED_IN.search(word)), None)) is None:
         return None
     hosts = [_host(word) for word in (named, *sent) if "://" in word]
     return Send(kind="web", to=next((host for host in hosts if not _is_local(host)), "") or named)
@@ -403,7 +403,7 @@ def _handoff_send(words: list[str]) -> Send | None:
 
 def _handoffs(command: str, depth: int = 0, here: str | None = None) -> list[Handoff]:
     found: list[Handoff] = []
-    for words in _commands(command):
+    for words in handed.commands(command):
         read = handed.read(words, here)
         started = handoff_part.read(read.words) if read.words else None
         found += [started] if started is not None else []
