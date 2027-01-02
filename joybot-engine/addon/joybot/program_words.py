@@ -186,7 +186,7 @@ COMMENT, OURS, TEXT = "comment", "our comment", "text"
 
 
 class Arrow(NamedTuple):
-    sign: str    # `<`, `>>`, `<<<`
+    sign: str    # `<`, `>>`, `<<<`, `>|`
     number: str  # the stream written in front of it (`2`, `&`), "" for none
     rest: str    # what is stuck behind it: the file, `&3`; "" where that is the next word
     sure: bool   # False: a plain `str`, read by its look, or a sign that is a letter to some shell (`Word.unsure`)
@@ -195,7 +195,7 @@ class Arrow(NamedTuple):
         return not self.rest.strip("&'")  # `<<<'` is a here-document taken as written (`handed.FED_TEXT`)
 
 
-_LOOKS = re.compile(r"(\d*|&)([<>]+)")
+_LOOKS = re.compile(r"(\d*|&)([<>]+(?:(?<=>)\|)?)")
 _STREAM = re.compile(r"\d*|&")
 
 
@@ -348,7 +348,7 @@ def bare(words: Iterable[str]) -> list[str]:
 def arrows_behind(words: list[str]) -> list[str]:
     """The words with every arrow behind them, each with its file, in the order written (`git 2>&1 push a` is `git push a
     2>&1`, `xh<f HOST` is `xh HOST <f`), but before a comment: so a rule that reads a word by its place meets no arrow. An
-    arrow left open at the end, whose file the lexer cut off (`ls>|f`), stays last. A program that lost its marks is cut at
+    arrow left open at the end, whose file the lexer cut off (`ls > >(cat)`), stays last. A program that lost its marks is cut at
     its `<`, which no name holds; not beside a `>`: the lexers that give plain words split there, so it stood in quotes.
     The same list where no program is named (`exec < f`, `) < f`), and where plain words start with a bare arrow: those
     lexers read the text of a here-document as commands too, and there it is a tag or a quotation (`<p>We move /a /b</p>`,

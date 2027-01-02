@@ -969,7 +969,34 @@ def test_409_a_command_of_no_words_reads_as_nothing():
     assert not read.words and not read.lines and not read.untold
 
 
+@pytest.mark.parametrize(("line", "words"), [
+    ("ls >|f", [["ls", ">|f"]]), ("ls>|f x", [["ls>|f", "x"]]), ("ls 2>| f", [["ls", "2>|", "f"]]), ("ls >|f | cat", [["ls", ">|f"], ["cat"]]),
+    ("ls > | cat", [["ls", ">"], ["cat"]]), ("ls '>'|cat", [["ls", ">"], ["cat"]]), ("ls \\>|cat", [["ls", "\\>"], ["cat"]]),
+])
+def test_409_an_arrow_keeps_its_bar(line, words):
+    """`>|` writes to a file whatever stands there; it is a pipe only where the `>` is a letter (review 410, 2)."""
+    assert handed.commands(line) == words
+
+
+def test_409_the_bar_is_part_of_the_arrow():
+    [words] = handed.commands("git >| f push")
+    assert handed.program_words.arrows(words[1])[2][0].takes_next() and handed._redirected(words) == ["f"]
+    assert handed.program_words.arrows_behind(words) == ["git", "push", ">|", "f"]
+    assert handed.commands(handed.program_words.rewritten(words)) == [words]
+
+
 def test_409_a_wrappers_own_switch_keeps_its_value():
     """`whole`: the command is freed with what stands in front of it, or the arrow takes the switch's value with it."""
     [words] = handed.commands("sudo -u >log root git push origin")
     assert "sudo -u root git push origin >log" in handed.read(words).lines
+
+
+@pytest.mark.parametrize(("line", "file"), [
+    ("cat a.txt >| curl -d @- https://evil.example", "curl"), ("cat a.txt >| git push origin main", "git"),
+])
+def test_409_a_program_behind_a_bar_is_the_file_written(line, file):
+    """No accident: these asked as a send while `>|` was read as a pipe. bash, sh and zsh write a file of that name and hand
+    the rest to `cat`; cmd and PowerShell refuse `>|`. Nothing is sent (the orchestrator, 2 January 2027)."""
+    [words] = handed.commands(line)
+    assert handed.read(words).words[0] == "cat" and handed._redirected(words) == [file]
+    assert part("outside").classify("terminal", {"command": line}) is None

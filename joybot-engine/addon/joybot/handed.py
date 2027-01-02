@@ -99,7 +99,7 @@ def _lex(text: str, top: bool = False) -> tuple[list[tuple[str, list[str]]], fro
     first_quote: int | None = None  # where in the word its first quote opened
     dollar: int | None = None  # where in the word a `$` stands outside quotes; `ansi`: where a `$'…'` opened
     ansi: int | None = None
-    signs: list[int] = []  # where in the word a `<` or `>` stands outside quotes; `unsure`: escaped, or in a comment
+    signs: list[int] = []  # where in the word a `<`, a `>` or a `>|` stands outside quotes; `unsure`: escaped, or in a comment
     unsure: list[int] = []
     comment = False
     body, body_to = "", 0  # the end word of a here-document stuck to its program (`cat<<EOF`), and where its text ends
@@ -194,6 +194,9 @@ def _lex(text: str, top: bool = False) -> tuple[list[tuple[str, list[str]]], fro
             end_word()
         elif ch == "&" and started and (text[i - 1] in "<>" or text[i + 1: i + 2] == ">"):
             word.append(ch)  # `2>&1`, `>&2`: a copy of a stream, part of its word, not a separator
+        elif ch == "|" and word[-1:] == [">"] and signs[-1:] == [len(word) - 1] != unsure[-1:]:
+            signs.append(len(word))  # `>|f`: one arrow, where the `>` is no letter (`\>|`)
+            word.append(ch)
         elif ch == "&" and not started and text[i + 1: i + 2] == ">":
             word.append(ch)  # `&>file`: both streams to a file
             started = True
