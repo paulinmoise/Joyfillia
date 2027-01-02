@@ -158,8 +158,8 @@ def test_a_card_made_by_hand_naming_a_place_among_the_missions_gets_no_file_of_i
 
 # ── who writes in a Task's folder (brief 407) ─────────────────────────────────
 
-THEIRS = ("belongs to a Mission's Task, and only the Agent at work on that Task changes it. Read it if you need it, and "
-          "write in your own folder.")
+THEIRS = ("belongs to a Mission's Task, and only the Agent at work on that Task changes it. Read it with the file tools if "
+          "you need it, and write in your own folder.")
 ON_WINDOWS = os.name == "nt"
 
 
@@ -280,6 +280,41 @@ def test_every_agent_reads_a_missions_files_and_copies_from_them(mission, world,
         calls.append(("kanban_complete", {"summary": "Done.", "artifacts": [file]}))
 
     assert [(args, said.message) for tool, args in calls if (said := engine.tool(tool, args)).kind != "go"] == []
+
+
+@pytest.mark.parametrize("command", [
+    "python -c \"print(open('{file}').read())\"", "node -e \"console.log(require('fs').readFileSync('{file}', 'utf8'))\"",
+])
+@pytest.mark.parametrize("named", ["by its whole path", "by a climb"])
+def test_code_that_names_another_tasks_file_is_refused_even_when_it_only_reads(mission, world, engine, command, named):
+    """The one reading that is refused (the orchestrator's ruling on review 413, F2): nobody can tell whether code only
+    reads, and a file written by code is the road this rule closes. The words name the file tools, which read it."""
+    other = _places(mission, world)["another Task's folder"]
+    file = (other / "prices.md").as_posix() if named == "by its whole path" else "../2-Prices/prices.md"
+
+    assert _not_refused(engine, [("terminal", {"command": command.format(file=file)})]) == []
+    assert engine.tool("read_file", {"path": str(other / "prices.md")}).kind == "go"
+
+
+def test_a_line_that_takes_another_tasks_files_one_by_one_is_refused(mission, world, engine):
+    _places(mission, world)
+
+    assert _not_refused(engine, [("terminal", {"command": command}) for command in (
+        "for f in ../2-Prices/*; do rm \"$f\"; done", "ls ../2-Prices/* | xargs rm", "find ../2-Prices -delete")]) == []
+
+
+def test_a_line_there_is_no_time_to_read_is_refused_and_never_let_through(mission, world, monkeypatch):
+    """Review 413, N1. Asked of the rule itself: through the hooks an earlier reading runs out of the same time first."""
+    _places(mission, world)
+
+    def ask() -> str | None:
+        return own.task_verdict("terminal", {"command": "ls"}, base=str(world.home), resolve=None, own=None)
+
+    assert ask() is None
+
+    monkeypatch.setattr(own, "WALK_S", -1.0)
+
+    assert ask() == own.NOT_CHECKED
 
 
 UNFINISHED = {

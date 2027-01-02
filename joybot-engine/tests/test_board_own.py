@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from conftest import part
+from test_task_folders import lead_to
 
 board = part("board")
 missions = part("missions")
@@ -266,6 +267,23 @@ def test_a_file_named_the_way_git_bash_writes_it_is_offered_and_none_outside_the
                                 expected_run_id=running.current_run_id)
 
     assert [Path(one).read_text(encoding="utf-8") for one in board.states(ids)[ids[0]].files] == ["three suppliers"]
+
+
+@pytest.mark.parametrize("name", ["by a short name", "by its whole path"])
+def test_a_task_whose_folder_became_a_link_while_it_ran_offers_no_file_of_the_folder_it_leads_to(kb, name):
+    """Review 413, F1: a program at Low can turn its own emptied folder into a junction to another Task's."""
+    ids = made()
+    running, folder = start(kb, "joyfillia", ids[0])
+    other = folder.parent / "2-Compare-the-prices"
+    (other / "report.md").write_text("another Task's", encoding="utf-8")
+    folder.rmdir()
+    lead_to(folder, other)
+    named = "report.md" if name == "by a short name" else str(folder / "report.md")
+    with on("joyfillia") as conn:
+        assert kb.complete_task(conn, ids[0], summary="Done.", metadata={"artifacts": [named]},
+                                expected_run_id=running.current_run_id)
+
+    assert board.states(ids)[ids[0]].files == ()
 
 
 def test_a_link_out_of_a_tasks_own_folder_is_neither_kept_nor_offered(kb, home):

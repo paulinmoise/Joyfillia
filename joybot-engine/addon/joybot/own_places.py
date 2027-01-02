@@ -300,10 +300,11 @@ CANNOT_TELL = (
 """Where the net around a Workspace's notes and skills cannot tell (brief 218; the ledger, 26 November): the card
 where somebody watches, the refusal where nobody does. Never 183's words about Joyfillia's own files."""
 TASKS_REFUSED = (
-    "JoyBot: {path} belongs to a Mission's Task, and only the Agent at work on that Task changes it. Read it if you "
-    "need it, and write in your own folder."
+    "JoyBot: {path} belongs to a Mission's Task, and only the Agent at work on that Task changes it. Read it with the "
+    "file tools if you need it, and write in your own folder."
 )
-"""Brief 407 (sentence 3 of brief 406): a change in `Missions` by any Agent but the one at work on that very Task."""
+"""Brief 407 (sentence 3 of brief 406): a change in `Missions` by any Agent but the one at work on that very Task. Code
+that names a file there is refused too, for nobody can tell whether it only reads: the words say what does."""
 UNPACK_REFUSED = (
     'JoyBot: that command unpacks files into the folder of the Workspace "{workspace}", or a folder that holds it, '
     "and this Agent is not a Member of it, so it is not run. Nothing was done. Tell the Owner what you wanted to do; "
@@ -637,7 +638,7 @@ class Places:
         self.spaces = list(workspaces)
         self.tasks = any(space.tasks for space in self.spaces)
         self.told: str | None = None
-        """The first refusal for a place among the Missions (`task_verdict`)."""
+        """What `task_verdict` answers: the first refusal for a place among the Missions, or that time ran out."""
         self.found: dict[str, tuple[str, str, str]] = {}
         self.shown: set[str] = set()
         """For each Workspace kind met: (the Workspace's name, its folder, the path), the first one."""
@@ -1255,6 +1256,7 @@ def _verdict(tool_name: object, args: object, *, base: str | None, resolve: Call
     except ArgsUnread:
         return ARGS_UNREAD
     except _TooLate:
+        places.told = places.told or NOT_CHECKED  # out of time is no answer: refused there too (review 413, N1)
         return NOT_CHECKED
     finally:
         _UNTIL.reset(token)

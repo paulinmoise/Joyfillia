@@ -321,11 +321,12 @@ _KEPT_BY = "joyfillia:"
 
 
 def _own_folder(kb: Any, task: Any) -> Path | None:
-    """The folder Joyfillia gave that Task, or None. A Task made by hand may name any folder at all."""
+    """The folder Joyfillia gave that Task, or None. A Task made by hand may name any folder at all, and a folder that
+    became a link while its Task ran leads to somebody else's files (review 413, F1)."""
     if task.workspace_kind != "dir" or not task.workspace_path:
         return None
     own = Path(task.workspace_path)
-    if not own.is_absolute() or not task_folders.is_one(own, kb.kanban_home()):
+    if not own.is_absolute() or not task_folders.is_one(own, kb.kanban_home()) or task_folders.led_away(str(own)):
         return None
     return own.resolve()
 
