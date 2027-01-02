@@ -213,7 +213,8 @@ AROUND = {"itself": "{}", "do": "for i in 1; do {}; done", "start": "start {}", 
 
 def stuck() -> list[dict]:
     """Every shape of a line whose program an arrow hides, by itself and inside what hands it on."""
-    return [{"line": form.format(line), "shape": f"{line}; in {name}"} for line in ARROWS for name, form in AROUND.items()]
+    return [{"line": (form.replace("}; ", "}\n") if "\n" in line else form).format(line), "shape": f"{line}; in {name}"}
+            for line in ARROWS for name, form in AROUND.items()]  # a here-document's end word stands alone on its line
 
 
 LONG = {"arrows": "x<" * 50_000, "arrows in quotes": "do xh " + "'<a' " * 20_000, "words": "xh " + "<a " * 33_000,
@@ -256,7 +257,7 @@ if os.environ.get(ADDON):
         for line in _lines():
             args = {"command": line}
             send = outside.classify("terminal", args)
-            unread = actions.cannot_read("terminal", args) is not None
+            unread = actions.cannot_read("terminal", args) is not None or (send and send.body == outside.UNREADABLE)
             answers.append(["unread" if unread else "send" if send else "go", send.to if send else ""])
         _write("reader", answers)
 
@@ -277,6 +278,7 @@ if os.environ.get(ADDON):
             verdict = engine.tool("terminal", {"command": line})
             message = verdict.message or ""
             says = message.startswith(hooks.SEND_CARD) or hooks.ALSO_SENDS in message
+            says = says and conftest.part("outside").UNREADABLE not in message  # that card says no more than "cannot read"
             # The whole answer: its first line, and a mark that differs where any other word of it does.
             plain = message.replace(str(world.home.parent), "").replace(world.home.parent.as_posix(), "").replace(str(world.root), "")
             mark = hashlib.sha256(plain.encode()).hexdigest()[:8]
@@ -301,8 +303,9 @@ def _judge(addon: Path, lines: Path, answers: Path, level: str) -> None:
 def _changes(lines: list[dict], old: list, new: list) -> tuple[collections.Counter, dict[tuple, list[str]]]:
     counts, examples = collections.Counter(), {}
     for one, (was, was_named), (now, now_named) in zip(lines, old, new, strict=True):
-        if STRENGTH[now] < STRENGTH[was] or (was == now == "send" and was_named and not now_named):
-            key = ("WEAKER", f"{was} to {now}", one["shape"])  # the last: the card no longer names where it goes
+        # The last: the card no longer names where it goes. `$K` named nowhere: a variable nobody filled.
+        if STRENGTH[now] < STRENGTH[was] or (was == now == "send" and was_named and not now_named and "$" not in was_named):
+            key = ("WEAKER", f"{was} to {now}", one["shape"])
         elif was != now:
             key = ("stricter", f"{was} to {now}", one["shape"])
         elif was_named != now_named:

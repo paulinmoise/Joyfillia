@@ -386,10 +386,15 @@ def fed(pieces: Sequence[tuple[str, list[str]]], given: bool = False) -> list[bo
     return [*found, somewhere]
 
 
-def within(bashed: Iterable, inner: Iterable[list[str]]) -> set[tuple[str, ...]]:
-    """The commands bash runs on a line (`handed.as_bash`) that the reader found in the lines it hands on (`do http
-    HOST </dev/null`), each as often: what feeds those is told there. One more, and that one is hidden from it."""
-    told = collections.Counter(tuple(unarrowed(words)) for words in inner)
+_SHOWN = frozenset({"do", "then", "else", "elif", "if", "while", "until", "{", "!", "time", "bash", "sh", "eval"})
+"""What hands a command on and lets bash's reading show that command too, as `cmd /c` and `socat EXEC:` do not."""
+
+
+def within(bashed: Iterable, lexed: Iterable[list[str]], inner: Iterable[list[list[str]]]) -> set[tuple[str, ...]]:
+    """The commands bash runs on a line (`handed.as_bash`) that the reader found in what its commands (`lexed`) hand on
+    (`inner`: `do http HOST </dev/null`), each as often: what feeds those is told there. Once more, and it is hidden."""
+    told = collections.Counter(one for words, lines in zip(lexed, inner) if words[:1] and words[0] in _SHOWN
+                               for one in {tuple(unarrowed(line)) for line in lines})
     return {words for words, times in collections.Counter(one.words for one in bashed).items() if times <= told[words]}
 
 

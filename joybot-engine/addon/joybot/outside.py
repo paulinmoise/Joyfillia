@@ -310,8 +310,8 @@ def _terminal(command: str, depth: int = 0, here: str | None = None, given: bool
     *each, other = program_words.fed(pieces := handed.pieces(command, top=not depth), given)  # `given`: what runs it feeds it
     lexed = [words for _, words in pieces]
     renamed = [] if depth else bash_names.renamed(command, lexed)  # brief 343
-    inner = [one for words in lexed if renamed for line in handed.read(words, here).lines for one in handed.commands(line)]
-    judged = program_words.within(handed.as_bash(command).commands if renamed else (), inner)  # by its own input, below
+    inner = [[one for line in handed.read(words, here).lines for one in handed.commands(line)] if renamed else [] for words in lexed]
+    judged = program_words.within(handed.as_bash(command).commands if renamed else (), lexed, inner)  # by its own input, below
     for words, fed in [*zip(lexed, each), *((words, other and tuple(words) not in judged) for words in renamed)]:
         read = handed.read(words, here)
         found = None
