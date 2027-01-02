@@ -64,4 +64,34 @@ Changing any code, test or other document. The engine's folders. Who may write i
 
 ## Report
 
+**Verdict, 2 January 2027: merge (`c3a0f9c71a2`, code `9ad93305f19`). S1, S2 and S3 are mended; no should-fix is open; the rest are notes.** "Proven" = I ran it; "read" = from the code.
+
+**1. A Low label, or an Agent's writing, on a folder Joyfillia did not just make? No.**
+- Read: a label goes only on a folder the same call made (`hold(new=True)`); a link, a file or a taken name is passed over or refused. One exception: a left-over plain `Missions\Checking` is labelled again, then removed if empty. `Missions` and each Mission's folder get no label, and the label checks identity.
+- Proven with a real program at Low (only `SeChangeNotifyPrivilege`): it **can** turn its own emptied Task folder into a junction, in place, to itself or to another Task's folder; for a Medium folder or the data folder Windows refuses (error 5). `put_back` labels nothing there, and the guard's link check fails it (N7).
+- Read: every program at Low can write every Task's folder, after "Accepted" too (407, open).
+
+**2. The wall of 025 at the new address? Holds.** Card = record, no link on either (`guard.py`, `_own_task_folder`); only the place test widened (`task_folders.py:65`). Proven: its 15 tests pass. Read: names are now guessable, so a Plan sent back after `Mission-5` was deleted gets round 1's paths again (finished Tasks do not restart).
+
+**3. Write and read by every road? No third wall seen.** A command at Low: proven (406's test, `test_task_folder_writes.py:236`, a real Low program). `write_file`, whole or relative (`gateway/session_kanban.py:51`), and the next Task's and reviewer's read: read only.
+
+**Findings (read, unless said)**
+- S1 (files named by a relative path lost), S2 (the Workspace in the way not named), S3 ("the round before" could name the new round's folders): mended in `7862a59c188` and `267359f9656`.
+- N1 a space in the user's folder (`C:\Users\Jane Doe`) still splits the engine's unquoted `cd $HERMES_KANBAN_WORKSPACE`; relative paths work, `mkdir -p $HERMES_KANBAN_WORKSPACE/x` may leave a stray `Doe\…` tree.
+- N2 the review-lane claim fires no hook (`hermes_cli/kanban_db.py:2206`): a deleted folder comes back without its label, silently. The same if `put_back`'s label fails.
+- N3 a Mission made before, on a key, is still refused with the old sentence; nothing says to give it again.
+- N4 `board.py` `_own_folder` trusts the place, not the record: a hand-made card naming another Task's folder gets its files copied. As before.
+- N5 the ledger's ruling and the approach still write names with spaces.
+- N6 (proven) a Git Bash path (`/c/Users/…`) handed over as a file gives no file, silently, as before. No relative name climbs out (`..`, `C:x`, `x.md:s`, `\x`). A `\\server\share` name is still opened (read; no network).
+- N7 (the junction proven, what follows read; `task_folders.py:114`, `board.py:323`): an Agent's command can wedge a Task on the plan whose folder is still empty; it does not start until a person removes the junction. A Task on a key would run there and write into the other folder. It reaches nothing Low cannot already write. Goes with 407. Whether the guard asks before such a command: not checked.
+- Sent back twice, only round 2's folders are named. The new sentences need the Owner's yes.
+
+**Tests (read).** No older assertion is weaker; `test_plan_board_task.py` is untouched. The whole-way test calls the claim hook by hand and writes with Python: `write_file` is judged, not run.
+**Rules broken one at a time (proven)**
+- Held: the lock `_ONE_CHECK` (1 test fails); `on_task_claimed` calling `on_task_moved` (1); the card's link check (only the team copy's link test fails).
+- **Unheld:** `MOST_ROUNDS`; the `break` in `_new_mission_folder`; `_unlinked(Path(made))` in the wall (as on `main`); "never leads out" in `_file_named` (both callers check again). None is a reason to hold the merge.
+
+**Ran, one at a time:** the two new tests, 1 and 1 passed. Unbroken: `test_task_folders` 62, `test_task_folder_writes` 21, `test_board` 56, `test_board_own` 19, `test_mission_guard` 33, the wall tests of `test_plan_board_task` 15, all passed. Then the broken rules and two probes. Cut off at two minutes: whole `test_plan_board_task` (3 runs), `test_board` once with a rule broken.
+**Not checked:** the full suite, `test_mission_api`, `ruff`, the real app, a write by the plan's program or by `write_file`, `rm`/`mv`/`git` in a Task's folder, long paths, sync. No cross-model pass of my own; this review is itself by another model.
+
 ## Verification
