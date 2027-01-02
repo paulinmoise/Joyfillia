@@ -105,11 +105,13 @@ def test_the_briefing_for_an_agent_with_no_workspace_points_at_company_memory():
 
 
 def test_the_chief_of_staff_is_told_that_a_workspaces_own_notes_are_not_shown_to_her():
-    unseen = "What a Workspace noted for itself is not shown to you"
+    unseen = "Some Workspaces keep notes that are not shown to you"
 
     assert unseen in recall.briefing("default", [workspace(1, "Bakery", members=("frank",))])
     assert unseen not in recall.briefing("default", [])
     assert unseen not in recall.briefing("default", [workspace(1, "Bakery", readers=("default",))])
+    assert unseen in recall.briefing("default", [workspace(1, "Bakery", readers=("default",)), workspace(2, "Farm")])
+    assert unseen in recall.briefing("default", [workspace(1, "Bakery", members=("default",)), workspace(2, "Farm")])
     assert unseen not in recall.briefing("frank", [workspace(1, "Bakery", members=("frank",)), workspace(2, "Farm")])
 
 
