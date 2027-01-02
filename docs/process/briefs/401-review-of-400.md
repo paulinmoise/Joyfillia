@@ -63,30 +63,24 @@ Changing any code, test or other document. The engine's folders. The gaps 400's 
 
 ## Report
 
-**Sonnet 5.6, reading only, 2 January 2027: part 1 of `a7198cc5175`, 1b of `7b9af9cd839`, 1c of `91bf902a289`. Nothing was run; every finding is "read". Paths are under `joybot-engine/addon/joybot/` or are the engine's.**
+**Verdict: merge, with one should-fix (F9, a missing test).** Sonnet 5.6, part 2 of `d8166000d66`, 2 January 2027, on the real engine. Paths are under `joybot-engine/addon/joybot/`.
 
-**Verdict: merge with should-fix (F8), by reading only.** Not before the run: the second mend and its tests have never been run.
+**1. Can an Agent load a skill it could not before, beyond the Library's own, unchanged, for a Member? No way found** (proven by probes). The rare exception is the inherent race: a file written between the check and the engine's read (read, not probed).
+**2. Can a first save be made without the sentence being read? Not through 400's doors:** `first_save` absent, `false`, `1` or `"true"` saves nothing (proven). Two older doors, unchanged, still save: "On a copy" and "Start keeping its history" (read).
 
-**1. Can an Agent load a skill it could not before, beyond the Library's own, unchanged, for a Member? No way found, F8's race aside.** Entries go only to Members of a trusted folder; a changed or made-up copy is not trusted; a file in a Workspace or a copy is found by the engine's own steps and judged by place and content.
-**2. Can a first save be made without the sentence being read? Not through 400's doors** (only `first_save is True` saves, sent only from the question, hidden for another Workspace). Two older doors, unchanged, do: "On a copy" (says so afterwards) and "Start keeping its history" (its words speak of no save).
+**F6 closed, proven.** 3,791 spellings (prefixes, colons, slashes, dots, blanks, capitals, 8.3, frontmatter names, links, a plugin), 273 served: the guard judged the very file served every time, and refused every one not recorded.
+**F8 closed, proven:** a plugin's skill unreadable, disabled, unfit for Windows or of a switched-off plugin is still judged. **F1 to F5, F7:** their tests pass; 8.3 and capital spellings of a folder or copy go (part 1b wrongly called the 8.3 one refused). A skill a copy never had costs no wait.
 
-**F1 to F5: closed at `7b9af9cd839`, by my own steps.**
-**F6 (the check read a name otherwise than the engine; also on `main` since brief 368): closed.** `_asked_for` takes `skill_view`'s steps in its order: the name's check, the plugins' list for a name with a colon, the second name and its check, `skill_search_dirs`, `locate_skill`. The other arguments pick no other file: `preprocess` and `task_id` change the words and the de-duplication; `file_path` is served only from inside that skill's folder (`tools/skills_tool_plugin.py:77-81`), and a flat `.md` ignores it. `_skill_view_with_bump` reads `name` with the same default. A stale plugin entry is asked for twice.
-**F7 (open when the engine could not say): closed.** A raised error refuses, and so does the guard's catch-all (`guard.py:1525`). F8 is what is left.
+**The lighter copy check.** A folder git did not make **can** be trusted: five small files, four under `.git` (each write raised a card). The old git check accepts it too, and `git worktree add` goes with no card. It gains nothing: a skill by hand in it is refused (proven).
+- Refused or not trusted, proven: a trusted copy swapped for a link to another project, from inside or outside; a history inside a copy; a relative way back; another history; a second line in its `.git` file.
+**The one look:** no. Its key is Workspace and folder, and the second look reads anew (a test fails if it does not).
 
-**Where the two can still differ:**
-- **F8, should fix, small.** `skill_use.py:200`: a plugin's skill whose read fails (`tools/skills_tool_plugin.py:133-136`) is answered "there is none", so nothing is judged. Steps: a plugin skill inside a Workspace's folder, unreadable at both of the guard's asks, readable at the engine's. Should: judge the file the list still names, or refuse.
-- A file written between the check's reading and the engine's is served. Inherent to a check before the call; the gap 400 names itself.
+**Rules broken one at a time: 37; a test failed for 24.** Of the 13 others:
+- Held by a second check (read, or proven by removing both): `.worktrees` or the copy being a link (`copies_found.py:211`, `library_trust.py` `_names`); a said file being a link or no plain file; the check's own "copy folder is no link" (still refused with it gone).
+- **F9, should fix: no test holds "judged where the Session stands"** (`skill_use.py` `_asked_for`, the `resolve_agent_cwd` entry). All 162 check tests pass without it. Steps: the Owner trusts a project outside; a link in the Workspace leads to it; the Session stands at the link; `skill_view` of its skill. Now: refused. Without the line: served. Add that test.
+- Nits, no test: text before `gitdir: ` in a copy's `.git` (`copies_found.py:201`); the place need not point back (git's own list covers it, read); `.git` a link and control characters (other checks cover them, read); the one look's key could forget the folder (`skill_use.py:148`; no call found that turns it into a pass).
 
-**The two early refusals: no way past found.** The engine splits at the first colon without trimming (`agent/skill_utils.py:894-897`) and drops only `plugin:`, which is covered; the old `agent-plugin-` rewrite leads only to names a plugin registered. A second stream needs a colon; what is no text fails in the engine. Nothing a person needs is stopped: Windows file names hold no colon; a category named `joybot` is still reached as `joybot/x`. Nit: both say "Try once more", and trying again never helps.
-
-**3. Other ways a project skill's words reach an Agent, unseen by this check (not this brief's):**
-- The person's `/name`, bundles and preloaded skills call `skill_view` directly, with no hook; the command list holds project skills (`agent/skill_commands.py:266`, `:541`; `agent/skill_bundles.py:155`; `tui_gateway/agent_factory.py:625`).
-- `skills_list`, the prompt's index and its turn notes give each project skill's name and description or first line, added or not, changed or not (`tools/skills_tool.py:248-258`; `agent/prompt_builder.py:1422-1424`; `agent/skills_index_delta.py`).
-- A scheduled run calls it directly too (`cron/scheduler_prompt.py:234`), but a Loop with skills is refused (`loops.py`, `JOB_FIELDS`). The file tools read any skill as any file.
-
-**Two ways out (1b):** `_around` and `_agents_own` attacked, nothing found. **Newly refused, all with the file in a Workspace's folder:** a skill put in during a Session; one from `external_dirs` or `create_dir` there (a home-folder Workspace catches `~/skills`); a project reached through a link inside a Workspace; a copy written in its 8.3 form; a plugin's skill there. **Workspace folder gone:** its skills are refused.
-**Rules:** five private helpers of the engine are newly read (a rename now refuses every skill); `_same_place` is now written in `skill_use.py` as well.
-**Not checked:** anything run, so no test, cost or picture; part 2 still owes the probes and the unheld rules broken one at a time; whether the guard holds the making of links; the screen tests beyond reading. Cross-model: skipped, no one to ask; the author is another model.
+**Ran, on unbroken code:** `test_skill_use.py` 161 passed, 1 skipped; `test_library_copies.py` 50 passed, 1 skipped; `test_library_history.py` 26 passed; my probes. In chunks under two minutes, beside 400's runs. The Python was another checkout's test environment with this worktree's code; nothing of mine is left. Probe folders were in the system's temporary folder, outside any history.
+**Not run:** the whole suite, the other Library and guard files, lint, types, the screens' tests, the app, the cost of a look. Cross-model: skipped, no one to ask; the author is another model.
 
 ## Verification
