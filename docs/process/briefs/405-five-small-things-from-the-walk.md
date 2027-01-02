@@ -57,6 +57,26 @@ Tests first, one commit for each of the five. No new dependency. [The code stand
 
 ## Report
 
-(30 lines at most.)
+Built, test first, on `room/405-five-small-things-from-the-walk-wi5i`: `a1f8e41` (3), `7671fb2` (5), `8b4af72` (1), `54a5997` (4), `829bd82` (2), `05814d4` (my own map test fixed).
+
+1. The Sidebar hands Quick actions the Agent of the Session on screen (a new one with nothing sent counts). `Library.tsx` left: no Session is on screen there.
+2. Written out in: Files (folders, files, heading, `aria-label`s), Quick actions' files (still found by the true name), preview tabs and board, changes since the last save (name, path, earlier name), "Not in your saves", "Bring it back", the share question, Publish's findings and Show it live, Mission's files, the running work row, a copied plugin's place, Brain note pages and map.
+   Left: Approvals and Inbox cards (the add-on writes them); commands and their output; Library and Store item files (not a Workspace's); a Workspace's own folder name and path; the engine's own screens; what goes into the message box (true name). The clash card and Brain cards already did it.
+3. `files.py` leaves out the mark only directly in `brain/` or `Brain notes/`.
+4. `chat/waitWords.ts`; words in `i18n/en/shell.ts`; one `JOYBOT:` call in `message-stream.ts`. Loading and reading lines pass as they were.
+5. As said.
+
+Existing tests: none changed or removed, only added to. `Sidebar.test.tsx` now stands in for `usePromptActions` for the whole file.
+
+Surprising:
+- The app's filter drops the engine's "the free model is busy — retrying in Ns" and its "Retrying in Ns" lines (`store/provider-wait.ts`), so nothing shows for them. Not widened here.
+- Guided rows in Quick actions and the Library still start with the first member.
+- The commit hook first failed (no tools). After activate and `pnpm install` I put the shared `.git/hooks/pre-commit` back as it was.
+
+Output:
+- Red, new tests on the old code: pytest `1 failed, 15 passed`; vitest `Test Files 16 failed (16)`, `Tests 17 failed | 361 passed` (`waitWords.test.ts`: no module).
+- Green: pytest `16 passed`; vitest `1 failed | 391 passed` (the map test), then `BrainNotes.test.tsx` alone `20 passed`.
+- Engine diff from `v0.23.1`: empty. Lint on changed files (the hook): 0 errors, 3 warnings in `ShareQuestion.test.tsx`, on lines I did not write.
+- Not run, yours at the join: typecheck, full lint, every screen test. Not run: the real app.
 
 ## Verification
