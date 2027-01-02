@@ -307,7 +307,7 @@ def price(model: str, provider: str, base_url: str, usage: Mapping | None) -> fl
         return None
     try:
         # The one import Hermes does not publish for add-ons (Plan 3, decision 10).
-        from agent.usage_pricing import CanonicalUsage, estimate_usage_cost, get_pricing_entry
+        from agent.usage_pricing import CanonicalUsage, estimate_usage_cost
 
         tokens = {name: usage.get(name) if isinstance(usage.get(name), int) else 0 for name in _TOKENS}
         estimate = estimate_usage_cost(model, CanonicalUsage(**tokens), provider=provider, base_url=base_url)
@@ -315,6 +315,8 @@ def price(model: str, provider: str, base_url: str, usage: Mapping | None) -> fl
         if getattr(estimate, "status", "") == _ON_PLAN:
             return None
         if estimate.amount_usd is None:
+            from agent.usage_pricing import get_pricing_entry  # only here: a price that is known needs no list
+
             return 0.0 if _is_free(get_pricing_entry(model, provider=provider, base_url=base_url)) else None
         return float(estimate.amount_usd)
     except Exception:

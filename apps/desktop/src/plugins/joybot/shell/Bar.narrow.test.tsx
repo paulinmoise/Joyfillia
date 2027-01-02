@@ -67,8 +67,8 @@ describe('the bar in a narrow window', () => {
     const css = source('..', 'ui', 'shell.css')
 
     expect(css).toMatch(/--joy-head: 78px;/)
-    expect(css).toMatch(/@media \(max-width: 859px\) \{\s*:root \{\s*--joy-head: 118px;/)
-    expect(css.match(/max-width: 859px\)/g)).toHaveLength(1)
+    expect(css).toMatch(/@media \(max-width: 999px\) \{\s*:root \{\s*--joy-head: 118px;/)
+    expect(css.match(/max-width: 999px\)/g)).toHaveLength(1)
     expect(css).toMatch(/height: var\(--joy-head\) !important;/)
     expect(source('Bar.tsx')).toContain('h-[calc(var(--joy-head,78px)-24px)]')
     expect(source('ToolPanel.tsx')).toContain('top-[calc(var(--joy-head,78px)+12px)]')

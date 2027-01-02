@@ -60,7 +60,7 @@
 }
 
 /* One row still, with a Session's tools in it and no room for the word "Search". */
-@media (min-width: 860px) and (max-width: 1359px) {
+@media (min-width: 1000px) and (max-width: 1359px) {
   @container joy-bar (max-width: 599px) {
     [data-joy-bar]:has([data-joy-bar-tools]) [data-joy-word='search'] {
       display: none;
@@ -76,7 +76,7 @@
 
 /* One row cannot hold the face, a readable piece of the title and every button: the face and the
    title stand beside the window buttons, and the buttons in a row of their own under them. */
-@media (max-width: 859px) {
+@media (max-width: 999px) {
   :root {
     --joy-head: 118px;
   }

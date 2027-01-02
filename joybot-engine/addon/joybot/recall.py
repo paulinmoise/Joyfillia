@@ -169,6 +169,16 @@ def recall_block(memories: Sequence[Memory], names: Mapping[int, str]) -> str:
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
+def unseen(agent_id: str, workspaces: Sequence[Workspace]) -> str:
+    """What the Chief of Staff is told beside each question while some Workspace's notes are not shown to her; '' for
+    anybody else. She said "nothing was ever recorded" of what stood in one (2 January 2027). Not in `briefing`: the
+    engine keeps that as it was at a conversation's first message, and her chat on Home never ends."""
+    if agent_id != CHIEF_OF_STAFF or all(agent_id in (*one.member_ids, *one.reader_ids) for one in workspaces):
+        return ""
+    return ("Some Workspaces keep notes that are not shown to you: when the answer may stand there, "
+            "say so and offer to ask one of their Agents. Never say that nothing was noted.")
+
+
 _MAX_COLLEAGUES = 8
 
 
@@ -188,10 +198,6 @@ def briefing(agent_id: str, workspaces: Sequence[Workspace], labels: Mapping[str
         place = f"You are not a Member of a Workspace yet, so you cannot record into the Brain. You can read {COMPANY}."
     if read_only:
         place += f" You can also read {_listed(read_only)}."
-    if agent_id == CHIEF_OF_STAFF and len(mine) + len(read_only) < len(workspaces):
-        # She said "nothing was ever recorded" of what stood in a Workspace's own memory (2 January 2027).
-        place += (" Some Workspaces keep notes that are not shown to you: when the answer may stand there, "
-                  "say so and offer to ask one of their Agents. Never say that nothing was noted.")
 
     colleagues = []
     for workspace in workspaces if labels is not None else ():
