@@ -230,8 +230,12 @@ export function useComposerSubmit({
   // if the turn has already ended, or a steer is not possible, queue it so it
   // runs next. This holds for hidden setup notes and for visible messages a
   // button sends on the user's behalf alike.
-  const externalSubmitRef = useRef({ busy, dispatchSubmit, onSteer, onSteerHidden })
-  externalSubmitRef.current = { busy, dispatchSubmit, onSteer, onSteerHidden }
+  //
+  // JOYBOT: brief 397. A visible message obeys `display.busy_input_mode`, as a typed one does in `submitWhileBusy`:
+  // "queue", or a setting not read yet, queues it. It always asked `session.redirect` before, which Joyfillia's door
+  // refuses, so a worker's report to a busy Boss showed "Prompt failed" though it was queued.
+  const externalSubmitRef = useRef({ busy, busyInputMode, dispatchSubmit, onSteer, onSteerHidden })
+  externalSubmitRef.current = { busy, busyInputMode, dispatchSubmit, onSteer, onSteerHidden }
 
   useLayoutEffect(
     () =>
@@ -289,13 +293,17 @@ export function useComposerSubmit({
             return
           }
 
+          const mode = current.busyInputMode
+
           if (
             current.onSteer &&
+            mode !== null &&
+            mode !== 'queue' &&
             !hasBlockingPromptRequest(sessionId) &&
             text.trim() &&
             !SLASH_COMMAND_RE.test(text.trim())
           ) {
-            void Promise.resolve(current.onSteer(text))
+            void Promise.resolve(mode === 'steer' ? current.onSteer(text, mode) : current.onSteer(text))
               .then(accepted => {
                 if (!accepted) {
                   enqueue()
