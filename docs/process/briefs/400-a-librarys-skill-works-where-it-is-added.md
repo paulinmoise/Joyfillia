@@ -188,6 +188,15 @@ Written 2 January 2027, not run but for ruff. It takes the place of point 5 abov
 6. **Older assertions changed:** `test_368_when_the_engine_cannot_say_…` (its first line: an unchanged skill is refused too, by the decision on F7) and `test_library_remove.py:61` (`changed_skills()` is gone; it asks `judged`).
 7. **A second stream** (Windows) is in no hash, and `skill_view` serves one by `file_path` (`SKILL.md:x`). Every `file_path` with a `:` is refused, for every skill (the orchestrator, 2 January 2027). By reading, a stream on a skill's own folder can be reached by a name (`plain-words:x` reads `plain-words:x.md`); it is refused as a file the Library did not add. Both wait for the run on Windows. This refusal and the one in 4 have a sentence of their own (`NOT_BY_THIS_NAME`).
 
+### What it costs, measured 2 January 2027
+
+One look among 46 skills, this branch and `main` in the same minutes, the processor 53 to 100% busy.
+
+- **Warm, nothing changed:** best of the rounds 67 to 96 ms, `main` 2 to 4 ms. The engine's own `skill_view`: 62 to 150 ms. With a colon the same; a plugin's own skill 8 ms.
+- **First call in a fresh program, the check and the engine's read together:** 548 to 984 ms, `main` 723 to 1,088 ms: the cost is moved, not added.
+- **Accepted by the orchestrator** over the 0.1 s of point 8: a skill is read rarely, beside a model's answer. The speed test now holds a look to twice the engine's own read, measured beside it. The engine's answer is never kept between calls.
+- **Made cheaper after this:** a look compares each folder with the record once; it was eight times. Not measured again yet.
+
 ## Report
 
 ## Verification

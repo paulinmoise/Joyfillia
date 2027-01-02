@@ -866,10 +866,26 @@ def test_400_the_engine_serves_no_skill_by_a_whole_path_or_one_that_leads_up(wor
         assert _served(name)["success"] is False, name
 
 
+def test_400_a_look_compares_each_folder_with_the_record_once_and_the_second_look_does_it_again(
+        world, engine, shelved, copy, monkeypatch):
+    """A look asks about one file by every place that says whose it is: eight comparisons of one folder before."""
+    state, looked = part("library_state"), []
+    read = state.read
+    monkeypatch.setattr(state, "read", lambda base, *args, **more: looked.append(Path(base)) or read(base, *args, **more))
+    for at in (world.bakery, copy):
+        world.stand(at)
+        looked.clear()
+        assert _use(engine).kind == "go" and looked == [Path(os.path.realpath(at))]
+        _changed_at(at / SKILL)
+        looked.clear()
+        assert _use(engine).kind == "refuse" and looked == [Path(os.path.realpath(at))] * 2
+
+
 @slow
-def test_400_a_skill_is_judged_in_a_tenth_of_a_second_among_all_an_agent_has(world, engine, shelved):
-    """The engine reads the head of every skill the Agent has to find one. As many as come with the engine, by its own
-    way of putting them there, every skill on the Library's shelf, and one of those changed."""
+def test_400_a_skill_is_judged_in_no_more_than_twice_the_engines_own_read(world, engine, shelved):
+    """The engine reads the head of every skill the Agent has to find one, so the judging costs that once more (the
+    orchestrator, 2 January 2027). Measured beside it, the best of rounds: as many skills as come with the engine, by
+    its own way of putting them there, every skill on the Library's shelf, and one of those changed."""
     from tools.skills_sync import sync_skills
 
     sync_skills(quiet=True)
@@ -879,11 +895,13 @@ def test_400_a_skill_is_judged_in_a_tenth_of_a_second_among_all_an_agent_has(wor
     _changed_at(shelved.skill)
     check, call = part("skill_use")._held, part("actions").Call
     with world.books() as books:
-        took = []
-        for name in ("plain-words", "no-such-skill") * 5:
+        for name in ("plain-words", "decision-log", "no-such-skill", "plugin:plain-words:.", "no:such"):
             one = call(tool="skill_view", args={"name": name}, agent="frank", session_id="s", task="", call_id="c",
                        books=books, home=world.store_folder, hook={})
-            began = time.monotonic()
-            check(one)
-            took.append(time.monotonic() - began)
-    assert max(took) < 0.1, took
+            looks, reads = [], []
+            for _ in range(10):
+                for took, work in ((looks, lambda: check(one)), (reads, lambda: _served(name))):
+                    began = time.perf_counter()
+                    work()
+                    took.append(time.perf_counter() - began)
+            assert min(looks) <= 2 * min(reads), (name, looks, reads)

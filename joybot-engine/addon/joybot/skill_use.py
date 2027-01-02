@@ -17,7 +17,9 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -143,6 +145,7 @@ def _held(call: Call) -> HeldSkill | Refuse | None:
         return Refuse(COULD_NOT_CHECK)
     if stands and (whose := _whose(stands[0], spaces)) is not None and _around(stands[1], whose[0]):
         stands = stands[1:]  # the Session stands in the Workspace, the project it reads from does not
+    judged_at = cache(library.judged)  # each folder is compared with the record once per look, never between two
     # A project's skill is judged by every place that says whose project it is. Each file also by where it is itself: a
     # link among the Agent's own skills may lead into a Workspace's folder.
     for place, judged in [*((stand, files) for stand in stands), *((file, [file]) for file in files)]:
@@ -150,7 +153,7 @@ def _held(call: Call) -> HeldSkill | Refuse | None:
         if whose is None or (not stands and _agents_own(place, whose[0], call.home)):
             continue
         for file in judged:
-            if held := _not_as_recorded(library, *whose, file):
+            if held := _not_as_recorded(judged_at, *whose, file):
                 return held
     return None
 
@@ -259,7 +262,11 @@ def _base(workspace: Workspace, copy: str) -> Path:
     return folder / folder_rule.COPIES / copy if copy else folder
 
 
-def _not_as_recorded(library: Library, workspace: Workspace, copy: str, file: str) -> HeldSkill | None:
+_Judged = Callable[[int, Path], tuple[dict[str, str], dict[str, str]]]
+"""`Library.judged`: what is recorded of a Workspace's skills, and how each stands in that folder."""
+
+
+def _not_as_recorded(judged_at: _Judged, workspace: Workspace, copy: str, file: str) -> HeldSkill | None:
     """None for a file of a skill the Library recorded for that Workspace that stands in its folder, or in that copy, as
     recorded; the copy's own folder no link. Else what is refused, by the name of the skill's folder."""
     base = _base(workspace, copy)
@@ -270,7 +277,7 @@ def _not_as_recorded(library: Library, workspace: Workspace, copy: str, file: st
     else:
         flat = os.path.basename(file).casefold() != "skill.md"  # the engine also reads a lone `<name>.md`
         name = Path(file).stem if flat else os.path.basename(os.path.dirname(file))
-    recorded, now = library.judged(workspace.id, base)
+    recorded, now = judged_at(workspace.id, base)
     known = next((one for one in recorded if os.path.normcase(one) == os.path.normcase(name)), None)
     if there and known is not None and now[known] == SAME and _same_place(os.path.realpath(base), str(base)):
         return None
