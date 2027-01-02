@@ -1363,8 +1363,15 @@ Nothing here loses work in everyday use; where it could, it says so.
 - **When a free model is busy the Session shows nothing:** the app's filter (`store/provider-wait.ts`) drops the engine's lines "the free model is busy, retrying…" and "Retrying in…". The others are in our words since `VERSION` 194. Small brief.
 - **A guided Session from Quick actions, and "Start a Session with it" in the Library, still start with the Workspace's first member,** not with the Agent the person was with.
 
+## Sends that still go with no card (2 January 2027; open, owner: brief 411)
+
+- **What:** `scp <(cat .env) …`, `gh pr > >(tee log) create`, `git -C sub > >(tee log) push`: a bracket among the words cuts the command in two. `fish -c ls -c '…'`: only the first text is read (no `fish` on Windows). All on `main` since the start; found by reviews 399 and 410.
+- **Spot it early:** a new form of arrow or bracket is tried at each place among the words, not only at the end.
+
 ## Seen on the real app with 194 (2 January 2027; open, owner: the orchestrator)
 
 - **A conversation keeps the standing instructions of its first message** (the engine's own way, to read the cache). What can grow old in a chat that never ends: which Workspaces an Agent records into and reads (a Member added today is told in no chat of before), its colleagues by name, the hand-off to another program. The Brain's own rights are checked at every use, so nothing is opened by it: an Agent only does not know. What was new for Stella goes with each question since 194. To weigh: the same for "You record into …" when the Members change.
 - **The cover over a conversation that is being changed says "Waking up default…"**, the engine's id, where the person calls that Agent Stella. It was not seen on a picture, only in the page's text. Small, with brief 405's other waits.
 - **With the preview open in a window of 640 px the conversation is 100 px wide.** The preview should cover it, or the other way round. With the other narrow pages (brief 403).
+- **Under about 500 px the Library has no room for its cards:** its two columns stay side by side, so "Add" cannot be pressed (found by 400's builder). With the narrow pages.
+- **A Mission that is sent back says "The reviewer, default, said it needs changes"**: the engine's id where the person knows Stella. With "Waking up default…".
