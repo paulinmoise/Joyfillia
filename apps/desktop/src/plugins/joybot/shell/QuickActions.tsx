@@ -100,16 +100,19 @@ export const MOST_FILES = 8
 export function QuickActions({
   actions,
   files = [],
-  onClose
+  onClose,
+  speaking = null
 }: {
   actions: readonly QuickAction[]
   files?: readonly QuickAction[]
   onClose: () => void
+  /** The Agent of the Session on screen, if one is: a saved prompt starts with it. */
+  speaking?: null | string
 }) {
   const atHome = usePlace() === 'home'
   const [typed, setTyped] = useState('')
   const [at, setAt] = useState(0)
-  const prompts = usePromptActions()
+  const prompts = usePromptActions(speaking)
   const guided = useGuidedActions()
   const managing = useManagePromptsActions(prompts)
   const [panel, setPanel] = useState<QuickAction['panel']>()

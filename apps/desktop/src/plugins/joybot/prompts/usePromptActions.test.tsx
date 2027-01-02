@@ -55,6 +55,20 @@ describe("the saved prompts of the Workspace on the list, in quick actions", () 
     expect(h.start).toHaveBeenCalledWith('frank', FOLDER,'Write the weekly order\nfor the bakery.')
   })
 
+  it.each([
+    ['the Agent of the Session on screen, a member', 'shema', 'shema'],
+    ['the first member when that Agent is not one', 'con', 'frank'],
+    ['the first member when no Session is on screen', null, 'frank']
+  ])('starts the Session with %s', (_, speaking, agent) => {
+    h.workspace.value = bakery
+    h.prompts.value = prompts
+    const { result } = renderHook(() => usePromptActions(speaking))
+
+    result.current[0].run()
+
+    expect(h.start).toHaveBeenCalledWith(agent, FOLDER, prompts[0].words)
+  })
+
   it('are none on Home, where there is no Workspace', () => {
     h.place.value = 'home'
     h.prompts.value = prompts

@@ -836,7 +836,7 @@ export default function JoySidebar() {
           </Glass>
         </>
       )}
-      {quick && <QuickActions actions={actions} files={fileActions} onClose={() => setQuick(false)} />}
+      {quick && <QuickActions actions={actions} files={fileActions} onClose={() => setQuick(false)} speaking={speaking} />}
       {making && (
         <NewWorkspaceDialog
           onClose={() => setMaking(null)}
