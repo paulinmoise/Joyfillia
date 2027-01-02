@@ -33,3 +33,12 @@ Sonnet 5.6, high, 2 January 2027, done 17:06 KST. Against `fd5aaaf228a` (357 wit
 - Run: 46 lines at the hook (Workspace, Loop), `main` `3858f041a10` against the mends. Not run: the test files.
 
 **The `fish` mend (`357874350cc`), 17:38 KST: right, merge.** 19 lines at the hook (Workspace, Loop) and its 4 tests pass; nested, `-ic`, `--command`, `env` and `sudo` forms ask. Older, on `main` too, not its job: only the first `-c` is read, so `fish -c ls -c 'git push origin main'` goes (fish runs every one); for known issues.
+
+## The level mend, `2259fa35cfb..7c2921415db` (2 January, 20:12 KST)
+
+**Verdict: merge.** One older gap to file.
+- It ends: `same` is set only when nothing is left to free, so two level-free steps never follow each other. A `package.json` script equal to the freed text ends and asks. 1,500 hidden commands on a line: 1.9 s (old 2.6 s).
+- At the hook, `>o bash -c` round two plain `bash -c`, copy and Workspace: "cannot read" lines are now read, and writes outside, installs, a push, `AGENTS.md`, git hooks, `config.yaml` and another Agent's `.env` are caught.
+- Still counting for themselves: the delete reader (`actions.py`, `_simple` and `_read_line`), which asks "cannot name" when too deep, and `own_places`, which refuses two hidden wrappers outright, a bare `ls` too. Both err safe.
+- One line asked before and goes now: `>o bash -c` round two more `bash -c`, escaped `\"`, round `git update-index --skip-worktree a.txt`. The cause is older: `bash -c "bash -c \"git update-index --skip-worktree a.txt\""` goes on `2259fa35cfb` too (`actions.hides_changes`). In single-then-double quotes it asks; three such wrappers go as well, on both.
+- Run: single probes at the hook and direct calls, old and new, in scratch folders; no line was run. Not run: the suite.
