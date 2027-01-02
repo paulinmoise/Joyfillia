@@ -195,7 +195,8 @@ One look among 46 skills, this branch and `main` in the same minutes, the proces
 - **Warm, nothing changed:** best of the rounds 67 to 96 ms, `main` 2 to 4 ms. The engine's own `skill_view`: 62 to 150 ms. With a colon the same; a plugin's own skill 8 ms.
 - **First call in a fresh program, the check and the engine's read together:** 548 to 984 ms, `main` 723 to 1,088 ms: the cost is moved, not added.
 - **Accepted by the orchestrator** over the 0.1 s of point 8: a skill is read rarely, beside a model's answer. The speed test now holds a look to twice the engine's own read, measured beside it. The engine's answer is never kept between calls.
-- **Made cheaper after this:** a look compares each folder with the record once; it was eight times. Not measured again yet.
+- **Made cheaper after this:** a look compares each folder with the record once; it was eight times. Measured once more, beside the running test app: best 90 to 155 ms, the engine's own 78 to 173 ms. `plain-words` stood at 1.99 times the engine's: the limit of twice is close on a busy computer.
+- **A start with seven copies, two Agents at once: too slow, stopped here.** Best of three runs of eight rounds 1,510, 1,786 and 1,926 ms, the middle 2,191 to 4,604, the worst 7,125; `main` 19 to 62 ms at best. With no copy both are alike (34 to 64 ms). Cause: 18 git programs one after another, about 60 ms each: four for the folder and two for each copy (`copies_found._admin`); the second Agent waits for the first at the lock.
 
 ## Report
 
