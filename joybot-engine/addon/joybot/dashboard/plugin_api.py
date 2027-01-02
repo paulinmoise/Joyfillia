@@ -137,6 +137,9 @@ HOLDS_OWN = "A Workspace cannot be a folder that holds Joyfillia's own files. Ch
 HOLDS_AGENTS = "That folder holds the Agents' own folders. Choose another."
 """The Owner's words for a Workspace that would be, hold or lie in the Agents' own folders (sixteen answers, 15)."""
 
+HOLDS_MISSIONS = "Missions keep their work in that folder. Choose another."
+"""For a Workspace that would be, or lie in, the Missions' own folder (brief 406)."""
+
 
 def _existing_folder(folder: Any) -> str:
     """The folder the Owner chose, if a Workspace may live there. Refused in words otherwise."""
@@ -161,6 +164,9 @@ def _existing_folder(folder: Any) -> str:
     # for Low would reach every Agent's folder. own_places' rule.
     if _part("own_places").by_agents_folders(resolved):
         raise ValueError(HOLDS_AGENTS)
+    # Nor the Missions' folder, for the same reason (brief 406).
+    if _part("own_places").by_missions_folders(resolved):
+        raise ValueError(HOLDS_MISSIONS)
     return str(resolved)
 
 
@@ -1902,6 +1908,8 @@ def state_mission(asked: dict = Body(...)) -> dict:
                 "A Mission needs its Boss and at least one other Agent. "
                 f"Add a Member to {workspace.name} on the Brain screen first."
             )
+        # Before the Boss is paid to plan it: can its Tasks be given their folders on this computer?
+        _part("task_folders").ready([found.folder for found in store.workspaces()], data_folder=_root())
         mission = _mission_books(store).open(asked.get("sentence"), workspace_id, lead, asked.get("model") or "")
         if lead not in workspace.member_ids and lead not in workspace.reader_ids:
             # A Boss from outside the Workspace plans its work, may review it, and tells the Owner

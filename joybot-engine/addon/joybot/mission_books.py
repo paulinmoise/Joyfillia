@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from . import budget as budget_rules
 from . import missions
 from .books import Books, Spent
-from .missions import Plan, PlanRefused, TaskState, Verdict
+from .missions import NoTaskFolder, Plan, PlanRefused, TaskState, Verdict
 from .plan import PROVIDER as PLAN_PROVIDER
 from .store import BrainStore, utc_now
 
@@ -31,6 +31,7 @@ NO_BOARD = (
     "The task board cannot be reached, so the Plan was not started and nothing was created. "
     "Tell the Owner. Do not do the Tasks yourself."
 )
+TELL_THE_OWNER = " Tell the Owner. Do not do the Tasks yourself."
 WHICH = "Say which Mission the Plan is for, with the number JoyBot gave you."
 
 PLANNABLE = ("planning", "sent_back")
@@ -387,9 +388,9 @@ class MissionBooks:
         `names` are the names the Owner gave the Agents, by id: the Boss may name an Agent by either.
 
         The Plan is checked, the board makes its Tasks, and the Mission is set to work: all of it or
-        none of it. `board` is whatever touches the task board (`create`, `stop`), or None when it
-        cannot be loaded. Two hand-overs at the same moment make one set of Tasks: the store lets
-        one writer through at a time, and the Tasks are made while it is held.
+        none of it. `board` is whatever touches the task board (`create`, `stop`, and `take_back` for the
+        folders it made), or None when it cannot be loaded. Two hand-overs at the same moment make one
+        set of Tasks: the store lets one writer through at a time, and the Tasks are made while it is held.
         """
         number = _number(mission_id)
         mission = None if number is None else self.get(number)
@@ -421,6 +422,7 @@ class MissionBooks:
         # A new Plan after Send back builds on what the round before it handed over.
         earlier = [task.board_id for task in self.tasks(mission.id)] if mission.state == "sent_back" else []
         made: list[str] = []
+        folders: dict[str, str] = {}
 
         def work(db: sqlite3.Connection) -> None:
             self._must_be_planning(db, mission.id)
@@ -430,16 +432,19 @@ class MissionBooks:
             )
             if isinstance(ids, (list, tuple)):
                 made.extend(i for i in ids if isinstance(i, str) and i)
+            folders.update(getattr(ids, "folders", None) or {})
             if _board_ids(ids, plan) is None:
                 raise _NoBoard
             self._keep_plan(db, mission.id, plan, ids, session)
             # With the Plan, in the same write: the folder made for each Task. Not recorded, not kept.
-            _record_folders(db, getattr(ids, "folders", None) or {}, self._now())
+            _record_folders(db, folders, self._now())
 
         try:
             self._store.write(work)
         except AlreadyPlanned:
             return Answer(True, ALREADY)
+        except NoTaskFolder as not_made:
+            return Answer(False, str(not_made) + TELL_THE_OWNER)
         except Exception:
             # A Plan that could not be kept must leave no Task behind that would run and be paid for.
             if made:
@@ -447,6 +452,8 @@ class MissionBooks:
                     board.stop(made)
                 except Exception:
                     pass  # the board went away in between: nothing more can be done from here
+            if folders:
+                board.take_back(list(folders.values()))
             return Answer(False, NO_BOARD)
         return Answer(True, ACCEPTED)
 

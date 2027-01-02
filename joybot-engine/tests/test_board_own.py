@@ -145,7 +145,8 @@ def test_each_task_works_in_a_folder_of_its_own_outside_the_boards_folder(kb, ho
     board_folder = kb.board_dir("joyfillia").resolve()
     for folder in folders:
         assert folder.is_absolute()
-        assert folder.parent == home / "kanban" / "joyfillia-tasks"
+        assert folder.parent == part("low").missions_place().resolve() / "Mission 1"
+        assert not folder.is_relative_to(home.resolve()), "outside the data folder, where no Agent may write (brief 406)"
         assert not folder.resolve().is_relative_to(board_folder)
         assert not board_folder.is_relative_to(folder.resolve())
 
@@ -179,7 +180,8 @@ def test_two_missions_never_share_a_folder(kb):
     folders = [task.workspace_path for task in tasks_on(kb, "joyfillia", [*first, *second])]
 
     assert len(set(folders)) == 6
-    assert all("mission-1-" in folder for folder in folders[:3]) and all("mission-2-" in folder for folder in folders[3:])
+    assert {Path(folder).parent.name for folder in folders[:3]} == {"Mission 1"}
+    assert {Path(folder).parent.name for folder in folders[3:]} == {"Mission 2"}
 
 
 def test_a_new_missions_tasks_are_read_stopped_and_set_going_again_on_joyfillias_board(kb):

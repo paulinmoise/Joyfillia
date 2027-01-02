@@ -18,6 +18,9 @@ data folder moved between computers finds its folders. A folder is made only in 
 a link, a junction or a file at its place, or `Agents` led elsewhere, gets no folder, never a followed one.
 
 When a folder cannot be made the Agent is listed without one, and its chat cannot start: the window says so.
+
+`hold` is the one way Joyfillia makes a folder of its own in `<home>/Joyfillia`, judges it and labels it. The Agents'
+folders go through it here (`ensure`), a Mission's in task_folders.py (brief 406).
 """
 
 from __future__ import annotations
@@ -101,25 +104,24 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
 
 
-def _way_in_is_plain() -> bool:
-    """Whether `Joyfillia` and `Agents`, where they are already, are real folders at their own place: nothing is made
-    through a link planted there."""
+def _way_in_is_plain(folder: Path) -> bool:
+    """Whether every folder between the home folder and `folder`, where it is there already, is a real folder at its own
+    place: nothing is made through a link planted there."""
     real_home = Path(os.path.realpath(home()))
     step = home()
-    for part in AGENTS:
+    for part in folder.relative_to(home()).parts[:-1]:
         step = step / part
         if os.path.lexists(step) and (_is_link(step) or not step.is_dir() or not _same(Path(os.path.realpath(step)), real_home / step.relative_to(home()))):
             return False
     return True
 
 
-def _real_folder_at(folder: Path, agents: Path) -> Path | None:
-    """`folder` when it is a real folder at its own place in `Agents`, itself at its own place in the home folder."""
+def _real_folder_at(folder: Path) -> Path | None:
+    """`folder` by its real path, when it is a real folder at its own place in the home folder."""
     if _is_link(folder) or not folder.is_dir():
         return None
     real = Path(os.path.realpath(folder))
-    expected = Path(os.path.realpath(home())).joinpath(*AGENTS) / folder.name
-    return real if _same(real, expected) and _same(real.parent, Path(os.path.realpath(agents))) else None
+    return real if _same(real, Path(os.path.realpath(home())) / folder.relative_to(home())) else None
 
 
 def _labelled(folder: Path, data: Path, identity: tuple[int, int]) -> bool:
@@ -132,40 +134,85 @@ def _labelled(folder: Path, data: Path, identity: tuple[int, int]) -> bool:
         return False
 
 
+def _judged(
+    folder: Path, data_folder: str | Path, *, act: bool, label: bool, known: tuple[int, int] | None
+) -> tuple[Path, tuple[int, int]] | None:
+    """What `hold` says of the folder that is there now."""
+    real = _real_folder_at(folder)
+    data = Path(os.path.realpath(data_folder))
+    if real is None or _same(real, data) or data in real.parents or own_places.holds_own(real, data):
+        return None
+    identity = system.file_id(real)
+    if identity is None:
+        return None
+    if label and known != identity and not (act and _labelled(real, data, identity)):
+        return None
+    return real, identity
+
+
+def remove_empty(folder: Path) -> None:
+    """Take away a folder Joyfillia made, only while it is empty. Never a link or a junction, never what one leads to,
+    and never a folder with something in it."""
+    try:
+        if not system.is_link(folder):
+            os.rmdir(folder)
+    except OSError:
+        pass  # not empty, in use or already gone: it stays as it is, and harms nothing
+
+
+def hold(
+    folder: Path, *, data_folder: str | Path, act: bool = True, new: bool = False, label: bool = True,
+    known: tuple[int, int] | None = None,
+) -> tuple[Path, tuple[int, int]] | None:
+    """`folder`, a place in the home folder as written, made when it is not there, judged, and labelled for Low on the
+    very folder judged: its real path and its identity. None when it may not be used: a link or a file at its place or
+    on the way to it, a folder that is, holds or lies in Joyfillia's own files, a make or a label that fails.
+
+    `act` off: nothing is made or labelled, so a folder passes only as the one `known`. `new`: only a folder made by
+    this very call passes; one that is there already is left alone, and one made here and then refused is taken away
+    again. `label` off: no label is put. `known`: the identity already labelled, not labelled again. Never raises."""
+    made = False
+    try:
+        if not _way_in_is_plain(folder):
+            return None
+        if os.path.lexists(folder):
+            if new:
+                return None
+        elif not act:
+            return None
+        else:
+            try:
+                _make(folder)
+                made = True
+            except FileExistsError:
+                if new:
+                    return None
+                # Another make won (the poll and the chat at once): judged below like any folder found.
+        held = _judged(folder, data_folder, act=act, label=label, known=known)
+    except Exception:
+        held = None  # a folder that cannot be judged is not used
+    if held is None and made and new:
+        remove_empty(folder)
+    return held
+
+
 def ensure(agent_id: Any, *, data_folder: str | Path, act: bool = True) -> Path | None:
     """The Agent's own folder, ready for its chat: made when it is not there, and labelled for Low once per run on the
-    very folder judged, when `act`. None when it is not ready: an id that is no Agent's, a link or a file in its place,
-    `Joyfillia` or `Agents` led elsewhere, a folder that is or holds Joyfillia's own files, a make or a label that
-    fails, or a folder not labelled this run while not `act`. Never raises."""
+    very folder judged, when `act` (`hold`). None when it is not ready: an id that is no Agent's, a link or a file in
+    its place, `Joyfillia` or `Agents` led elsewhere, a folder that is or holds Joyfillia's own files, a make or a label
+    that fails, or a folder not labelled this run while not `act`. Never raises."""
     name = folder_name(agent_id)
     if name is None:
         return None
     try:
-        agents = agents_folder()
-        folder = agents / name
-        if not _way_in_is_plain():
-            return None
-        if not os.path.lexists(folder):
-            if not act:
-                return None
-            try:
-                _make(folder)
-            except FileExistsError:
-                pass  # another make won (the poll and the chat at once): judged below like any folder found
-        real = _real_folder_at(folder, agents)
-        data = Path(os.path.realpath(data_folder))
-        if real is None or _same(real, data) or data in real.parents or own_places.holds_own(real, data):
-            return None
-        identity = system.file_id(real)
-        if identity is None:
-            return None
-        if _ready.get(agent_id) != identity:
-            if not act or not _labelled(real, data, identity):
-                return None
-            _ready[agent_id] = identity
-        return real
+        folder = agents_folder() / name
     except Exception:
+        return None  # no home folder can be told: the Agent is listed without a folder
+    held = hold(folder, data_folder=data_folder, act=act, known=_ready.get(agent_id))
+    if held is None:
         return None
+    real, _ready[agent_id] = held
+    return real
 
 
 def listed(data_folder: str | Path, again: str | None = None) -> list[dict[str, Any]]:

@@ -57,6 +57,7 @@ test_review_plan3.py
 test_sent_files.py
 test_session_hold.py
 test_skill_use.py
+test_task_folder_writes.py
 test_task_work.py
 test_team_api.py
 test_team_hold.py

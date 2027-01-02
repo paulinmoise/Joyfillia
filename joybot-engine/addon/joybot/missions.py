@@ -101,6 +101,10 @@ class PlanRefused(ValueError):
         )
 
 
+class NoTaskFolder(ValueError):
+    """The folders a Mission's Tasks work in cannot be made (task_folders.py). Its text is one sentence for a person."""
+
+
 # ── a Plan's rules ───────────────────────────────────────────────────────────
 
 

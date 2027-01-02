@@ -1760,6 +1760,23 @@ def test_a_folder_by_the_agents_own_folders_is_their_place_however_it_is_spelled
         assert own.by_agents_folders(folder) is False, folder
 
 
+def test_a_folder_by_the_missions_own_folder_is_their_place_however_it_is_spelled(tmp_path):
+    """Brief 406: `<home>/Joyfillia/Missions` (task_folders.py), judged as the Agents' own place is."""
+    place = part("low").missions_place()
+    (place / "Mission 5" / "1 Report").mkdir(parents=True)
+    (place.parent / "Missions-old").mkdir()
+    link = tmp_path / "to-missions"
+    link.symlink_to(place, target_is_directory=True)
+
+    for folder in (place, place / "Mission 5", place / "Mission 5" / "1 Report", place.parent, link,
+                   place / "Mission 5" / ".." / "Mission 5", Path(place.anchor)):
+        assert own.by_missions_folders(folder) is True, folder
+    for folder in (place.parent / "Missions-old", place.parent / "Agents" / "frank", tmp_path):
+        assert own.by_missions_folders(folder) is False, folder
+    for unjudged in UNJUDGED[:9]:
+        assert own.by_missions_folders(unjudged) is True, repr(unjudged)
+
+
 def test_a_folder_whose_place_cannot_be_told_is_taken_as_by_the_agents_folders():
     assert part("low").by_agents_place("/no\x00where") is True
 

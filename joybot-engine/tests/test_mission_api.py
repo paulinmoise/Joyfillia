@@ -905,3 +905,40 @@ def test_a_member_whose_agent_is_gone_does_not_count_as_somebody_to_do_the_work(
     assert (answer.status_code, answer.json()["detail"]) == (
         422, "A Mission needs its Boss and at least one other Agent. Add a Member to Farm on the Brain screen first.",
     )
+
+
+# ── the folder of a Mission's work (brief 406) ───────────────────────────────
+
+
+def missions_place() -> Path:
+    return part("low").missions_place()
+
+
+def test_a_mission_that_can_have_its_folders_is_opened_and_no_folder_is_made_yet(client):
+    stated(client)
+
+    assert list(missions_place().iterdir()) == []
+
+
+@pytest.mark.parametrize("why", ["a file at its place", "a Workspace in it"])
+def test_a_mission_whose_folders_cannot_be_made_is_not_opened_and_the_person_is_told(client, home, why):
+    if why == "a file at its place":
+        missions_place().parent.mkdir(parents=True)
+        missions_place().write_text("a file", encoding="utf-8")
+    else:
+        in_store(home, lambda store: store.create_workspace("Made before", folder=str(missions_place() / "Bakery")))
+
+    for _ in range(3):
+        answer = client.post("/missions", json={"sentence": SENTENCE, "workspace_id": 1})
+        assert (answer.status_code, answer.json()["detail"]) == (422, (
+            f"Joyfillia could not make the folder for this Mission's work in {missions_place()}, "
+            "so the Mission was not started."))
+
+    assert in_store(home, lambda store: store.read("SELECT COUNT(*) FROM missions")) == [(0,)]
+    assert missions_place().is_file() or not missions_place().exists()
+
+
+def test_what_a_caller_sends_with_a_mission_never_names_its_folder(client, home):
+    stated(client, folder="../../elsewhere", place="C:/Windows", mission_folder="x")
+
+    assert list(missions_place().iterdir()) == []

@@ -930,6 +930,27 @@ def test_a_workspace_may_not_be_hold_or_lie_in_the_agents_own_folders(client, ro
     assert (moved.status_code, moved.json()["detail"]) == (422, HOLDS_AGENTS)
 
 
+def test_a_workspace_may_not_be_or_lie_in_the_missions_own_folder(client, root):
+    """Brief 406: a Workspace's label for Low would reach every Task's folder, and its Agents would work among them."""
+    missions = part("agent_folders").home() / "Joyfillia" / "Missions"
+    (missions / "Mission 5" / "1 Report").mkdir(parents=True)
+    near = missions.parent / "Missions-old"
+    near.mkdir()
+    said = "Missions keep their work in that folder. Choose another."
+
+    for folder in (missions, missions / "Mission 5", missions / "Mission 5" / "1 Report", near / ".." / "Missions"):
+        answer = client.post("/workspaces", json={"name": "Missions", "folder": str(folder)})
+        assert (answer.status_code, answer.json()["detail"]) == (422, said), folder
+        looked = client.post("/folders/look", json={"path": str(folder)})
+        assert (looked.status_code, looked.json()["detail"]) == (422, said), folder
+    assert listed(client) == []
+
+    made = client.post("/workspaces", json={"name": "Old", "folder": str(near)})
+    assert made.status_code == 200, "a Workspace beside it"
+    moved = client.patch(f"/workspaces/{made.json()['workspace']['id']}", json={"folder": str(missions)})
+    assert (moved.status_code, moved.json()["detail"]) == (422, said)
+
+
 def test_a_workspace_cannot_be_moved_to_a_folder_that_holds_the_data_folder(client, root, tmp_path):
     cakes = tmp_path / "cakes"
     cakes.mkdir()
