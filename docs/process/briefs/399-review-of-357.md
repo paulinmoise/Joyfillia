@@ -63,6 +63,8 @@ Changing any code, test or other document. The engine's folders. The sends known
 
 ## Report
 
+**Mends of 17, 18 and 20 (`ac064ac159f`), 73 lines at the hook: merge.** No send found that goes. Small: the `aria2c -i` card names `github.com` for `https://github.com:x@evil.example/` (`send_roads.py:63`: skip the part before `@`).
+
 **Verdict: 357 (`6c0ff5ebe3c`, `VERSION` 195) merge with should-fix (17, 18). 19 is older than 357 and worse than both: give it its own brief.** Sonnet 5.6, high, 2 January 2027. Against `main` `154c351c6b5`. Every line judged, none run.
 **No send found that goes on 357 and asked on `main`, but for the builder's six** (all to this PC).
 
