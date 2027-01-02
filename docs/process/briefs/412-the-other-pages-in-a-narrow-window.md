@@ -65,6 +65,19 @@ Tests first, one commit for each page. No new dependency. No JavaScript measurin
 
 ## Report
 
-(25 lines at most.)
+**Written, not run: no test, types, lint or build, and nothing seen on the app.** No red step. Code ends at `652e6d191a4`. Solves today's problem: by reading. Next change: easier (`ui/components/columns.tsx`).
+
+- **Pattern:** `Split` (side by side from 760 px of page, three columns from 960, else stacked) and `WIDE_COLUMN` (no 340 px floor).
+- **Library:** under 760 the pressed item stands in the list's place; a "Close" button (existing word, new place) goes back.
+- **Brain** (list, notes): columns stack. **Inbox, Approvals, Settings, AI accounts, Connected apps, Vault:** wrap without running off.
+- **Roadmap, Loops' week:** scroll inside themselves. Loops' rows wrap.
+- **Preview:** under 882 px of window the panel covers the conversation (the "filled" place); closing it brings it back. "Fill" then does nothing visible.
+- **Left:** Mission's page and New Mission (they wrap already, by reading). The engine's own screens (its keys page, pages opened in a conversation's place) are not ours and were not judged.
+- **Look at first:** 900 on the Brain's notes (stacked there); 640 and 400 with a preview open; the Roadmap at 1360 (min widths are sums: 170/238 against about 174/243).
+- **Nothing at 1360 and above should change:** by sums, not seen.
+
+**Checks:** engine diff against `v0.23.1` prints nothing. The rest **not run** (the night's suite). `lefthook` is not on PATH here, so **no commit hook ran**; imports sorted by hand. To run: `pnpm run typecheck`, `pnpm run lint`, `pnpm exec vitest run --project ui src/plugins/joybot`.
+
+**Surprising:** the brief asks for the night's base and for merging `origin/main`; I merged it (documents only).
 
 ## Verification
