@@ -1548,7 +1548,17 @@ class _Reading:
 def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 0) -> None:
     """Read one command line into `reading`, following where the work goes (`cd`)."""
     substituted = "`" in text or "$(" in text
+    handed_over, places = set(), {reading.here: None}
+
+    def inside(line: str, here: str | None, piped: bool) -> None:
+        shell = _Reading(here=here, made=reading.made, walk=reading.walk)
+        _read_line(line, shell, fed=piped, depth=depth + 1)
+        reading.paths += shell.paths
+        reading.unknown += shell.unknown
+        reading.made = reading.made or shell.made
+
     for piece in _lex(text):
+        places[reading.here] = None
         if reading.chained and piece.before != "&&":
             reading.here, reading.chained = None, False  # the chain a `cd` was followed in has ended
         raw = piece.words
@@ -1566,11 +1576,8 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
         handed_on = handed.read(raw, reading.here)
         if depth < handed.MAX_DEPTH:
             for line in handed_on.lines:
-                shell = _Reading(here=reading.here, made=reading.made, walk=reading.walk)
-                _read_line(line, shell, fed=piped, depth=depth + 1)
-                reading.paths += shell.paths
-                reading.unknown += shell.unknown
-                reading.made = reading.made or shell.made
+                handed_over.add(line)
+                inside(line, reading.here, piped)
         if program in handed.SHELLS:
             continue
         if program in _MOVERS or program in _BACK:
@@ -1619,6 +1626,10 @@ def _read_line(text: str, reading: _Reading, *, fed: bool = False, depth: int = 
                     reading.unknown.append(whole)
                 else:
                     reading.paths += matched
+    # `git &>log clean -fdx`: this lexer splits at the `&`. Where in the line it stood is not known, so each folder counts.
+    for line in folder_rules.freed(text):
+        for here in dict.fromkeys([*places, reading.here]) if line not in handed_over else ():
+            inside(line, here, fed)
 
 
 def _the_shells_own(word: str, *, last: bool) -> bool:

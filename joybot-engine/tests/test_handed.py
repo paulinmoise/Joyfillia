@@ -967,3 +967,9 @@ def test_356_a_start_holds_nothing_against_what_was_done_before_it(tmp_path, lin
 def test_409_a_command_of_no_words_reads_as_nothing():
     read = handed.read([])  # `(New-Object X).Y()`: the actions' own lexer hands on an empty command between two brackets
     assert not read.words and not read.lines and not read.untold
+
+
+def test_409_a_wrappers_own_switch_keeps_its_value():
+    """`whole`: the command is freed with what stands in front of it, or the arrow takes the switch's value with it."""
+    [words] = handed.commands("sudo -u >log root git push origin")
+    assert "sudo -u root git push origin >log" in handed.read(words).lines

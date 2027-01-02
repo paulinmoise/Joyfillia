@@ -3315,6 +3315,11 @@ ARROWS_409 = [  # the line, and the same line with its arrows at the end
     ("pip >log install x", "pip install x >log"), ("npm&>log install -g x", "npm install -g x &>log"),
     ("git 2>&1 clean -fdx", "git clean -fdx 2>&1"), ("for i in 1; do git 2>&1 push; done", "for i in 1; do git push 2>&1; done"),
     (">log cp a.txt ../x", "cp a.txt ../x >log"), ("mv &>log a.txt ../x", "mv a.txt ../x &>log"),
+    # a delete behind an `&>` (review 410, 1)
+    ("git &>/dev/null clean -fdx", "git clean -fdx &>/dev/null"), ("git -C sub &>log clean -fdx", "git -C sub clean -fdx &>log"),
+    ("cd sub && git &>log clean -fdx", "cd sub && git clean -fdx &>log"),
+    ("tar &>log -cf a.tar --remove-files a.txt", "tar -cf a.tar --remove-files a.txt &>log"),
+    ("rsync &>log -a --delete sub ../x", "rsync -a --delete sub ../x &>log"), ("robocopy &>log sub ../x /mir", "robocopy sub ../x /mir &>log"),
 ]
 PLAIN_409 = ["git 2>&1 status", "git >log diff", "make 2>&1 all", "cargo >log test", "docker 2>&1 build .", "pip 2>&1 list",
              "grep -r x 2>/dev/null .", "find . -name x 2>/dev/null -print", "echo git '>log' push",
@@ -3342,7 +3347,7 @@ def test_409_an_arrow_among_the_words_asks_what_the_same_line_asks_with_it_at_th
             _stand_409(world, place)
             verdict = engine.tool("terminal", {"command": one})
             answers.append((verdict.kind, (verdict.message or "").split("\n", 2)[:2 if one not in (verdict.message or "").split("\n", 2)[:2] else 1]))
-        if answers[0] != answers[1] or (answers[0][0] == GO and not (place == "a copy" and " clean " in line)):
+        if answers[0] != answers[1] or (answers[0][0] == GO and not (place == "a copy" and (" clean " in line or "--remove-files" in line))):
             wrong.append(f"{line!r}: {answers}")
     assert not wrong, "\n".join(wrong)
 

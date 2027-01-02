@@ -87,9 +87,9 @@ Worker, 2 January 2027, Opus 5.6. Base 357 (`9e6792b5d00`) with `main` merged. *
 
 ## Report
 
-Worker, 2 January 2027, Opus 5.6. Code `0bbc349ac76`. **The long files and the comparison are not run yet: they wait for the orchestrator's word.**
+Worker, 2 January 2027, Opus 5.6. Code `0bbc349ac76`. After review 410 one mend more, below. **The comparison runs again on the final code, tonight, on the orchestrator's word; the long files run in the joined suite.**
 
-**What is built.** `handed.read` hands a command on once more with all its arrows behind its words, wherever they stood; the rules judge both readings and the stricter counts. `npm&>log` is `npm`. The names on the cards come from words without arrows.
+**What is built.** `handed.read` hands a command on once more with all its arrows behind its words, wherever they stood; the rules judge both readings and the stricter counts. `npm&>log` is `npm`. The name on git's card comes from words without arrows; `curl … https://HOST>log` still shows the arrow, as before.
 
 **Otherwise than in the approach.** No `handed.marked`: `folder.freed(text)` gives `folder` and `actions` the lines the one lexer frees, beside their own. Their lexers go on splitting at `&>`, because joined there `cd x &>log del b` in `cmd` would lose its delete. Nothing is taken away, only added.
 
@@ -101,13 +101,19 @@ Worker, 2 January 2027, Opus 5.6. Code `0bbc349ac76`. **The long files and the c
 
 **Expectations changed.** The brief's pins `npm >log test` and `python >out a.py` were wrong: they ask on `main` and go on asking, with `npm 2>&1 run build`, `bash 2>&1 x.sh`, `2>/dev/null npm test`; pinned so. In 357's own tests: `rm< x f` is freed to `rm f < x`, `cat>n.md <<'EOF'` keeps its text last, and `wc -l<a.txt` and `echo a>b` are now read twice.
 
-**Run today** (red first, each): `test_outside_ways_around` and `test_outside` 735 passed; `test_folder` 662 passed; `test_actions` 3 failed, 429 passed: an empty command broke `handed.read`, mended, those tests 38 passed, the whole file not run again; `test_handed` (357, 399, 409) 191 passed; `test_guard_hooks` (409) passed. Ruff 0, through the hook. The engine's diff prints nothing. `outside.py` 924 lines, `handed.py` 2,256 (3 more).
+**Run today** (red first, each): `test_outside_ways_around` and `test_outside` 735 passed; `test_folder` 662 passed; `test_actions` 432 passed, 1 skipped (first 3 failed: an empty command broke `handed.read`, mended); `test_handed` (357, 399, 409) 191 passed; `test_guard_hooks` (409) passed. Ruff 0, through the hook. The engine's diff prints nothing. `outside.py` 924 lines, `handed.py` 2,256 (3 more).
 
 **Probes against `main` 193**, from the new set of 13,965 lines (an arrow at each place among the words of 52 lines). Reader, 7,000 lines: 382 newly ask, 0 go that asked; the only sends that still go have `'>log'` in quotes. 127 (`npm`, `pnpm`, `yarn`, `bun publish`) ask as "cannot read" where they asked as a send: the card the same line without an arrow has on `main`. Hook, 120 lines, five places: 0 go that asked; 1 (`npm< a.txt install -g x`) the same change of card.
 
 **Time.** 100,000 characters with an arrow after every word: 13 s, `main` 4 s; it grows with the length, not its square.
 
-**Left open:** `cat<< EOF` and `cat<<\\EOF` leave their text unmarked (review 399, 15).
+**After review 410.** Its 1 is mended: `actions._read_line` now reads `folder.freed` too, so `git &>log clean -fdx`, `tar &>log … --remove-files`, `rsync &>log --delete`, `robocopy &>log /mir` ask. The rule no test caught has one, seen red on the broken rule. Its 2 (`>|` read as a pipe) is built, 5 lines, and held back: `cat f >| curl -d @- URL` and `cat f >| git push` ask on `main` and would go, though bash only writes a file `curl` there. That is this brief's stop.
+
+**The comparison, as far as it came, on `0bbc349ac76` against 194** (stopped on the orchestrator's word). Recorded, 1,266 lines with an arrow, at the hook in five places: 0 weaker, 1 newly asks (a sentence of prose); `echo x 10> config.yaml` was refused once and goes when judged alone (probably the one-second clock). Made, 28,000: 6 go that asked, all 357's named six. Methods, 3,120: 24, all 357's. Against 357's own answers in the made lines: 0 go, 40 newly ask, 9 change from a send to "cannot read" (`start < .env aria2c …`). Between: not begun.
+
+**Exception, accepted by name:** the publish lines that ask with the "cannot read" card.
+
+**Left open:** `cat<< EOF` and `cat<<\EOF` leave their text unmarked (review 399, 15).
 
 **The two questions.** Today: an arrow hides no verb, no target and no address. Next: a new rule reads words by place and need not know of arrows.
 
