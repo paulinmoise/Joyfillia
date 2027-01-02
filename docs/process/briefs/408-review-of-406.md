@@ -64,7 +64,7 @@ Changing any code, test or other document. The engine's folders. Who may write i
 
 ## Report
 
-**Part 1, reading only, 2 January 2027. Provisional verdict: merge with should-fix (S3). No blocker found. Nothing was run.** Sections 1 to 3 and N1 to N4 are of fec25675464.
+**Part 1, reading only, 2 January 2027. Verdict by reading: merge (`267359f9656`). S1, S2 and S3 are mended; the rest are notes. I have run nothing.** Sections 1 to 3 and N1 to N4 are of fec25675464.
 
 **1. A Low label, or an Agent's writing, on a folder Joyfillia did not just make? No, by reading.**
 - A label goes only on a folder the same call made (`hold(new=True)`). A link, a file or a taken name is passed over or refused; a second asking leaves what stands. One exception: a left-over plain `Missions\Checking` is labelled again, then removed if empty.
@@ -86,14 +86,14 @@ Changing any code, test or other document. The engine's folders. Who may write i
 - **N5** the ledger's ruling and the approach still write names with spaces. 406's Report is now written.
 
 **Tests (read).** No older assertion is weaker; `test_plan_board_task.py` is untouched. The whole-way test uses the real board and registered hooks, but calls the claim hook by hand, names the file by its full path, and writes it with Python: `write_file` is judged, not run.
-**Rules perhaps unheld (part 2 breaks each):** `MOST_ROUNDS`; the `break` in `_new_mission_folder`; `on_task_claimed` still calling `on_task_moved`; `_ONE_CHECK`; `_unlinked(made)`; the "never leads out" check in `_file_named` (each caller also checks); `before` read after the folders (S3, no test).
+**Rules perhaps unheld (part 2 breaks each):** `MOST_ROUNDS`; the `break` in `_new_mission_folder`; `on_task_claimed` still calling `on_task_moved`; `_ONE_CHECK`; `_unlinked(made)`; the "never leads out" check in `_file_named` (each caller also checks).
 **Also checked by reading:** the 20 files are within the approach; the engine's folders untouched against `origin/main`; no new dependency, no secret seen; `ensure` in `agent_folders.py` behaves as before.
 **Second reading, `fec25675464..7862a59c188`**
 - **`_file_named` holds:** `..`, a link inside the folder, `\x`, `~`, `~somebody` and another drive's `D:x` end outside the folder or in an error, so give no file. `C:x` on the folder's own drive is read inside it. `a:b` is a drive (outside); `x.md:s` is a stream of the Task's own file. The check after the open is as strong as before.
-- **S3, should fix (small): "the round before" can name the new round's own folders.** `board.py` `create`: `before` is read after `_new_folders`. Delete the whole `Mission-1` folder, send the Mission back: the new round takes the same names, `is_dir` is true, and each Task reads "Files of the round before are in <a new, empty folder>" (the Review's for sure). Should: read `before` first, or leave out the new folders. The new test deletes one Task folder only; 406's Report calls the reuse fine.
+- **S3, mended in `267359f9656` (by reading):** "the round before" could name the new round's own empty folders. `before` is now read before the new folders are made, and a test deletes the whole Mission's folder.
 - **Twice sent back:** only round 2's folders are named. A round-1 file that round 2 left as it was has no line in round 3 (it is found if round 2 named it by its whole path). Note.
 - **N6** a whole path as Git Bash writes it (`/c/Users/…`) is no absolute path to Windows, so it gives no file, as before. A `\\server\share` name is still opened when the state is read, as before. Both to look at in part 2 (no network).
 - New sentences ("Task n's files are in", "Files of the round before", the Workspace one) need the Owner's yes.
-**Ran:** git reads only; no counts. **Not checked:** tests, `ruff`, probes, the real app, a real write by the plan's program, `rm`/`mv`/`git` inside a Task's folder, long paths, sync beyond a name search. No cross-model pass of my own (no one to ask here); this review is itself by another model.
+**Ran:** git reads only; no counts. 406 reports its own runs, not repeated here. **Not checked:** tests, `ruff`, probes, the real app, a real write by the plan's program, `rm`/`mv`/`git` inside a Task's folder, long paths, sync beyond a name search. No cross-model pass of my own (no one to ask here); this review is itself by another model.
 
 ## Verification
