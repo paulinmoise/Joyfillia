@@ -417,6 +417,7 @@ Statuses: planned, briefed, running, reported, sent back (1 or 2), verified, mer
 | 401 | [Review of 400](briefs/401-review-of-400.md) | Sonnet 5.6, high | local, own worktree (Windows paths, real copies) | thr_88zws5dkih | its reading part is done (`8ba0985d02e`): block, F1 confirmed by the orchestrator; F1 to F7 closed by reading, one small should-fix left (`0c20fca6dfb`); probes when 400 has run its tests |
 | 402 | [Closing a Session, and two small words](briefs/402-closing-a-session-and-two-small-words.md) | Sonnet 5.6, medium | local, own worktree | thr_hfrkk4de6n | merged | the joined run, then the real app | 2 January 2027: pass, closing seen four ways | `45b04d8ec5c` |
 | 403 | [A narrow window keeps its side and its bar](briefs/403-a-narrow-window-keeps-its-side-and-its-bar.md) | Sonnet 5.6, medium | local, own worktree | thr_c3g6k6uh2w | running since 2 January; writes first, runs when the computer is free |
+| 404 | [A free model's call costs nothing](briefs/404-a-free-models-call-costs-nothing.md) | the orchestrator; review Sonnet 5.6, high | local | thr_agmm6262a3, review thr_wkjaa8acqm | built 2 January on `free-calls-cost-nothing`; waits for its review and the computer |
 
 ## Scheduled jobs
 
